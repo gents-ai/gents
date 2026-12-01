@@ -1,7 +1,6 @@
 use super::agent_management::AgentApplyError;
 use super::*;
-use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan, Tools};
-use gents_store::config_client::ConfigAccess;
+use gents_documents::Tools;
 
 /// Stage the clone's `memory_reader` on its source Agent as the creating
 /// identity. The clone is admitted only because its source's memory is shared
@@ -80,52 +79,6 @@ pub(super) fn clone_override_values(tools: &Tools) -> [(&'static str, Value); 3]
                 .is_some_and(|integrations| integrations.lsp.is_some())),
         ),
     ]
-}
-
-/// Lean `SelfConfig.yoloGroup`: the User grants `agent_did`, an Agent the
-/// User created as its own unrestricted agent, the self-configuration of
-/// `source_did` (its Tools' `self_config` group) and native write on its own
-/// selected configuration (`grant_selected_self_configuration`, as `gents
-/// init` grants the Engineer), in one transaction as the User. It grants no
-/// node permission set and no relation on any other Agent. Granting again
-/// changes nothing.
-pub async fn grant_own_self_configuration(
-    access: &ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-    source_did: &str,
-) -> Result<()> {
-    access
-        .transact_write("self_config.grant_own", |txn| {
-            Box::pin(async move {
-                let source = gents_documents::load_agent_tools_in_txn(txn, node_did, source_did)
-                    .await?
-                    .with_context(|| format!("{source_did} selects no Tools"))?;
-                let mut tools = gents_documents::load_agent_tools_in_txn(txn, node_did, agent_did)
-                    .await?
-                    .with_context(|| format!("{agent_did} selects no Tools"))?;
-                if serde_json::to_value(&tools.self_config)?
-                    != serde_json::to_value(&source.self_config)?
-                {
-                    tools.self_config = source.self_config;
-                    tools.validate()?;
-                    let value = serde_json::to_value(&tools)?;
-                    let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
-                        collection: gents_store::collection::Collection::Tools,
-                        add: value.clone(),
-                        update: value,
-                    }])?;
-                    gents_documents::apply_desired_state_plan(
-                        txn,
-                        &plan,
-                        &gents_inference::resolved::ProviderProfilePolicy,
-                    )
-                    .await?;
-                }
-                gents_documents::grant_selected_self_configuration(txn, node_did, agent_did).await
-            })
-        })
-        .await
 }
 
 #[cfg(test)]

@@ -91,6 +91,71 @@ impl SessionRequests {
         )
     }
 
+    /// Load only `asked` and their physical ancestor chain
+    /// (`retry_parent_request_doc_id` and `caused_by_parent_request_doc_id`),
+    /// avoiding a full-session `AgentRequest` scan.
+    pub async fn load_for_asked<R>(
+        txn: &R,
+        owner: &str,
+        session: &str,
+        asked: &[String],
+    ) -> anyhow::Result<Self>
+    where
+        R: ConfigRead,
+    {
+        const CHUNK: usize = 64;
+        let fields = session_request_fields();
+        let escaped_did = escape_graphql_string(owner);
+        let escaped_session = escape_graphql_string(session);
+        let mut seen = RapidHashSet::default();
+        let mut frontier = Vec::new();
+        for doc in asked {
+            if !doc.is_empty() && seen.insert(doc.clone()) {
+                frontier.push(doc.clone());
+            }
+        }
+        let mut rows = Vec::new();
+        while !frontier.is_empty() {
+            let take = frontier.len().min(CHUNK);
+            let batch: Vec<String> = frontier.drain(..take).collect();
+            let ids =
+                gents_store::graphql::graphql_string_list_literal(batch.iter().map(String::as_str));
+            let response = txn
+                .execute_read(&format!(
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _in: {ids} }}, node_did: {{ _eq: "{escaped_did}" }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ {fields} }} }}"#
+                ))
+                .await?;
+            let page: Vec<AgentRequestRow> = serde_json::from_value(
+                response
+                    .pointer("/data/AgentRequest")
+                    .cloned()
+                    .context("request query omitted rows")?,
+            )?;
+            for row in page {
+                if let Some(parent) = row
+                    .retry_parent_request_doc_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                {
+                    if seen.insert(parent.to_owned()) {
+                        frontier.push(parent.to_owned());
+                    }
+                }
+                if let Some(parent) = row
+                    .caused_by_parent_request_doc_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                {
+                    if seen.insert(parent.to_owned()) {
+                        frontier.push(parent.to_owned());
+                    }
+                }
+                rows.push(row);
+            }
+        }
+        Self::new(owner, session, rows)
+    }
+
     pub fn owner(&self) -> &str {
         &self.owner
     }
@@ -262,5 +327,101 @@ impl QueueScopes {
             "assignment request logical identity differs from its physical observation"
         );
         self.scope(doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn load_for_asked_fetches_ancestor_chain_without_unrelated_session_rows() {
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "queue-scope-asked",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let agent = gents_inference::test_support::default_agent(&signed_home).await;
+        let (db, _user, _owner) = signed_home.into_parts();
+        let node_did = db.node_identity.did().to_owned();
+        let session_id = "asked-chain-session";
+        let agent_did = agent.agent_did.clone();
+        let agent_identity =
+            gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &agent)
+                .unwrap();
+        let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            db.node.clone(),
+            ::identity::Did::new(agent_identity.did()).unwrap(),
+            agent_identity.as_ref(),
+        )
+        .unwrap();
+        let insert = |request_id: &str, caused_parent: Option<&str>, retry_parent: Option<&str>| {
+            json!({
+                "request_id": request_id,
+                "purpose": "normal",
+                "node_did": node_did,
+                "agent_did": agent_did,
+                "session_id": session_id,
+                "caused_by_parent_request_doc_id": caused_parent,
+                "retry_parent_request_doc_id": retry_parent,
+                "lifecycle_state": "pending",
+                "created_at": "2026-10-01T00:00:00Z",
+                "retry_count": 0,
+                "request_hop": 0
+            })
+        };
+        let (root_doc, child_doc, retry_doc, unrelated_doc) = agent_access
+            .transact_write("test.queue_scope_asked.seed", |txn| {
+                Box::pin(async move {
+                    let create = |input: serde_json::Value| {
+                        let literal =
+                            gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+                        format!("mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}")
+                    };
+                    let r = txn.execute(&create(insert("req-root", None, None))).await?;
+                    let root = gents_store::graphql::created_doc_id(&r, "AgentRequest")?;
+                    let c = txn
+                        .execute(&create(insert("req-child", Some(&root), None)))
+                        .await?;
+                    let child = gents_store::graphql::created_doc_id(&c, "AgentRequest")?;
+                    let t = txn
+                        .execute(&create(insert("req-retry", None, Some(&child))))
+                        .await?;
+                    let retry = gents_store::graphql::created_doc_id(&t, "AgentRequest")?;
+                    let u = txn
+                        .execute(&create(insert("req-unrelated", None, None)))
+                        .await?;
+                    let unrelated = gents_store::graphql::created_doc_id(&u, "AgentRequest")?;
+                    Ok::<_, anyhow::Error>((root, child, retry, unrelated))
+                })
+            })
+            .await
+            .unwrap();
+
+        let loaded = agent_access
+            .transact_readonly("test.queue_scope_asked.load", |txn| {
+                let node_did = node_did.clone();
+                let retry_doc = retry_doc.clone();
+                Box::pin(async move {
+                    SessionRequests::load_for_asked(
+                        txn,
+                        &node_did,
+                        session_id,
+                        &[retry_doc.clone(), retry_doc, String::new()],
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(loaded.rows().len(), 3);
+        assert!(loaded.row(&retry_doc).is_some());
+        assert!(loaded.row(&child_doc).is_some());
+        assert!(loaded.row(&root_doc).is_some());
+        assert!(loaded.row(&unrelated_doc).is_none());
+
+        db.node.shutdown().await.unwrap();
     }
 }

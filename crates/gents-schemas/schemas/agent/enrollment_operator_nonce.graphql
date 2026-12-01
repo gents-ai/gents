@@ -4,5 +4,5 @@ type EnrollmentOperatorNonce @policy(id: "$household", resource: "operations") {
     expires_at: DateTime @index(direction: ASC) @immutable
     consumed_at: DateTime @immutable
     node_doc_id: String
-    parent_linked: Boolean
+    parent_linked: Boolean @index
 }

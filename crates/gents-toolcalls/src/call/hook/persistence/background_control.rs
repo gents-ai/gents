@@ -117,15 +117,20 @@ impl DefraSessionHook {
             let lifecycle = self
                 .load_authorized_background_tool(caller, tool_call_id)
                 .await?;
-            if matches!(
-                lifecycle.kind(),
-                crate::call::lifecycle::ToolRowKind::SessionMessage
-                    | crate::call::lifecycle::ToolRowKind::PluginJob
-            ) {
-                anyhow::bail!(
-                    "{tool_call_id} is a {} call; its result arrives only as a completion message, so wait_process does not wait on it",
-                    lifecycle.tool_name()
-                );
+            match lifecycle.kind() {
+                crate::call::lifecycle::ToolRowKind::SessionMessage => {
+                    anyhow::bail!(
+                        "{tool_call_id} is an {} session-message call; process wait only accepts process spawn handles. Inspect the child session with sessions or agent (argv: [\"read\", ...]) using the session_id returned instead",
+                        lifecycle.tool_name()
+                    );
+                }
+                crate::call::lifecycle::ToolRowKind::PluginJob => {
+                    anyhow::bail!(
+                        "{tool_call_id} is a {} call; process wait only accepts process spawn handles, and its result arrives only as a completion message",
+                        lifecycle.tool_name()
+                    );
+                }
+                _ => {}
             }
             if lifecycle.is_terminal() {
                 return self.background_tool_envelope(lifecycle, "terminal").await;

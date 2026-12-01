@@ -2,15 +2,26 @@ use super::*;
 use anyhow::Context;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
-use gents_store::graphql::{cursor_after_arg, cursor_page};
 
 const CLAIM_QUEUE_PAGE_SIZE: usize = 64;
 
 #[derive(serde::Deserialize)]
 struct QueueReceipt {
+    #[serde(rename = "_docID")]
+    doc_id: String,
     request_id: String,
     trigger_id: String,
     queued_serial: bool,
+}
+
+fn doc_id_seek_filter(seen: &[String]) -> String {
+    if seen.is_empty() {
+        String::new()
+    } else {
+        let excluded =
+            gents_store::graphql::graphql_string_list_literal(seen.iter().map(String::as_str));
+        format!(", _docID: {{ _nin: {excluded} }}")
+    }
 }
 
 impl RequestLifecycle {
@@ -113,26 +124,39 @@ pub async fn claim_queue_allows(
         }
     };
     let mut session_requests = Vec::new();
-    let mut after = None;
+    let mut seen_session_docs = Vec::new();
     loop {
-        let after_arg = cursor_after_arg(after.as_deref());
+        let seek = doc_id_seek_filter(&seen_session_docs);
         let response = txn
             .execute_local_response(&format!(
-                r#"{{ _cursor {{ AgentRequest(first: {CLAIM_QUEUE_PAGE_SIZE}{after_arg},
-                filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }},
-                lifecycle_state: {{ _in: {nonterminal} }}, {session_filter} }},
-                order: [{{ session_id: ASC }}]) {{ _docID request_id session_id lifecycle_state }}
-                _pageInfo {{ hasNext endCursor }} }} }}"#,
+                r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}, {session_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id session_id lifecycle_state }} }}"#,
+                limit = CLAIM_QUEUE_PAGE_SIZE + 1,
             ))
             .await?;
-        let (mut page, next) = cursor_page::<AgentRequestRow>(&response, "AgentRequest")?;
-        session_requests.append(&mut page);
-        let Some(next) = next else { break };
-        anyhow::ensure!(
-            after.as_deref() != Some(next.as_str()),
-            "claim session cursor did not advance"
-        );
-        after = Some(next);
+        let mut page: Vec<AgentRequestRow> = serde_json::from_value(
+            response
+                .data
+                .as_ref()
+                .and_then(|data| data.get("AgentRequest"))
+                .cloned()
+                .context("claim session request page omitted rows")?,
+        )
+        .context("decode claim session request page")?;
+        let more = page.len() > CLAIM_QUEUE_PAGE_SIZE;
+        page.truncate(CLAIM_QUEUE_PAGE_SIZE);
+        let mut advanced = false;
+        for row in page {
+            let doc_id = row
+                .doc_id
+                .clone()
+                .context("claim session request row omitted _docID")?;
+            seen_session_docs.push(doc_id);
+            session_requests.push(row);
+            advanced = true;
+        }
+        if !more || !advanced {
+            break;
+        }
     }
 
     let session_request_ids = session_requests
@@ -162,25 +186,39 @@ pub async fn claim_queue_allows(
         observations.push(observation);
     }
 
-    if serial_trigger.is_some() {
-        let mut after_request = None;
+    if let Some(trigger_id) = serial_trigger.as_deref() {
+        let trigger = escape_graphql_string(trigger_id);
+        let mut seen_trigger_docs = Vec::new();
         loop {
-            let after_arg = cursor_after_arg(after_request.as_deref());
+            let seek = doc_id_seek_filter(&seen_trigger_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ _cursor {{ AgentRequest(first: {CLAIM_QUEUE_PAGE_SIZE}{after_arg},
-                    filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }},
-                    lifecycle_state: {{ _in: {nonterminal} }} }},
-                    order: [{{ node_did: ASC }}]) {{ _docID request_id session_id lifecycle_state }}
-                    _pageInfo {{ hasNext endCursor }} }} }}"#,
+                    r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, caused_by_trigger_id: {{ _eq: "{trigger}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id session_id lifecycle_state }} }}"#,
+                    limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
-            let (request_page, next_request) =
-                cursor_page::<AgentRequestRow>(&response, "AgentRequest")?;
-            let mut receipt_request_ids = request_page
-                .iter()
-                .map(|row| row.request_id.as_str())
-                .collect::<Vec<_>>();
+            let mut request_page: Vec<AgentRequestRow> = serde_json::from_value(
+                response
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("AgentRequest"))
+                    .cloned()
+                    .context("claim trigger request page omitted rows")?,
+            )
+            .context("decode claim trigger request page")?;
+            let more = request_page.len() > CLAIM_QUEUE_PAGE_SIZE;
+            request_page.truncate(CLAIM_QUEUE_PAGE_SIZE);
+            let mut advanced = false;
+            let mut receipt_request_ids = Vec::with_capacity(request_page.len());
+            for row in &request_page {
+                let doc_id = row
+                    .doc_id
+                    .clone()
+                    .context("claim trigger request row omitted _docID")?;
+                seen_trigger_docs.push(doc_id);
+                receipt_request_ids.push(row.request_id.as_str());
+                advanced = true;
+            }
             receipt_request_ids.sort_unstable();
             receipt_request_ids.dedup();
             let receipt_by_request =
@@ -202,14 +240,9 @@ pub async fn claim_queue_allows(
                 }
             }
 
-            let Some(next_request) = next_request else {
+            if !more || !advanced {
                 break;
-            };
-            anyhow::ensure!(
-                after_request.as_deref() != Some(next_request.as_str()),
-                "claim request cursor did not advance"
-            );
-            after_request = Some(next_request);
+            }
         }
     }
 
@@ -257,27 +290,35 @@ async fn claim_receipts_for_request_ids(
                 .iter()
                 .filter_map(|request_id| seen_ids.insert(*request_id).then_some(*request_id)),
         );
-        let mut after = None;
+        let mut seen_docs = Vec::new();
         loop {
-            let after_arg = cursor_after_arg(after.as_deref());
+            let seek = doc_id_seek_filter(&seen_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ _cursor {{ TriggerFire(first: {CLAIM_QUEUE_PAGE_SIZE}{after_arg},
-                    filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }} }},
-                    order: [{{ request_id: ASC }}]) {{ request_id trigger_id queued_serial }}
-                    _pageInfo {{ hasNext endCursor }} }} }}"#,
+                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id trigger_id queued_serial }} }}"#,
+                    limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
-            let (page, next) = cursor_page::<QueueReceipt>(&response, "TriggerFire")?;
+            let mut page: Vec<QueueReceipt> = serde_json::from_value(
+                response
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("TriggerFire"))
+                    .cloned()
+                    .context("claim receipt page omitted rows")?,
+            )
+            .context("decode claim receipt page")?;
+            let more = page.len() > CLAIM_QUEUE_PAGE_SIZE;
+            page.truncate(CLAIM_QUEUE_PAGE_SIZE);
+            let mut advanced = false;
             for receipt in page {
+                seen_docs.push(receipt.doc_id.clone());
                 receipts.insert(receipt.request_id.clone(), receipt);
+                advanced = true;
             }
-            let Some(next) = next else { break };
-            anyhow::ensure!(
-                after.as_deref() != Some(next.as_str()),
-                "claim receipt cursor did not advance"
-            );
-            after = Some(next);
+            if !more || !advanced {
+                break;
+            }
         }
     }
     Ok(receipts)

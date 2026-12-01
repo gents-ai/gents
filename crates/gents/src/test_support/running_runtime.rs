@@ -27,6 +27,7 @@ pub struct AgentRuntimeHome {
     pub binding: AgentIdentityBinding,
     pub agent: Arc<dyn NodeIdentity>,
     backend_id: String,
+    wire_api: Option<gents_loop::openai_wire::OpenAiWireApi>,
 }
 
 impl AgentRuntimeHome {
@@ -37,6 +38,25 @@ impl AgentRuntimeHome {
         endpoint: &str,
         max_concurrent: i64,
         probe_status: &str,
+    ) -> Self {
+        Self::start_with_wire_api(
+            name,
+            backend_id,
+            endpoint,
+            max_concurrent,
+            probe_status,
+            None,
+        )
+        .await
+    }
+
+    pub async fn start_with_wire_api(
+        name: &str,
+        backend_id: Option<&str>,
+        endpoint: &str,
+        max_concurrent: i64,
+        probe_status: &str,
+        wire_api: Option<gents_loop::openai_wire::OpenAiWireApi>,
     ) -> Self {
         let home = SignedHome::enroll(crate::support::trial_store(name).await, name).await;
         let binding = gents_inference::test_support::default_agent(&home).await;
@@ -52,6 +72,7 @@ impl AgentRuntimeHome {
             binding,
             agent,
             backend_id,
+            wire_api,
         };
         runtime_home
             .write_backend(endpoint, max_concurrent, probe_status)
@@ -306,7 +327,7 @@ impl AgentRuntimeHome {
                 Collection::InferenceBackend,
                 serde_json::json!({
                     "node_did": node_did, "backend_id": backend_id, "name": backend_id,
-                    "provider_kind": "OpenAiCompatible", "endpoint": endpoint,
+                    "provider_kind": "OpenAiCompatible", "endpoint": endpoint, "openai_wire_api": self.wire_api,
                     "max_concurrent": max_concurrent, "auth": {"kind": "unauthenticated"}
                 }),
             ),
@@ -356,6 +377,26 @@ impl AgentRuntimeHome {
         session_id: &str,
         content: &str,
     ) -> String {
+        self.submit_request_with_input(
+            agent_did,
+            request_id,
+            session_id,
+            content,
+            gents_protocol::request_input::RequestInput::default(),
+        )
+        .await
+    }
+
+    /// Submits a User-signed request with explicit [`RequestInput`] for
+    /// `agent_did`, titling its session so no title request precedes it.
+    pub async fn submit_request_with_input(
+        &self,
+        agent_did: &str,
+        request_id: &str,
+        session_id: &str,
+        content: &str,
+        input: gents_protocol::request_input::RequestInput,
+    ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{RequestIdentity, RequestSigner, RequestSpec};
         let access = &self.home.user_access;
@@ -363,22 +404,25 @@ impl AgentRuntimeHome {
         let node_did = self.home.node_did();
         let create = gents_session::request::lifecycle::build_signed_reserved_client_request(
             access,
-            RequestSpec::new(
-                RequestPurpose::Normal,
-                RequestIdentity {
-                    request_id: request_id.to_owned(),
-                    node_did: node_did.to_owned(),
-                    requester_did: Some(user_did.to_owned()),
-                    agent_did: agent_did.to_owned(),
-                    session_id: session_id.to_owned(),
-                    content: content.to_owned(),
-                    execution_origin:
-                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                    created_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                },
-                AgentRequestAdmissionRecord::client(user_did),
-            ),
+            RequestSpec {
+                input,
+                ..RequestSpec::new(
+                    RequestPurpose::Normal,
+                    RequestIdentity {
+                        request_id: request_id.to_owned(),
+                        node_did: node_did.to_owned(),
+                        requester_did: Some(user_did.to_owned()),
+                        agent_did: agent_did.to_owned(),
+                        session_id: session_id.to_owned(),
+                        content: content.to_owned(),
+                        execution_origin:
+                            gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    },
+                    AgentRequestAdmissionRecord::client(user_did),
+                )
+            },
             RequestSigner::Identity(&self.home.user),
         )
         .await
@@ -418,6 +462,7 @@ pub struct BootedRuntime {
     node: Arc<defra_node::Node>,
     node_did: String,
     runtime: Option<RunningRuntime>,
+    pub observations: gents_inference::inference_observation::InferenceObservationRegistry,
     signal_shutdown_on_drop: bool,
     retired_slots: mpsc::UnboundedReceiver<(String, u64)>,
 }
@@ -443,7 +488,7 @@ impl BootedRuntime {
             "the booted runtime observes its own snapshot owner"
         );
         options.runtime_snapshot_observer = Some(Arc::new(RetiredSlots(retired_tx)));
-        let (runtime, _agent) = boot_runtime(home, identity, options)
+        let (runtime, agent) = boot_runtime(home, identity, options)
             .await
             .expect("the runtime becomes ready");
         let node_did = runtime.node_did.clone();
@@ -451,6 +496,7 @@ impl BootedRuntime {
             node: home.node.clone(),
             node_did,
             runtime: Some(runtime),
+            observations: agent.inference_observations().clone(),
             signal_shutdown_on_drop: true,
             retired_slots,
         }

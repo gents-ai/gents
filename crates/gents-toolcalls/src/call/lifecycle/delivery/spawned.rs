@@ -124,8 +124,8 @@ impl ToolCallLifecycle {
                 self.state,
                 ToolCallState::Running | ToolCallState::Completed
             ) && !self.is_spawned_background()
-                && self.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
-            "spawned background admission requires the accepted spawn_process owner"
+                && self.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            "spawned background admission requires the accepted process spawn owner"
         );
         let parent_doc_id = self
             .doc_id
@@ -249,7 +249,7 @@ impl ToolCallLifecycle {
                             && accepted.execution_generation == generation
                             && accepted.accepted_header_doc_id == accepted_header_doc_id
                             && accepted.id == parent_tool_call_id
-                            && accepted.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+                            && accepted.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
                         "spawned admission parent is not exactly bound by its accepted provider header"
                     );
                     let parent_row = {
@@ -265,7 +265,10 @@ impl ToolCallLifecycle {
                             .and(Filter::eq(fields::SESSION_ID, &session_id))
                             .and(Filter::eq(fields::NODE_DID, &node_did))
                             .and(Filter::eq(fields::TOOL_CALL_ID, &parent_tool_call_id))
-                            .and(Filter::eq(fields::TOOL_NAME, "spawn_process"))
+                            .and(Filter::eq(
+                                fields::TOOL_NAME,
+                                gents_protocol::tool_names::PROCESS_TOOL_NAME,
+                            ))
                             .and(Filter::eq(fields::MESSAGE_SEQUENCE, message_sequence))
                             .and(Filter::eq(fields::LIFECYCLE_STATE, "running"))
                             .and(requester);
@@ -352,11 +355,16 @@ impl ToolCallLifecycle {
             }
         ).await?;
 
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            std::slice::from_ref(
+                &gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                    &created,
+                ),
+            ),
         )
         .await?;
 

@@ -341,8 +341,8 @@ pub async fn provenance_fixture() -> ProvenanceFixture {
                 "PARENT-OPENS-WORK",
                 vec![StreamChunk::tool_call(
                     "tc_start",
-                    "agent_new",
-                    serde_json::json!({"agent": "worker", "prompt": "CHILD-OPENING-WORK"})
+                    "agent",
+                    serde_json::json!({"argv": ["new", "worker"], "options": {"prompt": "CHILD-OPENING-WORK"}})
                         .to_string(),
                 )],
             )],
@@ -395,14 +395,14 @@ pub async fn provenance_fixture() -> ProvenanceFixture {
             vec![
                 StreamChunk::tool_call(
                     "tc_message",
-                    "agent_message",
-                    serde_json::json!({"session_id": child_session, "message": "CHILD-FOLLOW-UP"})
+                    "agent",
+                    serde_json::json!({"argv": ["message", child_session], "options": {"message": "CHILD-FOLLOW-UP"}})
                         .to_string(),
                 ),
                 StreamChunk::tool_call(
                     "tc_existing",
-                    "agent_message",
-                    serde_json::json!({"session_id": "sess_existing", "message": "EXISTING-FOLLOW-UP"})
+                    "agent",
+                    serde_json::json!({"argv": ["message", "sess_existing"], "options": {"message": "EXISTING-FOLLOW-UP"}})
                         .to_string(),
                 ),
             ],
@@ -555,6 +555,95 @@ pub fn fixture_session(node_did: &str, session_id: &str) -> gents_protocol::sess
         provenance: None,
         observation: None,
     }
+}
+
+pub fn fixture_job_progress(
+    title: &str,
+    state: gents_protocol::job::JobState,
+    pause_reason: Option<gents_protocol::job::JobPauseReason>,
+) -> JobProgress {
+    JobProgress {
+        title: title.into(),
+        state,
+        pause_reason,
+        phases: Vec::new(),
+        active: Vec::new(),
+        spawned: 2,
+        budget: gents_protocol::job::JobBudget {
+            total: 4,
+            spent: 2,
+            remaining: 2,
+        },
+        last_event: "seeded".into(),
+        last_event_at: None,
+        question: None,
+        observed_terminal_children: 0,
+        revision: 1,
+    }
+}
+
+pub type HostConnection =
+    tokio_util::codec::Framed<tokio::io::DuplexStream, tokio_util::codec::LengthDelimitedCodec>;
+
+pub async fn attach_host(
+    host: Arc<crate::host::ClientHost>,
+    stop: tokio_util::sync::CancellationToken,
+) -> (
+    HostConnection,
+    serde_json::Value,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    use bytes::Bytes;
+    use futures::{SinkExt, StreamExt};
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(host.serve(server, stop));
+    let mut client = tokio_util::codec::LengthDelimitedCodec::builder()
+        .max_frame_length(crate::host::protocol::MAX_FRAME_BYTES)
+        .new_framed(client);
+    client
+        .send(Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "kind": "hello",
+                "version": crate::host::protocol::PROTOCOL_VERSION,
+            }))
+            .unwrap(),
+        ))
+        .await
+        .unwrap();
+    let hello: serde_json::Value =
+        serde_json::from_slice(&client.next().await.unwrap().unwrap()).unwrap();
+    (client, hello, task)
+}
+
+pub async fn call_host(
+    client: &mut HostConnection,
+    id: u64,
+    command: serde_json::Value,
+) -> serde_json::Value {
+    use bytes::Bytes;
+    use futures::{SinkExt, StreamExt};
+    client
+        .send(Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "kind": "call",
+                "id": id,
+                "command": command,
+            }))
+            .unwrap(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            let frame = client.next().await.unwrap().unwrap();
+            let response: serde_json::Value = serde_json::from_slice(&frame).unwrap();
+            if response["kind"] == "response" && response["id"] == id {
+                return response;
+            }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 pub async fn refresh_request_and_assert_fresh_projection(
@@ -762,7 +851,7 @@ pub async fn seed_served_job_row(
                 pin.chain_root_doc_id = row.clone();
                 txn.execute_with_variables(
                     &format!(
-                        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+                        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
                         escape_graphql_string(&row)
                     ),
                     &serde_json::json!({"job_pin": pin}),
@@ -790,6 +879,7 @@ pub async fn seed_served_job_row(
                                 payload: StreamPayload::ToolOutput,
                             }),
                         }],
+                        stream_bytes_after: None,
                         payload: payload.clone(),
                         close: Some(SourceClose::Closed {
                             outcome: OutputOutcome::Complete,

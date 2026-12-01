@@ -2,7 +2,6 @@ use gents_documents::patch::{SelfConfigPatch, SelfConfigTarget};
 use gents_loop::tool::{Tool, ToolDyn};
 use gents_store::graphql::escape_graphql_string;
 use gents_tools::builtin::self_config::command;
-use gents_tools::builtin::self_config::*;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 

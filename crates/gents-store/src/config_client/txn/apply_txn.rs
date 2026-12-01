@@ -142,7 +142,7 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
-    fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
+    pub(crate) fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
         match &self.backend {
             TxnBackend::Embedded { node, .. } => Some(node),
             TxnBackend::Http { .. } => self.loopback_node.as_ref(),
@@ -698,6 +698,11 @@ impl<'a> ConfigApplyTxn<'a> {
     }
 
     pub(super) async fn observe_before_commit(&self) -> Result<()> {
+        #[cfg(any(test, feature = "test-fixtures"))]
+        if let Some(name) = self.operation {
+            use crate::test_support::paused_transaction::{observe, TransactionCheckpoint};
+            observe(TransactionCheckpoint::Commit(name)).await;
+        }
         if let Some(observer) = &self.publication_observer {
             let grants = self
                 .relationship_grants

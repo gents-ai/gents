@@ -302,9 +302,9 @@ ArmReplacement ==
   /\ Handshake(tNew' = tNew + 1 /\ UNCHANGED <<chan, tPhase, tArmed, tRenewing, fresh>>)
   /\ TaskUnchanged /\ UNCHANGED waited
 
-\* The replacement is armed: the old set is dropped and `renewed` is sent so
-\* the observer resnapshots, the only read that shows the served runtime's
-\* current view of a revoked User.
+\* The replacement is armed: the old set is dropped and `renewed` is sent.
+\* Under make-before-break (`MakeBeforeBreak = TRUE`), subscriptions stay
+\* continuous across the swap so no snapshot reload is queued.
 Swap ==
   /\ srcGen # 0 /\ tPhase = "streaming" /\ tRenewing /\ tNew = K
   /\ Len(chan) < MaxChan /\ Send("renewed")
@@ -341,7 +341,8 @@ Notice ==
                  THEN /\ Schedule
                       /\ status' = IF n.kind = "refused" THEN "refused" ELSE "disconnected"
                       /\ pending' = IF n.kind = "refused" THEN FALSE ELSE pending
-                 ELSE /\ srcReady' = TRUE /\ pending' = TRUE
+                 ELSE /\ srcReady' = TRUE
+                      /\ pending' = IF n.kind = "ready" THEN TRUE ELSE pending
                       /\ status' = IF n.kind = "ready" /\ status # "refused"
                                      THEN "connecting" ELSE status
                       /\ UNCHANGED <<srcRetrying, load, retryIn, attempts, stable, flatDials>>
@@ -427,7 +428,7 @@ Next == System \/ Env
 \* modeled here beyond the reconnect ticks.
 Fairness ==
   /\ WF_vars(Reconcile) /\ WF_vars(ArmOne) /\ WF_vars(ArmDone)
-  /\ WF_vars(StreamFails) /\ WF_vars(StreamRefused) /\ WF_vars(Renew)
+  /\ WF_vars(StreamFails) /\ SF_vars(StreamRefused) /\ WF_vars(Renew)
   /\ WF_vars(ArmReplacement) /\ WF_vars(Swap)
   /\ WF_vars(Notice) /\ WF_vars(StartLoad) /\ WF_vars(FinishLoad)
   /\ WF_vars(Stabilize) /\ WF_vars(Tick) /\ WF_vars(Reconnect)
@@ -441,7 +442,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* began after the arm is running. A renewal owes nothing: it never leaves
 \* the source without an armed set.
 Owed ==
-  \/ \E i \in 1..Len(chan) : chan[i].gen = srcGen /\ chan[i].kind # "ready"
+  \/ \E i \in 1..Len(chan) : chan[i].gen = srcGen /\ chan[i].kind \in {"failed", "refused"}
   \/ pending /\ srcReady
   \/ load.gen = srcGen /\ load.afterArm
 

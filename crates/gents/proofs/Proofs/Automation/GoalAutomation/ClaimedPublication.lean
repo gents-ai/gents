@@ -130,6 +130,7 @@ structure WaitControl where
   session : String
   requester : Option String
   acceptedTool : String
+  acceptedVerb : Option String
   acceptedHandle : String
   replyHandle : String
   reply : WaitResult
@@ -155,7 +156,8 @@ inductive WaitAssessment where
 def matchingWait (r : ClaimedRequest) (w : WaitControl) : Bool :=
   w.parentRequestDoc == r.binding.predecessorDoc &&
     w.owner == r.binding.owner && w.session == r.binding.session &&
-    w.requester == r.requester && w.acceptedTool == "wait_process"
+    w.requester == r.requester &&
+    w.acceptedTool == "process" && w.acceptedVerb == some "wait"
 
 def targetCandidate (r : ClaimedRequest) (w : WaitControl)
     (b : BackgroundTool) : Bool :=

@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use gents_documents::operations::delete;
 use gents_protocol::operations::document::{DocumentDeleteError, OperationActor};
 use gents_protocol::operations::inference::InferenceDocument;
+use gents_protocol::operations::NextCall;
 use gents_store::collection::Collection;
 use serde_json::{json, Value};
 
@@ -170,6 +171,15 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     )
     .await
     .map_err(|error| delete_failure(spec, error))?;
+    if spec.collection == Collection::PluginSource && args.graphql.is_none() {
+        let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
+        let build_id = id.clone();
+        tokio::task::spawn_blocking(move || {
+            gents_pack::pack::authoring::remove_plugin_source_build_root(&home, &build_id)
+        })
+        .await
+        .context("cleaning up deleted plugin source build directory")??;
+    }
     match output {
         OutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
@@ -206,26 +216,58 @@ pub(super) async fn inference_rm(document: InferenceDocument, args: ConfigShowAr
     }
 }
 
+fn next_call_resource(collection: Collection) -> Option<&'static str> {
+    match collection {
+        Collection::InferenceBackend => Some("backend"),
+        Collection::Agent => Some("agent"),
+        Collection::Tools => Some("tools"),
+        Collection::InferenceProfile => Some("profile"),
+        Collection::Trigger => Some("trigger"),
+        Collection::Schedule => Some("schedule"),
+        Collection::ToolServiceRegistry => Some("mcp-service"),
+        Collection::Skill => Some("skill"),
+        Collection::EventSource => Some("event-source"),
+        Collection::AgentContext => Some("context"),
+        Collection::Task => Some("task"),
+        _ => None,
+    }
+}
+
 fn delete_failure(spec: ConfigDocumentSpec, error: DocumentDeleteError) -> anyhow::Error {
+    let spec_resource = next_call_resource(spec.collection).unwrap_or(spec.noun);
     let next = match &error {
         DocumentDeleteError::Passthrough(_) => None,
-        DocumentDeleteError::StillReferenced { collection, id, .. } => Some(
-            DOCUMENT_SPECS
+        DocumentDeleteError::StillReferenced { collection, id, .. } => {
+            let referrer_resource = DOCUMENT_SPECS
                 .iter()
                 .find(|referrer| referrer.collection.graphql_type() == *collection)
-                .map_or_else(
-                    || format!("gents utils data query find --collection {collection}"),
-                    |referrer| {
-                        format!("gents config {} show {id}", referrer.noun.replace(' ', "-"))
-                    },
-                ),
-        ),
-        DocumentDeleteError::TargetMissing { .. } => {
-            Some(format!("gents config {} list", spec.noun.replace(' ', "-")))
+                .and_then(|referrer| next_call_resource(referrer.collection))
+                .or(match *collection {
+                    "Task" => Some("task"),
+                    "WorkspaceRoot" => Some("workspace-root"),
+                    _ => None,
+                });
+            Some(match referrer_resource {
+                Some(resource) => {
+                    crate::next_call::command(NextCall::Inspect { resource }, Some(id))
+                }
+                None => {
+                    format!("gents utils data query find --collection {collection} --field _docID")
+                }
+            })
         }
-        _ => Some(format!(
-            "gents config {} rm --help",
-            spec.noun.replace(' ', "-")
+        DocumentDeleteError::TargetMissing { .. } => Some(crate::next_call::command(
+            NextCall::List {
+                resource: spec_resource,
+            },
+            None,
+        )),
+        _ => Some(crate::next_call::command(
+            NextCall::VerbHelp {
+                resource: spec_resource,
+                verb: "delete",
+            },
+            None,
         )),
     };
     match next {
@@ -673,5 +715,69 @@ mod tests {
             .await
             .is_err());
         Ok(())
+    }
+
+    #[test]
+    fn delete_failure_renders_parseable_commands_for_every_document_spec() {
+        use clap::{error::ErrorKind, Parser as _};
+
+        let assert_next_parses = |error: anyhow::Error, context: &str| {
+            let rendered = error.to_string();
+            let command = rendered
+                .rsplit_once("\nNext: ")
+                .map(|(_, next)| next)
+                .unwrap_or_else(|| panic!("missing Next line for {context}: {rendered}"));
+            let argv = shlex::split(command)
+                .unwrap_or_else(|| panic!("malformed shell words for {context}: `{command}`"));
+            match crate::cli::Cli::try_parse_from(&argv) {
+                Ok(_) => {}
+                Err(err) if err.kind() == ErrorKind::DisplayHelp => {}
+                Err(err) => panic!("unparseable Next command `{command}` for {context}: {err}"),
+            }
+        };
+
+        for spec in DOCUMENT_SPECS {
+            let referrer = spec.collection.graphql_type();
+            assert_next_parses(
+                delete_failure(
+                    TOOLS_SPEC,
+                    DocumentDeleteError::StillReferenced {
+                        collection: referrer,
+                        id: "ref-1".to_owned(),
+                        field: "tools_id".to_owned(),
+                        target: "Tools",
+                        target_id: "tools-1".to_owned(),
+                    },
+                ),
+                &format!("StillReferenced({referrer})"),
+            );
+            assert_next_parses(
+                delete_failure(
+                    spec,
+                    DocumentDeleteError::TargetMissing {
+                        collection: referrer,
+                        id: "missing-1".to_owned(),
+                    },
+                ),
+                &format!("TargetMissing({referrer})"),
+            );
+            assert_next_parses(
+                delete_failure(spec, DocumentDeleteError::NoTargets),
+                &format!("NoTargets({referrer})"),
+            );
+        }
+        assert_next_parses(
+            delete_failure(
+                TOOLS_SPEC,
+                DocumentDeleteError::StillReferenced {
+                    collection: "UnknownCollection",
+                    id: "ref-1".to_owned(),
+                    field: "tools_id".to_owned(),
+                    target: "Tools",
+                    target_id: "tools-1".to_owned(),
+                },
+            ),
+            "StillReferenced(UnknownCollection)",
+        );
     }
 }

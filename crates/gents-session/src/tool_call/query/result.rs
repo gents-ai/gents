@@ -717,11 +717,12 @@ async fn finish_tool_call_read(
         // A background call's ToolResult reply is its acceptance receipt, an
         // authored payload; its output lives on the call's tool_call segment.
         let response = source
-            .execute(
-                &gents_protocol::output::rows::request_output_segments_query(
-                    &expected_request_doc_id,
-                ),
-            )
+            .execute(&gents_protocol::output::rows::source_output_segments_query(
+                &expected_request_doc_id,
+                &OutputSource::ToolCall {
+                    tool_call_doc_id: tool_call_doc_id.to_owned(),
+                },
+            )?)
             .await?;
         let values = response
             .pointer("/data/AgentOutputSegment")
@@ -1061,7 +1062,12 @@ async fn accept_derived(
             .as_deref()
             .context("plugin effect lacks request")?;
         let response = source
-            .execute(&gents_protocol::output::rows::request_output_segments_query(request))
+            .execute(&gents_protocol::output::rows::source_output_segments_query(
+                request,
+                &OutputSource::ToolEffectArguments {
+                    tool_call_doc_id: call.doc_id.clone(),
+                },
+            )?)
             .await?;
         let rows = response["data"]["AgentOutputSegment"]
             .as_array()
@@ -1082,12 +1088,11 @@ async fn accept_derived(
         .1
     } else {
         anyhow::ensure!(
-            parent.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+            parent.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
                 && call.await_mode.as_deref() == Some("background"),
-            "spawned tool lacks its spawn_process owner"
+            "spawned tool lacks its process spawn owner"
         );
-        let input: crate::session::tool_output_rows::BackgroundToolArgs =
-            serde_json::from_str(parent_args)?;
+        let input = crate::session::tool_output_rows::parse_process_spawn_args(parent_args)?;
         anyhow::ensure!(
             input.tool_name == call.tool_name,
             "spawned tool differs from admitted target"

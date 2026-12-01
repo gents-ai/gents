@@ -131,7 +131,32 @@ impl Tool for DefraQueryTool {
     type Args = QueryParams;
     type Output = String;
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {name:Self::NAME.into(),description:"Read application and runtime documents. argv: [fields], [find], [count], [search], [explain], or [help,COMMAND]. Count aggregates every matching row; find returns a bounded ordered page. Explain inspects a native plan; executing it requires options.mode:execute. Configuration uses config, definitions use schema.".into(),parameters:json!({"type":"object","required":["argv"],"additionalProperties":false,"properties":{"argv":{"type":"array","items":{"type":"string"}},"collection":{"type":"string","description":"GraphQL collection name. Discover with schema collection list. Surface IDs belong to config datastore get."},"options":{"type":"object"}}})}
+        ToolDefinition {
+            name: Self::NAME.into(),
+            description: "Read documents. Put only the verb in argv (fields|find|count|search|explain|help) and the collection name in collection (never in argv). Run argv:[\"help\",VERB] for options. Config uses config; schemas use schema.".into(),
+            parameters: json!({
+                "type": "object",
+                "required": ["argv"],
+                "additionalProperties": false,
+                "properties": {
+                    "argv": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "Verb only: [\"fields\"|\"find\"|\"count\"|\"search\"|\"explain\"] or [\"help\",VERB]. Never put collection in argv."
+                    },
+                    "collection": {
+                        "type": "string",
+                        "description": "GraphQL collection name (omit for help; discover via schema collection list)."
+                    },
+                    "options": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "Verb options (find: {fields,filter?,order?,limit?,offset?}; count: {filter?}); see argv:[\"help\",VERB]."
+                    }
+                }
+            }),
+        }
     }
     async fn call(
         &self,
@@ -149,7 +174,14 @@ impl Tool for DefraQueryTool {
                 &self.node,
                 Some(actor.clone()),
                 "application_query",
-                |txn| Box::pin(command::execute_typed_command(txn, &args, &self.scope)),
+                |txn| {
+                    Box::pin(command::execute_typed_command(
+                        txn,
+                        &args,
+                        &self.scope,
+                        None,
+                    ))
+                },
             )
             .await
         } else {
@@ -157,6 +189,7 @@ impl Tool for DefraQueryTool {
                 &gents_store::config_client::ConfigAccess::local(self.node.clone()),
                 &args,
                 &self.scope,
+                None,
             )
             .await
         };

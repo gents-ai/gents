@@ -183,7 +183,7 @@ pub(crate) async fn stage_attempt_in_txn(
                     .filter(
                         scoped(
                             agent_memory_problem::AGENT_DID,
-                            agent_memory_problem::AGENT_DOC_ID,
+                            agent_memory_problem::AGENT_ID,
                             agent_did,
                             &agent_doc_id,
                         )
@@ -216,7 +216,7 @@ pub(crate) async fn stage_attempt_in_txn(
                 .filter(
                     scoped(
                         agent_memory_attempt::AGENT_DID,
-                        agent_memory_attempt::AGENT_DOC_ID,
+                        agent_memory_attempt::AGENT_ID,
                         agent_did,
                         &agent_doc_id,
                     )
@@ -245,7 +245,7 @@ pub(crate) async fn stage_attempt_in_txn(
     let input = Input::new()
         .set(agent_memory_attempt::ATTEMPT_KEY, &attempt_key)
         .set(agent_memory_attempt::AGENT_DID, agent_did)
-        .set(agent_memory_attempt::AGENT_DOC_ID, &agent_doc_id)
+        .set(agent_memory_attempt::AGENT_ID, &agent_doc_id)
         .set(agent_memory_attempt::PROBLEM_KEY, &problem_key)
         .set(agent_memory_attempt::WHAT, &what)
         .set(agent_memory_attempt::RATIONALE, &rationale)
@@ -292,7 +292,7 @@ pub(super) async fn admit_alias_in_txn(
                 .filter(
                     scoped(
                         agent_memory_problem::AGENT_DID,
-                        agent_memory_problem::AGENT_DOC_ID,
+                        agent_memory_problem::AGENT_ID,
                         agent_did,
                         agent_doc_id,
                     )
@@ -332,7 +332,7 @@ pub(super) async fn admit_alias_in_txn(
             &Query::select(Selection::owned("_docID merges"))
                 .filter(scoped(
                     agent_memory_alias_guard::AGENT_DID,
-                    agent_memory_alias_guard::AGENT_DOC_ID,
+                    agent_memory_alias_guard::AGENT_ID,
                     agent_did,
                     agent_doc_id,
                 ))
@@ -353,7 +353,7 @@ pub(super) async fn admit_alias_in_txn(
     let alias_input = Input::new()
         .set(agent_memory_alias::FROM_PROBLEM_KEY, from)
         .set(agent_memory_alias::AGENT_DID, agent_did)
-        .set(agent_memory_alias::AGENT_DOC_ID, agent_doc_id)
+        .set(agent_memory_alias::AGENT_ID, agent_doc_id)
         .set(agent_memory_alias::TO_PROBLEM_KEY, to)
         .set_optional(agent_memory_alias::REQUEST_ID, request)
         .set(agent_memory_alias::CREATED_AT, created_at);
@@ -368,7 +368,7 @@ pub(super) async fn admit_alias_in_txn(
         None => {
             let guard_input = Input::new()
                 .set(agent_memory_alias_guard::AGENT_DID, agent_did)
-                .set(agent_memory_alias_guard::AGENT_DOC_ID, agent_doc_id)
+                .set(agent_memory_alias_guard::AGENT_ID, agent_doc_id)
                 .set(agent_memory_alias_guard::MERGES, 1)
                 .set(agent_memory_alias_guard::UPDATED_AT, created_at);
             txn.run(&Create::new(guard_input).render()).await?;
@@ -533,7 +533,7 @@ impl MemoryStore<'_> {
                                 .filter(
                                     scoped(
                                         agent_memory_attempt::AGENT_DID,
-                                        agent_memory_attempt::AGENT_DOC_ID,
+                                        agent_memory_attempt::AGENT_ID,
                                         &agent_did,
                                         &agent_doc_id,
                                     )
@@ -565,7 +565,7 @@ impl MemoryStore<'_> {
                                 .filter(
                                     scoped(
                                         agent_memory_outcome::AGENT_DID,
-                                        agent_memory_outcome::AGENT_DOC_ID,
+                                        agent_memory_outcome::AGENT_ID,
                                         &agent_did,
                                         &agent_doc_id,
                                     )
@@ -584,7 +584,7 @@ impl MemoryStore<'_> {
                     let input = Input::new()
                         .set(agent_memory_outcome::OUTCOME_KEY, &outcome_key)
                         .set(agent_memory_outcome::AGENT_DID, &agent_did)
-                        .set(agent_memory_outcome::AGENT_DOC_ID, &agent_doc_id)
+                        .set(agent_memory_outcome::AGENT_ID, &agent_doc_id)
                         .set(agent_memory_outcome::ATTEMPT_KEY, &attempt_key)
                         .set(agent_memory_outcome::FIXED, &fixed)
                         .set(agent_memory_outcome::MISSED, &missed)

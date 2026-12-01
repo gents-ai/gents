@@ -287,7 +287,7 @@ pub async fn terminalize_pending_request_rejection(
     let escaped_agent = escape_graphql_string(agent_did);
     let owner = node_did.to_owned();
     let now = Utc::now().to_rfc3339();
-    let doc_id = escape_graphql_string(doc_id);
+    let escaped_doc_id = escape_graphql_string(doc_id);
     let node_did = escape_graphql_string(node_did);
     let failure_reason = escape_graphql_string(reason);
     let terminalized_at = escape_graphql_string(&now);
@@ -295,8 +295,8 @@ pub async fn terminalize_pending_request_rejection(
     let mutation = format!(
         r#"mutation($terminal_output: JSON) {{
             update_AgentRequest(
-                docID: "{doc_id}", filter: {{
-                    _docID: {{ _eq: "{doc_id}" }},
+                docID: "{escaped_doc_id}", filter: {{
+                    _docID: {{ _eq: "{escaped_doc_id}" }},
                     node_did: {{ _eq: "{node_did}" }},
                     agent_did: {{ _eq: "{escaped_agent}" }},
                     lifecycle_state: {{ _eq: "{pending}" }}
@@ -323,6 +323,16 @@ pub async fn terminalize_pending_request_rejection(
             let owner = &owner;
             let now = &now;
             Box::pin(async move {
+                use crate::request::lifecycle::pending_settlement::{
+                    settle_pending_in_txn, PendingDisposition,
+                };
+                match settle_pending_in_txn(txn, doc_id, owner, Some(agent_did), now).await? {
+                    None => return Ok(PendingRejectionOutcome::NotMatched),
+                    Some(PendingDisposition::Expired) => {
+                        return Ok(PendingRejectionOutcome::Terminalized)
+                    }
+                    Some(PendingDisposition::Open) => {}
+                }
                 let response = txn
                     .execute_with_variables(
                         mutation,
@@ -515,7 +525,15 @@ impl ClientClaimAdmission {
                 && row.agent_did.as_deref() == Some(request.agent_did.as_str())
         });
         if retained.signer_did == request.agent_did {
-            return Ok(if bound { Allowed } else { Denied });
+            let unrestricted = row
+                .input
+                .as_ref()
+                .is_some_and(|input| input.unrestricted_run);
+            return Ok(if bound && !unrestricted {
+                Allowed
+            } else {
+                Denied
+            });
         }
         let owners = txn
             .document_owners("AgentRequest", std::slice::from_ref(&request.doc_id))
@@ -594,6 +612,29 @@ impl ClientClaimAdmission {
             || *agent_permission == AccessDenied
         {
             return Ok(Denied);
+        }
+        if row
+            .input
+            .as_ref()
+            .is_some_and(|input| input.unrestricted_run)
+        {
+            let admin_permission = txn
+                .observe_document_access(
+                    &subject,
+                    "Agent",
+                    &[agent_doc.to_owned()],
+                    named("session_admin"),
+                )
+                .await?;
+            let [admin_permission @ (AccessAllowed | AccessDenied)] = admin_permission.as_slice()
+            else {
+                return Ok(Unavailable);
+            };
+            let has_admin_standing = *admin_permission == AccessAllowed
+                && row.requester_did.as_deref() == Some(retained.signer_did.as_str());
+            if !unrestricted_run_admitted(true, true, true, has_admin_standing) {
+                return Ok(Denied);
+            }
         }
         Ok(Allowed)
     }
@@ -1007,6 +1048,16 @@ fn client_claim_queue_candidate(
     })
 }
 
+/// Lean `Enrollment.unrestrictedRunAdmitted`.
+pub fn unrestricted_run_admitted(
+    requested: bool,
+    is_direct_client: bool,
+    targets_default_agent: bool,
+    has_admin_standing: bool,
+) -> bool {
+    !requested || (is_direct_client && targets_default_agent && has_admin_standing)
+}
+
 async fn verify_request_input(
     node: &Arc<EmbeddedNode>,
     row: &AgentRequestRow,
@@ -1025,6 +1076,35 @@ async fn verify_request_input(
     validate_authored_content(input)?;
     let owner = required_row_string(row.node_did.as_deref(), "node_did")?;
     let agent = required_row_string(row.agent_did.as_deref(), "agent_did")?;
+    if input.unrestricted_run {
+        let is_direct_client = admission.kind == AgentRequestAdmissionKind::Client
+            && row.purpose == Some(RequestPurpose::Normal)
+            && row.requester_did.as_deref() == Some(admission.signer_did.as_str())
+            && row.caused_by_parent_request_doc_id.is_none()
+            && row.caused_by_parent_tool_call_doc_id.is_none()
+            && row.caused_by_trigger_doc_id.is_none()
+            && input.session_creation.is_none()
+            && input.goal_continuation.is_none()
+            && input.started_by.is_none()
+            && input
+                .queue
+                .as_ref()
+                .is_none_or(|queue| queue.source == QueueSource::User)
+            && row.agent_did.as_deref() != Some(admission.signer_did.as_str());
+        let default_agent = gents_documents::load_default_agent_did(node, owner)
+            .await
+            .map_err(AgentRequestAdmissionError::unavailable)?;
+        let targets_default_agent = default_agent.as_deref() == Some(agent);
+        deny_if(
+            unrestricted_run_admitted(
+                input.unrestricted_run,
+                is_direct_client,
+                targets_default_agent,
+                true,
+            ),
+            "unrestricted run requires a direct client request to the default agent",
+        )?;
+    }
     let (context, tools, _) = load_request_context(node, owner, agent).await?;
     let skills = context
         .as_ref()
@@ -1679,6 +1759,408 @@ mod tests {
     };
     use gents_store::identity::{KeyIdentity, NodeIdentity};
 
+    #[tokio::test]
+    async fn unrestricted_run_admits_only_direct_client_requests_to_the_default_agent() {
+        let fixture = AdmissionFixture::new("unrestricted-run-admission").await;
+        let verifier = AgentRequestAdmissionVerifier::new(
+            fixture.node().clone(),
+            fixture.runtime().clone(),
+            enrollment_authority_channel().1,
+        );
+        let default_did = fixture.agent().did().to_owned();
+        let node_did = fixture.runtime().did().to_owned();
+        let user_did = fixture.home.user.did().to_owned();
+
+        // 1. Direct User-signed Client request targeting the default Agent -> admitted.
+        let yolo_input = gents_protocol::request_input::RequestInput {
+            unrestricted_run: true,
+            ..Default::default()
+        };
+        let create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: yolo_input.clone(),
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-default".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: default_did.clone(),
+                        session_id: "yolo-client-session".into(),
+                        content: "run yolo".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:01Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(&fixture.home.user_access, &create)
+            .await
+            .unwrap();
+        let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
+        let row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let doc_id = row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
+            .await
+            .unwrap();
+        let request = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+        let (admitted, client_claim) = verifier
+            .verify_fresh_for_claim_with_identity(&request, fixture.agent().as_ref())
+            .await
+            .expect("direct User Client request to default Agent with unrestricted_run must admit");
+        assert!(admitted.input.unrestricted_run);
+        let client_claim = client_claim.expect("direct Client request retains claim admission");
+        let authz = fixture
+            .home
+            .agent_access
+            .transact_readonly("test.unrestricted_run.owner_authz", |txn| {
+                let admitted = &admitted;
+                let client_claim = &client_claim;
+                Box::pin(async move { client_claim.authorize_in_txn(txn, admitted).await })
+            })
+            .await
+            .unwrap();
+        assert_eq!(authz, super::ClientClaimAuthorization::Allowed);
+
+        // 2. LocalSelf request signed by the Agent itself with unrestricted_run -> denied.
+        fixture
+            .ensure_agent_session("yolo-local-self-session", Some(&default_did))
+            .await;
+        let mut local_self = fixture.local_self_create(
+            "yolo-local-self",
+            "yolo-local-self-session",
+            &default_did,
+            Some(serde_json::json!({ "unrestricted_run": true })),
+        );
+        local_self.requester_did = default_did.clone();
+        local_self.admission = AgentRequestAdmissionRecord::local_self(&default_did);
+        super::sign_agent_request_create(fixture.agent().as_ref(), &mut local_self)
+            .await
+            .unwrap();
+        let self_doc_id = fixture.insert_signed_request(&local_self).await;
+        let self_loaded = super::load_signed_request_as(fixture.node(), &self_doc_id, &default_did)
+            .await
+            .unwrap();
+        let self_req = gents_protocol::row::AgentRequest::try_from(self_loaded).unwrap();
+        let self_err = verifier
+            .verify_fresh_for_claim_with_identity(&self_req, fixture.agent().as_ref())
+            .await
+            .expect_err("LocalSelf request with unrestricted_run must be denied");
+        assert!(self_err.is_denied(), "{self_err}");
+
+        // 3. Direct User-signed Client request targeting a non-default sibling Agent -> denied.
+        let sibling_binding = gents_store::identity::provision_agent_identity_authorized(
+            fixture.node(),
+            fixture.runtime().as_ref(),
+            &identity::Did::new(&user_did).unwrap(),
+        )
+        .await
+        .unwrap();
+        let sibling_did = sibling_binding.agent_did.clone();
+        let sibling_identity = gents_store::identity::resolve_agent_identity(
+            fixture.runtime().as_ref(),
+            &sibling_binding,
+        )
+        .unwrap();
+        let sibling_doc = serde_json::json!({
+            "node_did": node_did,
+            "agent_did": sibling_did,
+            "creation_nonce": sibling_binding.creation_nonce,
+            "display_name": "Sibling",
+            "inference_profile_id": format!("{default_did}:inference"),
+            "enabled": true,
+        });
+        let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+            gents_documents::DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::Agent,
+                add: sibling_doc.clone(),
+                update: sibling_doc,
+            },
+        ])
+        .unwrap();
+        fixture
+            .home
+            .user_access
+            .transact_write("test.unrestricted_run.sibling", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let sibling_create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: yolo_input,
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-sibling".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: sibling_did.clone(),
+                        session_id: "yolo-sibling-session".into(),
+                        content: "run yolo on sibling".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:02Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(
+            &fixture.home.user_access,
+            &sibling_create,
+        )
+        .await
+        .unwrap();
+        let escaped_sibling =
+            gents_store::graphql::escape_graphql_string(&sibling_create.request_id);
+        let sibling_row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sibling}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let sibling_doc_id = sibling_row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sibling_loaded =
+            super::load_signed_request_as(fixture.node(), &sibling_doc_id, &sibling_did)
+                .await
+                .unwrap();
+        let sibling_req = gents_protocol::row::AgentRequest::try_from(sibling_loaded).unwrap();
+        let sibling_err = verifier
+            .verify_fresh_for_claim_with_identity(&sibling_req, sibling_identity.as_ref())
+            .await
+            .expect_err("non-default sibling Agent with unrestricted_run must be denied");
+        assert!(sibling_err.is_denied(), "{sibling_err}");
+
+        // 4. A sibling Agent holding only `session_writer` (`agents.invoke`) on
+        // the default Agent can invoke normal requests, but is denied at
+        // claim-transaction authorization when setting `unrestricted_run: true`.
+        gents_store::identity::GrantSet::AgentBaseline
+            .grant(&fixture.admin, &identity::Did::new(&sibling_did).unwrap())
+            .await
+            .unwrap();
+        let default_agent_doc = fixture
+            .home
+            .user_access
+            .transact_readonly("test.unrestricted_run.default_doc", |txn| {
+                let node_did = &node_did;
+                let default_did = &default_did;
+                Box::pin(async move {
+                    let (doc_id, _) = gents_documents::read_desired_state_record_in_txn(
+                        txn,
+                        gents_store::collection::Collection::Agent,
+                        node_did,
+                        default_did,
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("default Agent document is missing"))?;
+                    Ok::<_, anyhow::Error>(doc_id)
+                })
+            })
+            .await
+            .unwrap();
+        fixture
+            .home
+            .user_access
+            .add_actor_relationship(
+                "Agent",
+                &default_agent_doc,
+                "session_writer",
+                &identity::Did::new(&sibling_did).unwrap(),
+            )
+            .await
+            .unwrap();
+        let sibling_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            fixture.node().clone(),
+            identity::Did::new(&sibling_did).unwrap(),
+            sibling_identity.as_ref(),
+        )
+        .unwrap();
+        for (request_id, session_id, unrestricted_run, expected_authz) in [
+            (
+                "sibling-invoke-normal",
+                "sibling-invoke-normal-session",
+                false,
+                super::ClientClaimAuthorization::Allowed,
+            ),
+            (
+                "sibling-invoke-yolo",
+                "sibling-invoke-yolo-session",
+                true,
+                super::ClientClaimAuthorization::Denied,
+            ),
+        ] {
+            let create = crate::request::lifecycle::build_signed_reserved_client_request(
+                &sibling_access,
+                crate::request::lifecycle::RequestSpec {
+                    input: gents_protocol::request_input::RequestInput {
+                        unrestricted_run,
+                        ..Default::default()
+                    },
+                    ..crate::request::lifecycle::RequestSpec::new(
+                        gents_protocol::request_admission::RequestPurpose::Normal,
+                        crate::request::lifecycle::RequestIdentity {
+                            request_id: request_id.into(),
+                            node_did: node_did.clone(),
+                            requester_did: Some(sibling_did.clone()),
+                            agent_did: default_did.clone(),
+                            session_id: session_id.into(),
+                            content: "invoke default agent".into(),
+                            execution_origin:
+                                crate::request::lifecycle::ExecutionOrigin::Interactive,
+                            created_at: "2026-09-01T00:00:03Z".into(),
+                        },
+                        AgentRequestAdmissionRecord::client(&sibling_did),
+                    )
+                },
+                crate::request::lifecycle::RequestSigner::Identity(sibling_identity.as_ref()),
+            )
+            .await
+            .unwrap();
+            crate::request::lifecycle::submit_client_request(&sibling_access, &create)
+                .await
+                .unwrap();
+            let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
+            let row = sibling_access
+                .execute(&format!(
+                    r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+                ))
+                .await
+                .unwrap();
+            let doc_id = row["data"]["AgentRequest"][0]["_docID"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
+                .await
+                .unwrap();
+            let req = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+            let (admitted, claim) = verifier
+                .verify_fresh_for_claim_with_identity(&req, fixture.agent().as_ref())
+                .await
+                .unwrap();
+            let claim = claim.expect("sibling Client request retains claim admission");
+            let authz = fixture
+                .home
+                .agent_access
+                .transact_readonly("test.unrestricted_run.sibling_authz", |txn| {
+                    let admitted = &admitted;
+                    let claim = &claim;
+                    Box::pin(async move { claim.authorize_in_txn(txn, admitted).await })
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                authz, expected_authz,
+                "{request_id}: unrestricted_run={unrestricted_run}"
+            );
+        }
+
+        // 5. Direct Client request with `started_by` and `unrestricted_run: true` -> denied.
+        let started_by_create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: gents_protocol::request_input::RequestInput {
+                    unrestricted_run: true,
+                    started_by: Some(gents_protocol::session::SessionReference {
+                        node_did: node_did.clone(),
+                        session_id: "parent-session".into(),
+                        requester_did: None,
+                    }),
+                    ..Default::default()
+                },
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-started-by".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: default_did.clone(),
+                        session_id: "yolo-started-by-session".into(),
+                        content: "run yolo with started_by".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:04Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(
+            &fixture.home.user_access,
+            &started_by_create,
+        )
+        .await
+        .unwrap();
+        let escaped_sb = gents_store::graphql::escape_graphql_string(&started_by_create.request_id);
+        let sb_row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sb}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let sb_doc_id = sb_row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sb_loaded = super::load_signed_request_as(fixture.node(), &sb_doc_id, &default_did)
+            .await
+            .unwrap();
+        let sb_req = gents_protocol::row::AgentRequest::try_from(sb_loaded).unwrap();
+        let sb_err = verifier
+            .verify_fresh_for_claim_with_identity(&sb_req, fixture.agent().as_ref())
+            .await
+            .expect_err("started_by request with unrestricted_run must be denied");
+        assert!(sb_err.is_denied(), "{sb_err}");
+    }
+
+    #[test]
+    fn unrestricted_run_admission_matches_lean() {
+        gents_lean_vocab::families::enrollment_unrestricted_run_admitted::replay(|case| {
+            super::unrestricted_run_admitted(
+                case.requested,
+                case.is_direct_client,
+                case.targets_default_agent,
+                case.has_admin_standing,
+            )
+        });
+    }
+
     #[test]
     fn generated_client_claim_queue_candidates_match_the_model() {
         gents_lean_vocab::families::request_input_contracts_claim_queue_candidate::replay(|case| {
@@ -1998,72 +2480,60 @@ mod tests {
         .is_err());
     }
 
-    /// Signed admission fixture: a test home whose ACP policies are installed,
-    /// whose default managed Agent holds its projected baseline grants, and whose
-    /// setup rows are written through the runtime owner's access.
+    /// Signed admission fixture backed by [`crate::test_support::AgentHome`]
+    /// with the Agent granted `executor` on its own Agent document.
     struct AdmissionFixture {
-        db: gents_store::test_support::TestStore,
-        runtime: Arc<dyn NodeIdentity>,
-        agent: Arc<dyn NodeIdentity>,
+        home: crate::test_support::AgentHome,
         admin: gents_store::config_client::ConfigAccess,
-        /// The configuring User's client-signed access; it owns Agent configuration.
-        user: gents_store::config_client::ConfigAccess,
     }
 
     impl AdmissionFixture {
         async fn new(name: &str) -> Self {
-            let db = gents_store::test_support::TestStore::start(
-                name,
-                crate::test_support::no_lifecycle_plugins(),
-            )
-            .await;
-            let signed_home = gents_documents::test_support::SignedHome::enroll(db, name).await;
-            let binding = gents_inference::test_support::default_agent(&signed_home).await;
-            let (db, _user, user) = signed_home.into_parts();
-            let runtime = db.node_identity.clone();
-            let agent =
-                gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
+            let home = crate::test_support::AgentHome::start(name).await;
+            let runtime_did = home.node_identity.did().to_owned();
+            let agent_did = home.agent_did().to_owned();
             let admin = gents_store::config_client::ConfigAccess::local_as(
-                db.node.clone(),
-                identity::Did::new(runtime.did()).unwrap(),
+                home.node.clone(),
+                identity::Did::new(&runtime_did).unwrap(),
             );
-            let runtime_did = runtime.did().to_owned();
-            let agent_did = agent.did().to_owned();
-            user.transact_write("test.admission_fixture_executor", |txn| {
-                let runtime_did = &runtime_did;
-                let agent_did = &agent_did;
-                Box::pin(async move {
-                    let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
-                        txn,
-                        gents_store::collection::Collection::Agent,
-                        runtime_did,
-                        agent_did,
-                    )
-                    .await?
-                    .ok_or_else(|| anyhow::anyhow!("fixture Agent document is missing"))?;
-                    txn.add_actor_relationship(
-                        "Agent",
-                        &agent_doc,
-                        "executor",
-                        &identity::Did::new(agent_did)?,
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(())
+            home.user_access
+                .transact_write("test.admission_fixture_executor", |txn| {
+                    let runtime_did = &runtime_did;
+                    let agent_did = &agent_did;
+                    Box::pin(async move {
+                        let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
+                            txn,
+                            gents_store::collection::Collection::Agent,
+                            runtime_did,
+                            agent_did,
+                        )
+                        .await?
+                        .ok_or_else(|| anyhow::anyhow!("fixture Agent document is missing"))?;
+                        txn.add_actor_relationship(
+                            "Agent",
+                            &agent_doc,
+                            "executor",
+                            &identity::Did::new(agent_did)?,
+                        )
+                        .await?;
+                        Ok::<_, anyhow::Error>(())
+                    })
                 })
-            })
-            .await
-            .unwrap();
-            Self {
-                db,
-                runtime,
-                agent,
-                admin,
-                user,
-            }
+                .await
+                .unwrap();
+            Self { home, admin }
         }
 
         fn node(&self) -> &Arc<defra_node::Node> {
-            &self.db.node
+            &self.home.node
+        }
+
+        fn runtime(&self) -> &Arc<dyn NodeIdentity> {
+            &self.home.node_identity
+        }
+
+        fn agent(&self) -> &Arc<dyn NodeIdentity> {
+            &self.home.agent_identity
         }
 
         fn local_self_create(
@@ -2077,15 +2547,15 @@ mod tests {
                 gents_protocol::request_admission::RequestPurpose::Normal,
                 request_id,
                 RequestScope::new(
-                    self.runtime.did(),
-                    self.runtime.did(),
+                    self.runtime().did(),
+                    self.runtime().did(),
                     agent_did,
                     session_id,
                 ),
                 "run the disallowed skill",
                 "interactive",
                 "2026-09-01T00:00:00Z",
-                AgentRequestAdmissionRecord::local_self(self.runtime.did()),
+                AgentRequestAdmissionRecord::local_self(self.runtime().did()),
             );
             if let Some(input) = input {
                 create.input = serde_json::from_value(input).unwrap();
@@ -2093,18 +2563,15 @@ mod tests {
             create
         }
 
-        /// Signs `create` as the runtime and writes it through the runtime's access.
         async fn create_signed_request(&self, mut create: AgentRequestCreate) -> String {
-            super::sign_agent_request_create(self.runtime.as_ref(), &mut create)
+            super::sign_agent_request_create(self.runtime().as_ref(), &mut create)
                 .await
                 .unwrap();
             self.insert_signed_request(&create).await
         }
 
-        /// Signs `create` as the managed Agent. Only a request the Agent authors for
-        /// itself (requester and signer both its DID) is admitted as local-self.
         async fn create_agent_signed_request(&self, mut create: AgentRequestCreate) -> String {
-            super::sign_agent_request_create(self.agent.as_ref(), &mut create)
+            super::sign_agent_request_create(self.agent().as_ref(), &mut create)
                 .await
                 .unwrap();
             self.insert_signed_request(&create).await
@@ -2117,11 +2584,11 @@ mod tests {
             content: &str,
             input: Option<serde_json::Value>,
         ) -> AgentRequestCreate {
-            let agent_did = self.agent.did();
+            let agent_did = self.agent().did();
             let mut create = AgentRequestCreate::base(
                 gents_protocol::request_admission::RequestPurpose::Normal,
                 request_id,
-                RequestScope::new(self.runtime.did(), agent_did, agent_did, session_id),
+                RequestScope::new(self.runtime().did(), agent_did, agent_did, session_id),
                 content,
                 "interactive",
                 "2026-09-01T00:00:00Z",
@@ -2133,11 +2600,14 @@ mod tests {
             create
         }
 
-        /// Writes a signed request through the runtime's access and stages the
-        /// `working_agent` edge that lets its target Agent read and terminalize it.
         async fn insert_signed_request(&self, create: &AgentRequestCreate) -> String {
-            let mutation = create.graphql_mutation().unwrap();
-            let doc_id = self.write_as_runtime(mutation, "AgentRequest").await;
+            let doc_id = self
+                .write_as(
+                    &self.admin,
+                    create.graphql_mutation().unwrap(),
+                    "AgentRequest",
+                )
+                .await;
             self.grant_working_agent(&doc_id, &create.agent_did).await;
             doc_id
         }
@@ -2154,21 +2624,11 @@ mod tests {
                 .unwrap();
         }
 
-        /// The managed Agent owns the sessions it projects into; fixture sessions
-        /// and their observations are written and read under that same actor.
-        fn agent_access(&self) -> gents_store::config_client::ConfigAccess {
-            gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.db.node.clone(),
-                identity::Did::new(self.agent.did()).unwrap(),
-                self.agent.as_ref(),
-            )
-            .unwrap()
-        }
-
         async fn ensure_agent_session(&self, session_id: &str, requester_did: Option<&str>) {
-            let node_did = self.runtime.did().to_owned();
-            let agent_did = self.agent.did().to_owned();
-            self.agent_access()
+            let node_did = self.runtime().did().to_owned();
+            let agent_did = self.agent().did().to_owned();
+            self.home
+                .agent_access
                 .transact_write("test.admission_fixture_session", |txn| {
                     let node_did = &node_did;
                     let agent_did = &agent_did;
@@ -2192,9 +2652,14 @@ mod tests {
                 .unwrap();
         }
 
-        async fn write_as_agent(&self, mutation: String, collection: &'static str) -> String {
-            self.agent_access()
-                .transact_write("test.admission_fixture_agent_write", |txn| {
+        async fn write_as(
+            &self,
+            access: &gents_store::config_client::ConfigAccess,
+            mutation: String,
+            collection: &'static str,
+        ) -> String {
+            access
+                .transact_write("test.admission_fixture_write", |txn| {
                     let mutation = &mutation;
                     Box::pin(async move {
                         let response = txn.execute(mutation).await?;
@@ -2207,7 +2672,8 @@ mod tests {
         }
 
         async fn read_as_agent(&self, document: &str) -> defra_node::QueryResponse {
-            self.agent_access()
+            self.home
+                .agent_access
                 .transact_readonly("test.admission_fixture_agent_read", |txn| {
                     Box::pin(async move { txn.execute_local_response(document).await })
                 })
@@ -2215,29 +2681,66 @@ mod tests {
                 .unwrap()
         }
 
-        async fn write_as_runtime(&self, mutation: String, collection: &'static str) -> String {
-            self.admin
-                .transact_write("test.admission_fixture_write", |txn| {
-                    let mutation = &mutation;
-                    Box::pin(async move {
-                        let response = txn.execute(mutation).await?;
-                        let doc_id = gents_store::graphql::created_doc_id(&response, collection)?;
-                        Ok::<_, anyhow::Error>(doc_id)
-                    })
-                })
-                .await
+        async fn read_session_rows(&self, session_id: &str) -> Vec<serde_json::Value> {
+            let owner = gents_store::graphql::escape_graphql_string(self.runtime().did());
+            let query = format!(
+                r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{owner}" }}, session_id: {{ _eq: "{}" }} }}) {{ {} }} }}"#,
+                gents_store::graphql::escape_graphql_string(session_id),
+                gents_protocol::session::AGENT_SESSION_FIELDS,
+            );
+            let selected = self.read_as_agent(&query).await;
+            assert!(!selected.has_errors(), "{:?}", selected.errors);
+            selected.data.as_ref().unwrap()["AgentSession"]
+                .as_array()
+                .cloned()
                 .unwrap()
+        }
+
+        async fn request_state(&self, doc_id: &str) -> serde_json::Value {
+            let selected = self
+                .node()
+                .execute(&format!(
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+                    gents_store::graphql::escape_graphql_string(doc_id),
+                ))
+                .await;
+            assert!(!selected.has_errors(), "{:?}", selected.errors);
+            selected.data.as_ref().unwrap()["AgentRequest"][0]["lifecycle_state"].clone()
         }
     }
 
+    async fn refused_pending_request_under_session(
+        fixture: &AdmissionFixture,
+        request_id: &str,
+        session_id: &str,
+        agent_did: &str,
+    ) -> String {
+        let create = fixture.local_self_create(
+            request_id,
+            session_id,
+            agent_did,
+            Some(serde_json::json!({"selected_skill_ids": ["unconfigured"]})),
+        );
+        fixture.create_signed_request(create).await
+    }
+
     #[tokio::test]
-    async fn signed_input_cannot_expand_context_or_spoof_runtime_queue() {
-        let fixture = AdmissionFixture::new("signed-input").await;
-        let agent_did = fixture.agent.did().to_owned();
-        let owner = fixture.runtime.did().to_owned();
+    async fn signed_admission_verification_and_rejection_projection_scenarios() {
+        let temp = tempfile::tempdir().unwrap();
+        let foreign = KeyIdentity::load_or_create(temp.path().join("foreign.key"), None).unwrap();
+        let fixture = AdmissionFixture::new("admission-scenarios").await;
+        let agent_did = fixture.agent().did().to_owned();
+        let escaped_agent_did = gents_store::graphql::escape_graphql_string(&agent_did);
+        let owner = fixture.runtime().did().to_owned();
+        let node_did = gents_store::graphql::escape_graphql_string(&owner);
         let context = format!("{agent_did}:context");
+        let refusal_reason =
+            "request admission denied: request activates a skill outside its context allowlist";
+
+        // Signed input cannot expand context or spoof runtime queue.
         fixture
-            .user
+            .home
+            .user_access
             .transact_write("test.admission_context_allowlist", |txn| {
                 let owner = &owner;
                 let context = &context;
@@ -2301,7 +2804,7 @@ mod tests {
         ] {
             let create = fixture.agent_self_create(
                 &format!("input-{index}"),
-                "session",
+                "signed-input-session",
                 "work",
                 Some(input),
             );
@@ -2311,7 +2814,7 @@ mod tests {
                 .unwrap();
             let admitted = super::verify_fresh_local_self_request(
                 fixture.node(),
-                fixture.runtime.as_ref(),
+                fixture.runtime().as_ref(),
                 &request,
                 &agent_did,
                 None,
@@ -2319,46 +2822,25 @@ mod tests {
             .await;
             assert_eq!(admitted.is_ok(), allowed, "case {index}: {admitted:?}");
         }
-        fixture
-            .db
-            .node
-            .shutdown()
-            .await
-            .expect("shut down test node");
-    }
 
-    #[tokio::test]
-    async fn admission_rejection_projects_the_failed_turn_into_the_request_owned_session_only() {
-        let temp = tempfile::tempdir().unwrap();
-        let foreign = KeyIdentity::load_or_create(temp.path().join("foreign.key"), None).unwrap();
-        let fixture = AdmissionFixture::new("admission-projection").await;
-        let agent_did = fixture.agent.did().to_owned();
-        let owner = gents_store::graphql::escape_graphql_string(fixture.runtime.did());
+        // Admission rejection projects the failed turn into the request-owned session only.
         fixture
             .ensure_agent_session("foreign-session", Some(foreign.did()))
             .await;
-
-        let refusal_reason =
-            "request admission denied: request activates a skill outside its context allowlist";
         for (request_id, session_id) in [
-            ("refused-skill", "session"),
+            ("refused-skill", "reject-own-session"),
             ("foreign-scope", "foreign-session"),
         ] {
-            let create = fixture.local_self_create(
-                request_id,
-                session_id,
-                &agent_did,
-                Some(serde_json::json!({"selected_skill_ids": ["unconfigured"]})),
-            );
-            let doc_id = fixture.create_signed_request(create).await;
-
+            let doc_id =
+                refused_pending_request_under_session(&fixture, request_id, session_id, &agent_did)
+                    .await;
             let request = super::load_request_for_admission_test(fixture.node(), &doc_id)
                 .await
                 .unwrap();
             assert!(
                 super::verify_fresh_local_self_request(
                     fixture.node(),
-                    fixture.runtime.as_ref(),
+                    fixture.runtime().as_ref(),
                     &request,
                     &agent_did,
                     None,
@@ -2367,39 +2849,26 @@ mod tests {
                 .is_err(),
                 "{request_id} must be denied by the context allowlist"
             );
-
             super::terminalize_pending_request_rejection(
                 fixture.node(),
                 &doc_id,
-                fixture.runtime.did(),
+                fixture.runtime().did(),
                 &agent_did,
-                fixture.agent.as_ref(),
+                fixture.agent().as_ref(),
                 refusal_reason,
                 "test.admission_rejection_projection",
             )
             .await
             .unwrap();
-
-            let selected = fixture
-                .read_as_agent(&format!(
-                    r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{owner}" }}, session_id: {{ _eq: "{}" }} }}) {{ {} }} }}"#,
-                    gents_store::graphql::escape_graphql_string(session_id),
-                    gents_protocol::session::AGENT_SESSION_FIELDS,
-                ))
-                .await;
-            assert!(!selected.has_errors(), "{:?}", selected.errors);
-            let rows = selected.data.as_ref().unwrap()["AgentSession"]
-                .as_array()
-                .cloned()
-                .unwrap();
+            let rows = fixture.read_session_rows(session_id).await;
             assert_eq!(rows.len(), 1, "{request_id} must not add session rows");
             let session = gents_protocol::session::decode_session_row(&rows[0])
                 .unwrap()
                 .session;
-            if session_id == "session" {
+            if session_id == "reject-own-session" {
                 assert_eq!(
                     session.requester_did.as_deref(),
-                    Some(fixture.runtime.did())
+                    Some(fixture.runtime().did())
                 );
                 let latest = session
                     .observation
@@ -2419,66 +2888,29 @@ mod tests {
                 assert_eq!(session.requester_did.as_deref(), Some(foreign.did()));
             }
         }
-        fixture
-            .db
-            .node
-            .shutdown()
-            .await
-            .expect("shut down test node");
-    }
 
-    async fn refused_pending_request_under_session(
-        fixture: &AdmissionFixture,
-        request_id: &str,
-        session_id: &str,
-        agent_did: &str,
-    ) -> String {
-        let create = fixture.local_self_create(
-            request_id,
-            session_id,
-            agent_did,
-            Some(serde_json::json!({"selected_skill_ids": ["unconfigured"]})),
-        );
-        fixture.create_signed_request(create).await
-    }
-
-    #[tokio::test]
-    async fn refusal_survives_undecodable_session_rows_sharing_its_label() {
-        let temp = tempfile::tempdir().unwrap();
-        let foreign =
-            KeyIdentity::load_or_create(temp.path().join("corrupt-foreign.key"), None).unwrap();
-        let fixture = AdmissionFixture::new("corrupt-session-rows").await;
-        let agent_did = fixture.agent.did().to_owned();
-        let escaped_agent_did = gents_store::graphql::escape_graphql_string(&agent_did);
-        let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime.did());
+        // Refusal survives undecodable session rows sharing its label.
         for (session_id, requester_did) in [
-            ("corrupt-foreign-scope", Some(foreign.did())),
-            ("corrupt-own-scope", Some(fixture.runtime.did())),
+            ("corrupt-foreign-scope", foreign.did()),
+            ("corrupt-own-scope", fixture.runtime().did()),
         ] {
-            let requester = match requester_did {
-                Some(did) => format!(
-                    r#"requester_did: "{}","#,
-                    gents_store::graphql::escape_graphql_string(did)
-                ),
-                None => "requester_did: null,".to_owned(),
-            };
+            let requester = gents_store::graphql::escape_graphql_string(requester_did);
             fixture
-                .write_as_agent(
+                .write_as(
+                    &fixture.home.agent_access,
                     format!(
                         r#"mutation {{ create_AgentSession(input: {{
-                        session_id: "{}", node_did: "{node_did}", {requester} agent_did: "{escaped_agent_did}",
-                        created_at: "not-an-rfc3339-timestamp"
+                        session_id: "{}", node_did: "{node_did}", requester_did: "{requester}",
+                        agent_did: "{escaped_agent_did}", created_at: "not-an-rfc3339-timestamp"
                     }}) {{ _docID }} }}"#,
                         gents_store::graphql::escape_graphql_string(session_id),
                     ),
                     "AgentSession",
                 )
                 .await;
-
-            let request_id = format!("refused-under-{session_id}");
             let doc_id = refused_pending_request_under_session(
                 &fixture,
-                &request_id,
+                &format!("refused-under-{session_id}"),
                 session_id,
                 &agent_did,
             )
@@ -2486,40 +2918,20 @@ mod tests {
             super::terminalize_pending_request_rejection(
                 fixture.node(),
                 &doc_id,
-                fixture.runtime.did(),
+                fixture.runtime().did(),
                 &agent_did,
-                fixture.agent.as_ref(),
-                "request admission denied: request activates a skill outside its context allowlist",
+                fixture.agent().as_ref(),
+                refusal_reason,
                 "test.admission_rejection_corrupt_session_row",
             )
             .await
             .unwrap_or_else(|error| panic!("{session_id}: the refusal must persist: {error}"));
-
-            let selected = fixture
-                .node()
-                .execute(&format!(
-                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
-                    gents_store::graphql::escape_graphql_string(&doc_id),
-                ))
-                .await;
-            assert!(!selected.has_errors(), "{:?}", selected.errors);
             assert_eq!(
-                selected.data.as_ref().unwrap()["AgentRequest"][0]["lifecycle_state"],
+                fixture.request_state(&doc_id).await,
                 "failed",
                 "{session_id}: the refused request must not stay pending"
             );
-            let sessions = fixture
-                .read_as_agent(&format!(
-                    r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{}" }} }}) {{ {} }} }}"#,
-                    gents_store::graphql::escape_graphql_string(session_id),
-                    gents_protocol::session::AGENT_SESSION_FIELDS,
-                ))
-                .await;
-            assert!(!sessions.has_errors(), "{:?}", sessions.errors);
-            let rows = sessions.data.as_ref().unwrap()["AgentSession"]
-                .as_array()
-                .cloned()
-                .unwrap();
+            let rows = fixture.read_session_rows(session_id).await;
             assert_eq!(
                 rows.len(),
                 1,
@@ -2530,20 +2942,8 @@ mod tests {
                 "{session_id}: the refusal must leave the undecodable row untouched"
             );
         }
-        fixture
-            .db
-            .node
-            .shutdown()
-            .await
-            .expect("shut down test node");
-    }
 
-    #[tokio::test]
-    async fn refusal_survives_unreadable_scoped_request_facts() {
-        let fixture = AdmissionFixture::new("corrupt-facts").await;
-        let agent_did = fixture.agent.did().to_owned();
-        let escaped_agent_did = gents_store::graphql::escape_graphql_string(&agent_did);
-        let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime.did());
+        // Refusal survives unreadable scoped request facts.
         for (session_id, sibling_request_id, sibling_created_at) in [
             ("facts-invalid-created-at", "sibling-invalid", "yesterday"),
             (
@@ -2553,7 +2953,7 @@ mod tests {
             ),
         ] {
             fixture
-                .ensure_agent_session(session_id, Some(fixture.runtime.did()))
+                .ensure_agent_session(session_id, Some(fixture.runtime().did()))
                 .await;
             let request_id = if session_id == "facts-duplicate-roots" {
                 "refused-dup-root".to_owned()
@@ -2568,7 +2968,8 @@ mod tests {
             )
             .await;
             let sibling = fixture
-                .write_as_runtime(
+                .write_as(
+                    &fixture.admin,
                     format!(
                         r#"mutation {{ create_AgentRequest(input: {{
                         request_id: "{}", purpose: "normal", node_did: "{node_did}",
@@ -2584,73 +2985,40 @@ mod tests {
                 )
                 .await;
             fixture.grant_working_agent(&sibling, &agent_did).await;
-
             super::terminalize_pending_request_rejection(
                 fixture.node(),
                 &doc_id,
-                fixture.runtime.did(),
+                fixture.runtime().did(),
                 &agent_did,
-                fixture.agent.as_ref(),
-                "request admission denied: request activates a skill outside its context allowlist",
+                fixture.agent().as_ref(),
+                refusal_reason,
                 "test.admission_rejection_unreadable_facts",
             )
             .await
             .unwrap_or_else(|error| panic!("{session_id}: the refusal must persist: {error}"));
-
-            let selected = fixture
-                .node()
-                .execute(&format!(
-                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
-                    gents_store::graphql::escape_graphql_string(&doc_id),
-                ))
-                .await;
-            assert!(!selected.has_errors(), "{:?}", selected.errors);
             assert_eq!(
-                selected.data.as_ref().unwrap()["AgentRequest"][0]["lifecycle_state"],
+                fixture.request_state(&doc_id).await,
                 "failed",
                 "{session_id}: the refused request must not stay pending"
             );
-            let sessions = fixture
-                .read_as_agent(&format!(
-                    r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{}" }} }}) {{ {} }} }}"#,
-                    gents_store::graphql::escape_graphql_string(session_id),
-                    gents_protocol::session::AGENT_SESSION_FIELDS,
-                ))
-                .await;
-            assert!(!sessions.has_errors(), "{:?}", sessions.errors);
-            let rows = sessions.data.as_ref().unwrap()["AgentSession"]
-                .as_array()
-                .cloned()
-                .unwrap();
+            let rows = fixture.read_session_rows(session_id).await;
             assert_eq!(rows.len(), 1, "{session_id}: one session row");
             let session = gents_protocol::session::decode_session_row(&rows[0])
                 .unwrap()
                 .session;
             assert!(
                 session.observation.is_none(),
-                "{session_id}: a projection the facts cannot order must leave the session \
-                 untouched, got {:?}",
+                "{session_id}: a projection the facts cannot order must leave the session untouched, got {:?}",
                 session.observation
             );
         }
-        fixture
-            .db
-            .node
-            .shutdown()
-            .await
-            .expect("shut down test node");
-    }
 
-    #[tokio::test]
-    async fn final_verifier_returns_the_exact_fresh_signed_snapshot() {
-        let fixture = AdmissionFixture::new("final-verifier").await;
-        let agent_did = fixture.agent.did().to_owned();
+        // Final verifier returns the exact fresh signed snapshot and rejects pre-claim deadline.
         let request_id = uuid::Uuid::new_v4().to_string();
         let session_id = uuid::Uuid::new_v4().to_string();
         let create =
             fixture.agent_self_create(&request_id, &session_id, "durable signed content", None);
         let doc_id = fixture.create_agent_signed_request(create).await;
-
         let row = super::load_signed_request(fixture.node().as_ref(), &doc_id)
             .await
             .unwrap();
@@ -2658,7 +3026,6 @@ mod tests {
             .expect("original local-self immutable receipt signature");
         let mut queued = super::row_into_agent_request(row, &doc_id).unwrap();
         queued.content = "stale queued content".to_string();
-
         fixture
             .admin
             .write(
@@ -2673,7 +3040,7 @@ mod tests {
         let (_authority_owner, authority) = enrollment_authority_channel();
         let verifier = AgentRequestAdmissionVerifier::new(
             fixture.node().clone(),
-            fixture.runtime.clone(),
+            fixture.runtime().clone(),
             authority,
         );
         let verified = verifier.verify_fresh(&queued, &agent_did).await.unwrap();
@@ -2704,8 +3071,146 @@ mod tests {
             .to_string()
             .contains("caller-authored execution deadline"));
         fixture
-            .db
-            .node
+            .node()
+            .shutdown()
+            .await
+            .expect("shut down test node");
+    }
+
+    #[tokio::test]
+    async fn route_refusal_of_an_expired_request_ends_it_stale() {
+        let fixture = AdmissionFixture::new("route-refusal-ttl").await;
+        let agent_did = fixture.agent().did().to_owned();
+        let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
+        let passed = "2020-01-01T00:00:00Z";
+        let live = "2999-01-01T00:00:00Z";
+        let unassigned = gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE;
+        let invalid_origin = "request admission denied: invalid execution origin";
+        let cases = [
+            (passed, true, "dead", "Stale", 0),
+            (passed, false, "dead", "Stale", 0),
+            (live, true, "failed", unassigned, 1),
+            (live, false, "failed", invalid_origin, 1),
+        ];
+        for (index, (valid_until, via_lifecycle, state, failure_reason, sessions)) in
+            cases.into_iter().enumerate()
+        {
+            let request_id = format!("route-refusal-{index}");
+            let session_id = format!("route-refusal-session-{index}");
+            let mut create = fixture.local_self_create(&request_id, &session_id, &agent_did, None);
+            create.valid_until = Some(valid_until.to_owned());
+            let doc_id = fixture.create_signed_request(create).await;
+            if via_lifecycle {
+                let request = crate::request::binding::load_agent_request_by_doc_id_with_access(
+                    &fixture.home.agent_access,
+                    &doc_id,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+                let execution_origin = crate::request::lifecycle::ExecutionOrigin::from_persisted(
+                    request.execution_origin.as_deref(),
+                )
+                .unwrap();
+                let mut lifecycle =
+                    crate::request::lifecycle::RequestLifecycle::new_with_execution_binding(
+                        fixture.node().clone(),
+                        request,
+                        30,
+                        execution_origin,
+                        "",
+                    );
+                lifecycle
+                    .bind_managed_agent(fixture.agent().as_ref())
+                    .unwrap();
+                lifecycle.reject_admission(unassigned).await.unwrap();
+            } else {
+                let outcome = super::terminalize_pending_request_rejection(
+                    fixture.node(),
+                    &doc_id,
+                    fixture.runtime().did(),
+                    &agent_did,
+                    fixture.agent().as_ref(),
+                    invalid_origin,
+                    "test.route_refusal_ttl",
+                )
+                .await
+                .unwrap();
+                assert_eq!(outcome, super::PendingRejectionOutcome::Terminalized);
+            }
+            let observed = fixture
+                .read_as_agent(&format!(
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state failure_reason }}
+                        AgentSession(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{}" }} }}) {{ session_id }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&doc_id),
+                    gents_store::graphql::escape_graphql_string(&session_id),
+                ))
+                .await;
+            assert!(!observed.has_errors(), "{:?}", observed.errors);
+            let data = observed.data.as_ref().unwrap();
+            let row = &data["AgentRequest"][0];
+            assert_eq!(row["lifecycle_state"], state, "{request_id}: {row}");
+            assert_eq!(row["failure_reason"], failure_reason, "{request_id}: {row}");
+            assert_eq!(
+                data["AgentSession"].as_array().map(Vec::len),
+                Some(sessions),
+                "{request_id}: only the refusal's own failure projects a session: {data}"
+            );
+        }
+        fixture
+            .node()
+            .shutdown()
+            .await
+            .expect("shut down test node");
+    }
+
+    #[tokio::test]
+    async fn expired_refusal_of_a_row_without_request_id_lands() {
+        let fixture = AdmissionFixture::new("expired-refusal-no-request-id").await;
+        let agent_did = fixture.agent().did().to_owned();
+        let escaped_agent_did = gents_store::graphql::escape_graphql_string(&agent_did);
+        let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
+        let doc_id = fixture
+            .write_as(
+                &fixture.admin,
+                format!(
+                    r#"mutation {{ create_AgentRequest(input: {{
+                    purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}",
+                    agent_did: "{escaped_agent_did}", session_id: "no-request-id",
+                    content: "malformed turn", lifecycle_state: "pending",
+                    created_at: "2026-09-01T00:00:00Z", retry_count: 0, request_hop: 0,
+                    valid_until: "2020-01-01T00:00:00Z"
+                }}) {{ _docID }} }}"#
+                ),
+                "AgentRequest",
+            )
+            .await;
+        fixture.grant_working_agent(&doc_id, &agent_did).await;
+        let outcome = super::terminalize_pending_request_rejection(
+            fixture.node(),
+            &doc_id,
+            fixture.runtime().did(),
+            &agent_did,
+            fixture.agent().as_ref(),
+            "request rejected at ingest: malformed durable AgentRequest row",
+            "test.expired_refusal_without_request_id",
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the refusal must land: {error}"));
+        assert_eq!(outcome, super::PendingRejectionOutcome::Terminalized);
+        let observed = fixture
+            .read_as_agent(&format!(
+                r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ request_id lifecycle_state failure_reason }} }}"#,
+                gents_store::graphql::escape_graphql_string(&doc_id),
+            ))
+            .await;
+        assert!(!observed.has_errors(), "{:?}", observed.errors);
+        let row = &observed.data.as_ref().unwrap()["AgentRequest"][0];
+        assert!(row["request_id"].is_null(), "{row}");
+        assert_eq!(row["lifecycle_state"], "dead", "{row}");
+        assert_eq!(row["failure_reason"], "Stale", "{row}");
+        fixture
+            .node()
             .shutdown()
             .await
             .expect("shut down test node");
@@ -2729,11 +3234,12 @@ mod tests {
         tracing::subscriber::with_default(subscriber, || {
             runtime.block_on(async {
                 let fixture = AdmissionFixture::new("version-skew").await;
-                let agent_did = fixture.agent.did().to_owned();
+                let agent_did = fixture.agent().did().to_owned();
                 let escaped_agent_did = gents_store::graphql::escape_graphql_string(&agent_did);
-                let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime.did());
+                let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
                 let doc_id = fixture
-                    .write_as_runtime(
+                    .write_as(
+                        &fixture.admin,
                         format!(
                             r#"mutation {{ create_AgentRequest(input: {{
                             request_id: "version-skewed", purpose: "normal", node_did: "{node_did}",
@@ -2752,9 +3258,9 @@ mod tests {
                 super::terminalize_pending_request_rejection(
                     fixture.node(),
                     &doc_id,
-                    fixture.runtime.did(),
+                    fixture.runtime().did(),
                     &agent_did,
-                    fixture.agent.as_ref(),
+                    fixture.agent().as_ref(),
                     "request admission denied: request activates a skill outside its context allowlist",
                     "test.admission_rejection_version_skew",
                 )
@@ -2775,12 +3281,7 @@ mod tests {
                     data["AgentSession"].as_array().unwrap().is_empty(),
                     "an undecodable row mints no session"
                 );
-                fixture
-                    .db
-                    .node
-                    .shutdown()
-                    .await
-                    .expect("shut down test node");
+                fixture.node().shutdown().await.expect("shut down test node");
             });
         });
         let logs = captured.lock().unwrap().clone();

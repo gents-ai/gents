@@ -34,17 +34,17 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     accept_hook_tool_call(
         &hook,
         "goal-create-forged",
-        gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-        r#"{"objective":"ship","node_did":"did:test:other","session_id":"other"}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["create"],"options":{"objective":"ship","node_did":"did:test:other","session_id":"other"}}"#,
         None,
     )
     .await;
     let forged = hook
         .on_tool_call(
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "goal-create-forged",
-            r#"{"objective":"ship","node_did":"did:test:other","session_id":"other"}"#,
+            r#"{"argv":["create"],"options":{"objective":"ship","node_did":"did:test:other","session_id":"other"}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -67,17 +67,17 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     accept_hook_tool_call(
         &hook,
         "goal-create-valid",
-        gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-        r#"{"objective":"ship","token_budget":1000}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["create"],"options":{"objective":"ship","token_budget":1000}}"#,
         None,
     )
     .await;
     let created = hook
         .on_tool_call(
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "goal-create-valid",
-            r#"{"objective":"ship","token_budget":1000}"#,
+            r#"{"argv":["create"],"options":{"objective":"ship","token_budget":1000}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -101,17 +101,17 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     accept_hook_tool_call(
         &hook,
         "goal-update-forged",
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-        r#"{"status":"complete","session_id":"other"}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["update"],"options":{"status":"complete","session_id":"other"}}"#,
         None,
     )
     .await;
     let forged_update = hook
         .on_tool_call(
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "goal-update-forged",
-            r#"{"status":"complete","session_id":"other"}"#,
+            r#"{"argv":["update"],"options":{"status":"complete","session_id":"other"}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -135,33 +135,36 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     for (id, args) in [
         (
             "goal-edit-valid",
-            r#"{"objective":"verify","token_budget":200}"#,
+            r#"{"argv":["update"],"options":{"objective":"verify","token_budget":200}}"#,
         ),
         (
             "goal-edit-retry",
-            r#"{"status":"active","objective":"verify","token_budget":200}"#,
+            r#"{"argv":["update"],"options":{"status":"active","objective":"verify","token_budget":200}}"#,
         ),
         (
             "goal-edit-forged",
-            r#"{"objective":"other","session_id":"other"}"#,
+            r#"{"argv":["update"],"options":{"objective":"other","session_id":"other"}}"#,
         ),
-        ("goal-edit-blank", r#"{"objective":"  "}"#),
+        (
+            "goal-edit-blank",
+            r#"{"argv":["update"],"options":{"objective":"  "}}"#,
+        ),
         (
             "goal-edit-terminal-mix",
-            r#"{"status":"complete","objective":"other"}"#,
+            r#"{"argv":["update"],"options":{"status":"complete","objective":"other"}}"#,
         ),
     ] {
         accept_hook_tool_call(
             &hook,
             id,
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             args,
             None,
         )
         .await;
         assert!(matches!(
             hook.on_tool_call(
-                gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+                gents_protocol::goal_names::GOAL_TOOL_NAME,
                 None,
                 id,
                 args,
@@ -194,17 +197,17 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     accept_hook_tool_call(
         &hook,
         "goal-get-valid",
-        gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-        "{}",
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["get"]}"#,
         None,
     )
     .await;
     assert!(matches!(
         hook.on_tool_call(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "goal-get-valid",
-            "{}",
+            r#"{"argv":["get"]}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await,
@@ -213,17 +216,17 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     accept_hook_tool_call(
         &hook,
         "goal-update-valid",
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-        r#"{"status":"complete","reason":"done"}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["update"],"options":{"status":"complete","reason":"done"}}"#,
         None,
     )
     .await;
     assert!(matches!(
         hook.on_tool_call(
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "goal-update-valid",
-            r#"{"status":"complete","reason":"done"}"#,
+            r#"{"argv":["update"],"options":{"status":"complete","reason":"done"}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await,
@@ -267,7 +270,8 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
         crate::goal::GoalCreateDisposition,
     >() {
         let goal_case = &case.input;
-        let args = json!({"objective": goal_case.objective}).to_string();
+        let args =
+            json!({"argv": ["create"], "options": {"objective": goal_case.objective}}).to_string();
         for policy in [FailurePolicy::FailOpen, FailurePolicy::FailClosed] {
             let mut completion_mutation = None;
             for inject in [false, true] {
@@ -291,11 +295,11 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                 let session = hook.session_id().await.unwrap();
                 bind_managed_hook_request(&mut hook, "control-receipt", &identity).await;
                 let access = hook.actor_access().unwrap();
-                accept_hook_tool_call(&hook, "control-call", "create_goal", &args, None).await;
+                accept_hook_tool_call(&hook, "control-call", "goal", &args, None).await;
                 let (action, trace) =
                     gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_and_trace(
                         completion_mutation,
-                        hook.on_tool_call("create_goal", None, "control-call", &args, &gents_loop::tool::ToolCallEnvelope::default()),
+                        hook.on_tool_call("goal", None, "control-call", &args, &gents_loop::tool::ToolCallEnvelope::default()),
                     )
                     .await;
                 let mutations = trace.len();
@@ -324,7 +328,7 @@ async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
                     let row = fetch_tool_call_row(&hook, &session, "control-call").await;
                     let again = hook
                         .on_tool_call(
-                            "create_goal",
+                            "goal",
                             None,
                             "control-call",
                             &args,

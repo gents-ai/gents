@@ -73,11 +73,8 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
         let mut read_only = None;
         let mut can_create = None;
         let mut can_update = None;
-        for tool in [
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-        ] {
+        for verb in ["get", "update", "create"] {
+            let tool = gents_protocol::goal_names::GOAL_TOOL_NAME;
             let name = case.name.as_str();
             let db = gents_store::test_support::TestStore::start(
                 "goal-tool-context",
@@ -240,16 +237,14 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 gents_store::graphql::escape_graphql_string(&caller))).await.unwrap();
             let request_id = format!("goal-tool-{entry_id}");
             claim_request_fixture(&node, &hook, &request_id, &session, entry.signature_valid).await;
-            let args = match tool {
-                gents_protocol::goal_names::GET_GOAL_TOOL_NAME => "{}",
-                gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME => {
-                    r#"{"objective":"Changed caller goal"}"#
-                }
-                _ => r#"{"objective":"Original caller goal"}"#,
+            let args = match verb {
+                "get" => r#"{"argv":["get"]}"#,
+                "update" => r#"{"argv":["update"],"options":{"objective":"Changed caller goal"}}"#,
+                _ => r#"{"argv":["create"],"options":{"objective":"Original caller goal"}}"#,
             };
             accept_hook_tool_call(&hook, "goal-context-call", tool, args, None).await;
             let before = versions(&access).await;
-            if tool == gents_protocol::goal_names::GET_GOAL_TOOL_NAME {
+            if verb == "get" {
                 let context = crate::goal::load_goal_tool_context(
                     &access,
                     identity.did(),
@@ -312,9 +307,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
             };
             let result: Value = serde_json::from_str(&reason).unwrap();
             let observed = observation.as_ref().unwrap();
-            if tool == gents_protocol::goal_names::GET_GOAL_TOOL_NAME
-                && result["read_only"].as_bool().unwrap_or(false)
-            {
+            if verb == "get" && result["read_only"].as_bool().unwrap_or(false) {
                 let context = crate::goal::load_goal_tool_context(
                     &access,
                     identity.did(),
@@ -394,34 +387,34 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 assert_eq!(rows[0]["lifecycle_state"], "failed");
                 assert_eq!(rows[0]["tool_failure_class"], "serviceUnavailable");
             }
-            if tool == gents_protocol::goal_names::GET_GOAL_TOOL_NAME {
+            if verb == "get" {
                 match observed.kind.as_str() {
                     "unknown" => {
-                        assert!(result["error"].is_string(), "{name}/{tool}: {result}");
+                        assert!(result["error"].is_string(), "{name}/{verb}: {result}");
                     }
                     "unassigned" => {
-                        assert!(result["goal"].is_null(), "{name}/{tool}: {result}");
-                        assert!(!result["error"].is_string(), "{name}/{tool}: {result}");
+                        assert!(result["goal"].is_null(), "{name}/{verb}: {result}");
+                        assert!(!result["error"].is_string(), "{name}/{verb}: {result}");
                     }
                     _ => {
                         let observed_goal = observed.identity.as_ref().unwrap().goal;
                         assert_eq!(
                             result["goal_id"],
                             goal_id(identity.did(), &session, observed_goal),
-                            "{name}/{tool}: {result}"
+                            "{name}/{verb}: {result}"
                         );
                         if result["read_only"].as_bool().unwrap_or(false) {
                             assert!(
                                 result["assignment_context"].is_string(),
-                                "{name}/{tool}: {result}"
+                                "{name}/{verb}: {result}"
                             );
                             assert_eq!(
                                 result["tokens_used"], 317,
-                                "{name}/{tool}: retained usage changed"
+                                "{name}/{verb}: retained usage changed"
                             );
                             assert_eq!(
                                 result["active_time_seconds"], 23,
-                                "{name}/{tool}: retained clock advanced"
+                                "{name}/{verb}: retained clock advanced"
                             );
                         }
                     }
@@ -431,12 +424,12 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     assert_eq!(
                         versions(&access).await,
                         before,
-                        "{name}/{tool}: read changed Goal history"
+                        "{name}/{verb}: read changed Goal history"
                     );
                 }
             } else {
                 let allowed = result["accepted"].as_bool().unwrap_or(false);
-                if tool == gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME {
+                if verb == "create" {
                     can_create = Some(allowed);
                 } else {
                     can_update = Some(allowed);
@@ -445,10 +438,10 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     assert_eq!(
                         versions(&access).await,
                         before,
-                        "{name}/{tool}: refused control wrote Goal history"
+                        "{name}/{verb}: refused control wrote Goal history"
                     );
                 }
-                if allowed && tool == gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME {
+                if allowed && verb == "create" {
                     let goal = crate::goal::load_canonical_goal(&node, identity.did(), &session)
                         .await
                         .unwrap()

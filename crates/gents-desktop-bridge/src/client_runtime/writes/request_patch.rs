@@ -71,8 +71,7 @@ fn chat_patch_signature(patch: &ClientStore) -> (usize, usize, u64) {
 }
 
 impl ClientRuntime {
-    /// Terminal reads refresh operator configuration omitted by the client P2P route.
-    /// Catalog replacement must precede the final request publication to retain page rows.
+    /// Read the selected request patch from the runtime and merge it if its fence holds.
     pub async fn refresh_local_request(
         &self,
         node_did: &str,
@@ -92,7 +91,7 @@ impl ClientRuntime {
         }
 
         let store = self.stores.ensure(node_did);
-        let mut captured = store.capture_read();
+        let captured = store.capture_read();
         let access = self.session_queue_access(node_did)?;
         let source = "runtime";
         let access = &access;
@@ -111,14 +110,14 @@ impl ClientRuntime {
                 SelectedSessionRead::Absent => Ok(None),
             }
         };
-        let Some(mut patch) = read().await? else {
+        let Some(patch) = read().await? else {
             return Ok(None);
         };
         let rows = patch.row_count();
         if rows == 0 {
             return Ok(None);
         }
-        let mut signature = chat_patch_signature(&patch);
+        let signature = chat_patch_signature(&patch);
         let project = |patch: &ClientStore| {
             let requester_did = patch
                 .sessions
@@ -153,8 +152,8 @@ impl ClientRuntime {
                 .unwrap_or("<none>");
             format!("{source}\0{node_did}\0{session_id}\0{requester}\0{request}")
         };
-        let mut projection = project(&patch);
-        let mut cache_key = cache_key_for(&projection);
+        let projection = project(&patch);
+        let cache_key = cache_key_for(&projection);
         {
             let mut signatures = self.request_patch_signatures.lock().await;
             let cached_signature = signatures.get(&cache_key) == Some(&signature);
@@ -171,34 +170,14 @@ impl ClientRuntime {
                 }
                 signatures.remove(&cache_key);
                 if !fence_accepted {
-                    store.request_resync();
+                    // `RequestPatchPublication.FreshReadAction.rejectCandidate`.
                     return Ok(None);
                 }
             }
         }
 
-        let terminal = projection
-            .selected_request_id
-            .as_deref()
-            .and_then(|request_id| patch.request_row(request_id))
-            .is_some_and(|row| row.is_terminal());
-        if terminal {
-            self.refresh_node(node_did).await?;
-            captured = store.capture_read();
-            let Some(refreshed) = read().await? else {
-                return Ok(None);
-            };
-            patch = refreshed;
-            if patch.row_count() == 0 {
-                return Ok(None);
-            }
-            projection = project(&patch);
-            cache_key = cache_key_for(&projection);
-            signature = chat_patch_signature(&patch);
-        }
         let (rows, bytes, _hash) = signature;
         let Some(version) = store.merge_chat_patch_at_read(&captured, patch) else {
-            store.request_resync();
             return Ok(None);
         };
         let mut signatures = self.request_patch_signatures.lock().await;
@@ -211,7 +190,6 @@ impl ClientRuntime {
             version,
             rows,
             bytes,
-            terminal,
             source,
             "desktop selected request patch merged"
         );

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDate};
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::job::{
     JobChildState, JobPauseReason, JobPhaseState, JobReadError, JobState, JobView,
 };
@@ -9,7 +10,7 @@ use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
 use gents_protocol::operations::mailbox::MailboxReply;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::mailbox::MailboxItem;
-use gents_shell::source::{Answer, BackgroundCall, Job, JobEnd, Prompt, PromptKind};
+use gents_shell::source::{Answer, BackgroundCall, Job, JobEnd, MailboxEntry, Prompt};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_toolcalls::background::job::view::{list_jobs, JobFilter, StateFilter};
 
@@ -206,15 +207,8 @@ fn skippable(question: &MailboxQuestion) -> bool {
     question.version >= 2 && question.optional == Some(true)
 }
 
-/// An ask or a gate as the prompt that answers it.
+/// An item of any kind as the prompt that answers it; none for an action it cannot read.
 pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
-    let kind = if item.kind == MailboxKind::Ask.as_str() {
-        PromptKind::Ask
-    } else if item.kind == MailboxKind::Gate.as_str() {
-        PromptKind::Gate
-    } else {
-        return None;
-    };
     let asked = question(item);
     let summary = match (&asked, &item.summary) {
         (Some(question), Some(summary)) => Some(format!("{}\n{summary}", question.prompt)),
@@ -234,6 +228,7 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
                     .iter()
                     .map(|option| option.label.clone())
                     .collect(),
+                multi_select: question.multi_select,
                 free_text: question.allow_free_text,
                 skip: skippable(&question),
             },
@@ -242,7 +237,7 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
     };
     Some(Prompt {
         item: item.doc_id.clone(),
-        kind,
+        kind: item.kind.clone(),
         title: item.title.clone(),
         summary,
         answer,
@@ -254,10 +249,13 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
     })
 }
 
-/// `session`'s prompts asked of `principal`, oldest first, from items listed newest first.
+/// `session`'s asks and gates asked of `principal`, oldest first, from items listed newest
+/// first.
 pub(super) fn prompts(items: &[MailboxItem], principal: &str, session: &str) -> Vec<Prompt> {
     let asked = |item: &&MailboxItem| {
-        item.session_id.as_deref() == Some(session) && item.target_node_did == principal
+        item.session_id.as_deref() == Some(session)
+            && item.target_node_did == principal
+            && [MailboxKind::Ask.as_str(), MailboxKind::Gate.as_str()].contains(&item.kind.as_str())
     };
     items
         .iter()
@@ -265,6 +263,54 @@ pub(super) fn prompts(items: &[MailboxItem], principal: &str, session: &str) -> 
         .filter(asked)
         .filter_map(prompt)
         .collect()
+}
+
+/// Every item asked of `principal`, oldest first, from items listed newest first, each placed
+/// at its session in `store`.
+pub(super) fn mailbox(
+    items: &[MailboxItem],
+    principal: &str,
+    store: &ClientStore,
+    today: NaiveDate,
+) -> Vec<MailboxEntry> {
+    let asked = items.iter().rev();
+    let asked = asked.filter(|item| item.target_node_did == principal);
+    asked
+        .filter_map(|item| {
+            Some(MailboxEntry {
+                prompt: prompt(item)?,
+                agent: item.target_agent_did.clone(),
+                day: super::items::day(&item.created_at, today),
+                opens: item
+                    .session_id
+                    .as_deref()
+                    .and_then(|session| super::items::placed(store, session)),
+            })
+        })
+        .collect()
+}
+
+/// The options ticked at `picks`, with the trimmed text as their note, or without ticks the
+/// text alone as [`reply_from_text`] takes it.
+pub(super) fn reply_from(
+    text: &str,
+    picks: &[usize],
+    item: &MailboxItem,
+) -> Result<MailboxReply, String> {
+    let Some(question) = question(item).filter(|_| !picks.is_empty()) else {
+        return reply_from_text(text, item);
+    };
+    let option_ids = picks
+        .iter()
+        .map(|at| question.options.get(*at).map(|option| option.id.clone()))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("the options changed; pick again")?;
+    let note = text.trim();
+    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
+        option_ids,
+        free_text: (!note.is_empty()).then(|| note.to_string()),
+        ..Default::default()
+    }))
 }
 
 /// What the user typed, as the item takes it: a question by option numbers, by `skip` where it
@@ -309,7 +355,7 @@ pub(super) fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxR
 mod tests {
     use chrono::TimeZone;
     use gents_protocol::mailbox_question::MailboxQuestionAnswer;
-    use gents_shell::source::{Answer, PromptKind};
+    use gents_shell::source::Answer;
     use serde_json::{json, Value};
 
     use super::*;
@@ -637,6 +683,7 @@ mod tests {
     fn choose(free_text: bool, skip: bool) -> Answer {
         Answer::Choose {
             options: vec!["Stable".to_string(), "Beta".to_string()],
+            multi_select: false,
             free_text,
             skip,
         }
@@ -655,7 +702,7 @@ mod tests {
     fn mailbox_items_become_prompts_by_action() {
         let approval = Prompt {
             item: "i1".to_string(),
-            kind: PromptKind::Gate,
+            kind: "gate".to_string(),
             title: "i1 title".to_string(),
             summary: None,
             answer: Answer::Ack,
@@ -669,16 +716,16 @@ mod tests {
         };
         assert_eq!(
             shown(&item("i2", "ask", "write_document", None)),
-            Some((PromptKind::Ask, document))
+            Some(("ask".to_string(), document))
         );
         assert_eq!(
             shown(&item("i3", "ask", "start_request", None)),
-            Some((PromptKind::Ask, Answer::Reply))
+            Some(("ask".to_string(), Answer::Reply))
         );
         let optional = item("i4", "ask", "start_request", Some(question(3, true, true)));
         assert_eq!(
             shown(&optional),
-            Some((PromptKind::Ask, choose(true, true)))
+            Some(("ask".to_string(), choose(true, true)))
         );
         let summary = |item: &MailboxItem| prompt(item).and_then(|prompt| prompt.summary);
         assert_eq!(
@@ -701,7 +748,7 @@ mod tests {
             "start_request",
             Some(question(1, false, false)),
         );
-        assert_eq!(shown(&old), Some((PromptKind::Ask, choose(false, false))));
+        assert_eq!(shown(&old), Some(("ask".to_string(), choose(false, false))));
         let gated = item(
             "i6",
             "gate",
@@ -710,11 +757,15 @@ mod tests {
         );
         assert_eq!(
             shown(&gated),
-            Some((PromptKind::Gate, Answer::Reply)),
+            Some(("gate".to_string(), Answer::Reply)),
             "only an ask holds a question"
         );
         for kind in ["finished", "failed", "flag"] {
-            assert_eq!(prompt(&item("i7", kind, "ack", None)), None, "{kind}");
+            let notice = prompt(&item("i7", kind, "ack", None)).expect(kind);
+            assert_eq!(
+                (notice.kind.as_str(), notice.answer, notice.dismissable),
+                (kind, Answer::Ack, true)
+            );
         }
     }
 
@@ -795,6 +846,36 @@ mod tests {
         assert_eq!(
             reply_from_text("looks good", &plain),
             Ok(MailboxReply::Text("looks good".to_string()))
+        );
+    }
+
+    #[test]
+    fn ticked_options_answer_with_the_text_as_a_note() {
+        let mut several = question(2, false, true);
+        several["multi_select"] = json!(true);
+        let several = item("q", "ask", "start_request", Some(several));
+        assert!(matches!(
+            prompt(&several).map(|prompt| prompt.answer),
+            Some(Answer::Choose {
+                multi_select: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            reply_from("after a day", &[0, 1], &several),
+            Ok(answer(&["stable", "beta"], Some("after a day"), None))
+        );
+        assert_eq!(
+            reply_from("  ", &[1], &several),
+            Ok(answer(&["beta"], None, None))
+        );
+        assert_eq!(
+            reply_from("2", &[], &several),
+            reply_from_text("2", &several)
+        );
+        assert_eq!(
+            reply_from("", &[2], &several),
+            Err("the options changed; pick again".to_string())
         );
     }
 }

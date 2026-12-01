@@ -1,16 +1,16 @@
 use super::*;
 use crate::call::hook::background_executions::RetainedStopReceipt;
-use crate::call::hook::{decide_persistence_outcome, FailurePolicy, PolicyDecision};
+use crate::call::hook::{
+    decide_persistence_outcome, FailurePolicy, PolicyDecision, ToolResultHookAction,
+};
 use gents_protocol::tool_names::{
-    AGENT_NEW_TOOL_NAME, CANCEL_PROCESS_TOOL_NAME, LIST_PROCESSES_TOOL_NAME,
-    READ_PROCESS_TOOL_NAME, SPAWN_PROCESS_TOOL_NAME, WAIT_PROCESS_TOOL_NAME,
+    is_session_message_call_str, process_verb_from_str, ProcessVerb, AGENT_TOOL_NAME,
+    PROCESS_TOOL_NAME,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookOwnedTool {
-    GetGoal,
-    UpdateGoal,
-    CreateGoal,
+    Goal,
     AgentControl,
     SessionMessage,
     SpawnProcess,
@@ -18,56 +18,14 @@ pub enum HookOwnedTool {
     ListProcesses,
     ReadProcess,
     CancelProcess,
+    ProcessHelp,
 }
 
 impl HookOwnedTool {
-    pub const ROUTES: [(&'static str, Self); 16] = [
-        (
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            Self::GetGoal,
-        ),
-        (
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-            Self::UpdateGoal,
-        ),
-        (
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-            Self::CreateGoal,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_INTERRUPT_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_STOP_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_RESUME_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_LIST_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_SESSION_READ_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (
-            gents_protocol::tool_names::AGENT_SESSION_LIST_TOOL_NAME,
-            Self::AgentControl,
-        ),
-        (AGENT_NEW_TOOL_NAME, Self::SessionMessage),
-        (
-            gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
-            Self::SessionMessage,
-        ),
-        (SPAWN_PROCESS_TOOL_NAME, Self::SpawnProcess),
-        (WAIT_PROCESS_TOOL_NAME, Self::WaitProcess),
-        (LIST_PROCESSES_TOOL_NAME, Self::ListProcesses),
-        (READ_PROCESS_TOOL_NAME, Self::ReadProcess),
-        (CANCEL_PROCESS_TOOL_NAME, Self::CancelProcess),
+    pub const ROUTES: [(&'static str, Self); 3] = [
+        (gents_protocol::goal_names::GOAL_TOOL_NAME, Self::Goal),
+        (AGENT_TOOL_NAME, Self::AgentControl),
+        (PROCESS_TOOL_NAME, Self::ProcessHelp),
     ];
 
     pub(crate) fn of(tool_name: &str) -> Option<Self> {
@@ -77,18 +35,36 @@ impl HookOwnedTool {
             .map(|(_, route)| *route)
     }
 
+    pub(crate) fn of_call(tool_name: &str, args: &str) -> Option<Self> {
+        match tool_name {
+            AGENT_TOOL_NAME => Some(if is_session_message_call_str(tool_name, args) {
+                Self::SessionMessage
+            } else {
+                Self::AgentControl
+            }),
+            PROCESS_TOOL_NAME => Some(match process_verb_from_str(args) {
+                ProcessVerb::Spawn => Self::SpawnProcess,
+                ProcessVerb::Wait => Self::WaitProcess,
+                ProcessVerb::List => Self::ListProcesses,
+                ProcessVerb::Read => Self::ReadProcess,
+                ProcessVerb::Cancel => Self::CancelProcess,
+                ProcessVerb::Help | ProcessVerb::Unknown => Self::ProcessHelp,
+            }),
+            _ => Self::of(tool_name),
+        }
+    }
+
     fn persistence_context(self) -> &'static str {
         match self {
-            Self::GetGoal => "persist get_goal tool call",
-            Self::UpdateGoal => "persist update_goal tool call",
-            Self::CreateGoal => "persist create_goal tool call",
-            Self::AgentControl => "persist agents tool call",
+            Self::Goal => "persist goal tool call",
+            Self::AgentControl => "persist agent tool call",
             Self::SessionMessage => "persist session-message tool call",
-            Self::SpawnProcess => "persist spawn_process tool call",
-            Self::WaitProcess => "persist wait_process tool call",
-            Self::ListProcesses => "persist list_processes tool call",
-            Self::ReadProcess => "persist read_process tool call",
-            Self::CancelProcess => "persist cancel_process tool call",
+            Self::SpawnProcess => "persist process spawn tool call",
+            Self::WaitProcess => "persist process wait tool call",
+            Self::ListProcesses => "persist process list tool call",
+            Self::ReadProcess => "persist process read tool call",
+            Self::CancelProcess => "persist process cancel tool call",
+            Self::ProcessHelp => "persist process help tool call",
         }
     }
 }
@@ -119,9 +95,8 @@ impl DefraSessionHook {
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
         let bindings = self.tool_bindings();
-        let owned = HookOwnedTool::of(tool_name).filter(|route| match route {
-            HookOwnedTool::GetGoal | HookOwnedTool::UpdateGoal => bindings.goal_tools_enabled,
-            HookOwnedTool::CreateGoal => bindings.goal_creation_enabled,
+        let owned = HookOwnedTool::of_call(tool_name, args).filter(|route| match route {
+            HookOwnedTool::Goal => bindings.goal_tools_enabled,
             _ => true,
         });
         if owned == Some(HookOwnedTool::SessionMessage) {
@@ -151,32 +126,9 @@ impl DefraSessionHook {
         if let Some(route) = owned {
             let result = Box::pin(async {
                 match route {
-                    HookOwnedTool::GetGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Get,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
-                    }
-                    HookOwnedTool::UpdateGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Update,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
-                    }
-                    HookOwnedTool::CreateGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Create,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
+                    HookOwnedTool::Goal => {
+                        self.persist_goal_tool_call(tool_call_id, internal_call_id, args)
+                            .await
                     }
                     HookOwnedTool::AgentControl => {
                         self.persist_agent_control_tool_call(
@@ -221,6 +173,10 @@ impl DefraSessionHook {
                     }
                     HookOwnedTool::CancelProcess => {
                         self.persist_cancel_tool_call(tool_call_id, internal_call_id, args)
+                            .await
+                    }
+                    HookOwnedTool::ProcessHelp => {
+                        self.persist_process_help_tool_call(tool_call_id, internal_call_id, args)
                             .await
                     }
                 }
@@ -420,7 +376,7 @@ impl DefraSessionHook {
         internal_call_id: &str,
         _args: &str,
         outcome: &gents_loop::tool_call_lifecycle::ToolOutcome,
-    ) -> HookAction {
+    ) -> ToolResultHookAction {
         use gents_loop::tool_call_lifecycle::ToolOutcome;
 
         let is_plugin_effect = self
@@ -428,7 +384,7 @@ impl DefraSessionHook {
             .lock()
             .await
             .contains_key(internal_call_id);
-        let persist_result: anyhow::Result<HookAction> = async {
+        let persist_result: anyhow::Result<ToolResultHookAction> = async {
             if matches!(
                 outcome,
                 ToolOutcome::TimedOut { .. } | ToolOutcome::Cancelled
@@ -445,7 +401,7 @@ impl DefraSessionHook {
                         _ => RetainedStopReceipt::Cancel(CancelCause::Interrupted, "request interrupted".to_owned()),
                     }).await {
                         self.in_flight_lifecycles.lock().await.insert(internal_call_id.to_owned(), lc);
-                        return Ok(HookAction::Terminate {
+                        return Ok(ToolResultHookAction::Terminate {
                             reason: "tool process exit could not be confirmed".to_owned(),
                         });
                     }
@@ -476,13 +432,13 @@ impl DefraSessionHook {
                 }
 
                 if is_plugin_effect {
-                    return Ok(HookAction::Continue);
+                    return Ok(ToolResultHookAction::Continue);
                 }
                 let reason = match outcome {
                     ToolOutcome::TimedOut { .. } => "tool call deadline exceeded",
                     _ => "tool call cancelled",
                 };
-                return Ok(HookAction::Terminate {
+                return Ok(ToolResultHookAction::Terminate {
                     reason: reason.to_string(),
                 });
             }
@@ -529,7 +485,7 @@ impl DefraSessionHook {
             if gents_session::exec::ownership::native_terminal_needs_confirmation(Some(outcome))
                 && !self.foreground_stop_confirmed(&lc, RetainedStopReceipt::Failure(outcome.clone())).await {
                 self.in_flight_lifecycles.lock().await.insert(internal_call_id.to_owned(), lc);
-                return Ok(HookAction::Terminate { reason: "tool process exit could not be confirmed".to_owned() });
+                return Ok(ToolResultHookAction::Terminate { reason: "tool process exit could not be confirmed".to_owned() });
             }
             self.forget_foreground_evidence(&lc).await;
             lc.stage_plugin_receipt(
@@ -542,7 +498,7 @@ impl DefraSessionHook {
             if gents_session::exec::ownership::native_terminal_needs_confirmation(Some(outcome))
                 && self.background_executions.settle_retained_stop(&mut lc).await? {
                 self.release_live_output(&tool_call_doc_id).await;
-                return Ok(HookAction::Continue);
+                return Ok(ToolResultHookAction::Continue);
             }
 
             let presentation = self.background_live_outputs.registry
@@ -575,7 +531,15 @@ impl DefraSessionHook {
             if lc.is_terminal() { self.background_executions.retire_confirmed_stop(lc.tool_call_id(), &tool_call_doc_id, true); }
             self.release_live_output(&tool_call_doc_id).await;
 
-            Ok(HookAction::Continue)
+            if let Some(refusal) = lc.take_plugin_writes_refusal() {
+                return Ok(ToolResultHookAction::replace_outcome(ToolOutcome::Failed {
+                    class: FailureClass::ToolReturnedError,
+                    denial: None,
+                    text: refusal,
+                }));
+            }
+
+            Ok(ToolResultHookAction::Continue)
         }
         .instrument(tracing::info_span!(
             "tool.result",
@@ -597,13 +561,20 @@ impl DefraSessionHook {
                         "persist plugin effect",
                         &e,
                     ) {
-                        PolicyDecision::Terminate(reason) => HookAction::Terminate { reason },
+                        PolicyDecision::Terminate(reason) => {
+                            ToolResultHookAction::Terminate { reason }
+                        }
                         PolicyDecision::Continue => {
                             unreachable!("plugin effects require durable results")
                         }
                     }
                 } else {
-                    self.on_persistence_error("persist tool result", &e)
+                    match self.decide_persistence_outcome("persist tool result", &e) {
+                        PolicyDecision::Continue => ToolResultHookAction::Continue,
+                        PolicyDecision::Terminate(reason) => {
+                            ToolResultHookAction::Terminate { reason }
+                        }
+                    }
                 }
             }
         }
@@ -613,18 +584,49 @@ impl DefraSessionHook {
 #[cfg(test)]
 mod route_tests {
     use super::HookOwnedTool;
+    use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
 
-    /// An agent tool's native body only reports that the hook owns it, so a
-    /// name missing from `ROUTES` fails every call.
+    /// Every `agent` and `process` verb must route through the hook so its
+    /// native stub never runs directly.
     #[test]
-    fn every_agent_tool_is_routed_through_the_hook() {
-        for name in gents_protocol::tool_names::AGENT_TOOL_NAMES {
-            assert!(
-                matches!(
-                    HookOwnedTool::of(name),
-                    Some(HookOwnedTool::AgentControl | HookOwnedTool::SessionMessage)
-                ),
-                "{name} has no hook route"
+    fn every_agent_and_process_verb_is_routed_through_the_hook() {
+        for verb in ["new", "message"] {
+            let args = format!(r#"{{"argv":["{verb}"]}}"#);
+            assert_eq!(
+                HookOwnedTool::of_call(AGENT_TOOL_NAME, &args),
+                Some(HookOwnedTool::SessionMessage),
+                "agent {verb} must route to SessionMessage"
+            );
+        }
+        for verb in [
+            "list",
+            "sessions",
+            "read",
+            "interrupt",
+            "stop",
+            "resume",
+            "help",
+        ] {
+            let args = format!(r#"{{"argv":["{verb}"]}}"#);
+            assert_eq!(
+                HookOwnedTool::of_call(AGENT_TOOL_NAME, &args),
+                Some(HookOwnedTool::AgentControl),
+                "agent {verb} must route to AgentControl"
+            );
+        }
+        for (verb, expected) in [
+            ("spawn", HookOwnedTool::SpawnProcess),
+            ("wait", HookOwnedTool::WaitProcess),
+            ("list", HookOwnedTool::ListProcesses),
+            ("read", HookOwnedTool::ReadProcess),
+            ("cancel", HookOwnedTool::CancelProcess),
+            ("help", HookOwnedTool::ProcessHelp),
+        ] {
+            let args = format!(r#"{{"argv":["{verb}"]}}"#);
+            assert_eq!(
+                HookOwnedTool::of_call(PROCESS_TOOL_NAME, &args),
+                Some(expected),
+                "process {verb} must route to {expected:?}"
             );
         }
     }

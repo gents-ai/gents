@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 use super::relation::{self, ResolveError, SelectionRefusal};
 use super::schema::discovery_payload;
 use super::{build_query, CollectionScope, DefraQueryParams};
+use gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME;
 use gents_store::config_client::schema_introspection::validate_identifier;
 use gents_store::config_client::{ConfigClientError, ConfigRead, RerunNote, TransactionFailure};
 
@@ -115,9 +116,9 @@ const COMMANDS: [&str; 5] = ["fields", "find", "count", "search", "explain"];
 
 pub fn query_help(command: Option<&str>) -> Result<&'static str> {
     match command {
-        None => Ok("query reads documents. argv: [fields], [find], [count], [search], [explain], [help,COMMAND]. Supply collection. fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity. Configuration uses config; definitions use schema."),
+        None => Ok("query reads documents. argv: [fields], [find], [count], [search], [explain], [help,COMMAND]. Supply collection. fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use schema."),
         Some("fields") => Ok("{argv:[\"fields\"],collection:\"Shipment\"}. Returns available field names and types; no options."),
-        Some("find") => Ok("{argv:[\"find\"],collection:\"Shipment\",options:{fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Fields are required; relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: help field_page. Provenance: help signer."),
+        Some("find") => Ok("{argv:[\"find\"],collection:\"Shipment\",options:{fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: help field_page. Provenance: help signer."),
         Some("field_page") => Ok("{argv:[\"find\"],collection:\"Shipment\",options:{fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer."),
         Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page."),
         Some("search") => Ok("Ranks rows, highest _score first. Keywords: {argv:[\"search\"],collection:\"Reports\",options:{fields:[\"duty\"],search_fields:[\"duty\"],text:\"crew duty\",limit:5}} scores BM25 over String fields; zero-score rows may follow matches. Vectors: options:{fields:[\"sku\"],vector_field:\"coordinates\",vector:[0.1,0.2,0.3]} scores by the field's vector index metric. Default limit 10, maximum 1000. fields, filter and order work as in find. Indexes: schema help indexes fulltext | vector."),
@@ -191,29 +192,206 @@ pub async fn execute_command(
     args: &QueryParams,
     scope: &CollectionScope,
 ) -> Result<Value> {
-    execute_typed_command(access, args, scope)
+    execute_typed_command(access, args, scope, None)
         .await
         .map_err(QueryCommandError::erased)
+}
+
+/// `find` keeping only the rows `signed_by` wrote every version of
+/// ([`gents_store::provenance::DocumentSigners::signed_only_by`]). The result
+/// carries `scanned_count`, the rows read before the filter, so a page the
+/// filter shortened still says where the next one starts.
+pub(crate) async fn execute_find_signed_by(
+    access: &dyn ConfigRead,
+    args: &QueryParams,
+    scope: &CollectionScope,
+    signed_by: Option<&str>,
+) -> Result<Value> {
+    execute_typed_command(access, args, scope, signed_by)
+        .await
+        .map_err(QueryCommandError::erased)
+}
+
+fn positional_collection_refusal(args: &QueryParams, verb: &str, extra: &str) -> SelectionRefusal {
+    let mut corrected = args.clone();
+    corrected.argv = vec![verb.to_owned()];
+    let message = match args.collection.as_deref() {
+        None => {
+            corrected.collection = Some(extra.to_owned());
+            let fields_note = if matches!(verb, "find" | "search" | "explain")
+                && !args.options.contains_key("fields")
+            {
+                " (and pass options.fields, or discover fields with argv:[\"fields\"])"
+            } else {
+                ""
+            };
+            format!(
+                "argv takes only the command verb [{verb:?}]; pass {extra:?} in the collection parameter instead{fields_note}"
+            )
+        }
+        Some(existing) if existing == extra => {
+            format!(
+                "argv takes only the command verb [{verb:?}]; omit {extra:?} from argv and keep it in collection"
+            )
+        }
+        Some(_) => {
+            format!(
+                "argv takes only the command verb [{verb:?}]; put the collection name in collection, not argv"
+            )
+        }
+    };
+    SelectionRefusal {
+        message,
+        next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+    }
+}
+
+const EXPLAIN_OPTIONS: &[&str] = &["fields", "filter", "limit", "offset", "order", "mode"];
+
+fn extract_explain_mode(value: &Value) -> Option<&'static str> {
+    let raw = match value {
+        Value::String(mode) => Some(mode.as_str()),
+        Value::Object(obj) => obj
+            .get("mode")
+            .or_else(|| obj.get("type"))
+            .and_then(Value::as_str),
+        _ => None,
+    };
+    match raw {
+        Some("simple") => Some("simple"),
+        Some("execute") => Some("execute"),
+        _ => None,
+    }
+}
+
+fn rewrite_to_explain(args: &QueryParams, mode_source_key: &str) -> QueryParams {
+    let mode = args
+        .options
+        .get(mode_source_key)
+        .and_then(extract_explain_mode)
+        .or_else(|| args.options.get("mode").and_then(extract_explain_mode));
+    let mut corrected = args.clone();
+    corrected.argv = vec!["explain".into()];
+    corrected
+        .options
+        .retain(|key, _| EXPLAIN_OPTIONS.contains(&key.as_str()));
+    match mode {
+        Some(mode) => {
+            corrected.options.insert("mode".into(), json!(mode));
+        }
+        None => {
+            corrected.options.remove("mode");
+        }
+    }
+    corrected
+}
+
+fn unknown_option_error(
+    args: &QueryParams,
+    command: &str,
+    key: &str,
+    allowed: &[&str],
+) -> QueryCommandError {
+    if command == "find" && key == "explain" {
+        if args.options.get("explain") == Some(&Value::Bool(false)) {
+            let mut corrected = args.clone();
+            corrected.options.remove("explain");
+            return SelectionRefusal {
+                message: "unknown option \"explain\"; find does not take an explain option. Omit it for find, or use argv:[\"explain\"] to inspect a native query plan".into(),
+                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+            }
+            .into();
+        }
+        let corrected = rewrite_to_explain(args, "explain");
+        let fields_note = if corrected.options.contains_key("fields") {
+            ""
+        } else {
+            " (and pass options.fields, or discover fields with argv:[\"fields\"])"
+        };
+        return SelectionRefusal {
+            message: format!(
+                "unknown option \"explain\"; find does not accept an explain option. Use the dedicated argv:[\"explain\"] command (with optional options.mode:\"simple\" or \"execute\") instead{fields_note}"
+            ),
+            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+        }
+        .into();
+    }
+    if command == "find"
+        && key == "mode"
+        && args
+            .options
+            .get("mode")
+            .and_then(extract_explain_mode)
+            .is_some()
+    {
+        let corrected = rewrite_to_explain(args, "mode");
+        return SelectionRefusal {
+            message: "unknown option \"mode\"; options.mode belongs to the dedicated argv:[\"explain\"] command (\"simple\" or \"execute\"), not find".into(),
+            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+        }
+        .into();
+    }
+    if command == "explain" && matches!(key, "explain" | "type") {
+        let corrected = rewrite_to_explain(args, key);
+        return SelectionRefusal {
+            message: format!(
+                "unknown option {key:?}; explain selects its mode with options.mode (\"simple\" or \"execute\"), not options.{key}"
+            ),
+            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+        }
+        .into();
+    }
+    if command == "search" && matches!(key, "query" | "keywords") {
+        let next_call =
+            if !args.options.contains_key("text") && args.options.contains_key("search_fields") {
+                let mut corrected = args.clone();
+                if let Some(val) = corrected.options.remove(key) {
+                    corrected.options.insert("text".into(), val);
+                }
+                json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected})
+            } else {
+                json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["help", "search"]}})
+            };
+        return SelectionRefusal {
+            message: format!(
+                "unknown option {key:?}; for BM25 keyword search use options.text with options.search_fields (not {key:?}). Accepted options: {allowed:?}"
+            ),
+            next_call,
+        }
+        .into();
+    }
+    anyhow!("unknown option {key:?}; accepted options: {allowed:?}").into()
 }
 
 pub(super) async fn execute_typed_command(
     access: &dyn ConfigRead,
     args: &QueryParams,
     scope: &CollectionScope,
+    signed_by: Option<&str>,
 ) -> std::result::Result<Value, QueryCommandError> {
     let mut argv = args.argv.iter().map(String::as_str).collect::<Vec<_>>();
-    if argv.last() == Some(&"--help") {
+    let dash_help = argv.last() == Some(&"--help");
+    if dash_help {
         argv.pop();
         argv.insert(0, "help");
     }
     if argv.first() == Some(&"help") {
-        if args.collection.is_some() || !args.options.is_empty() {
-            return Err(anyhow!("help accepts argv only").into());
+        if !dash_help && !args.options.is_empty() {
+            return Err(SelectionRefusal {
+                message: "help accepts argv only (omit options)".into(),
+                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": args.argv}}),
+            }
+            .into());
         }
         if argv.len() > 2 {
             return Err(anyhow!("help accepts one command").into());
         }
         return Ok(json!({"help":query_help(argv.get(1).copied())?}));
+    }
+    if let [verb, extra] = argv.as_slice() {
+        if COMMANDS.contains(verb) {
+            return Err(positional_collection_refusal(args, verb, extra).into());
+        }
     }
     if argv.len() != 1 {
         return Err(anyhow!(
@@ -260,7 +438,7 @@ pub(super) async fn execute_typed_command(
     };
     for key in args.options.keys() {
         if !allowed.contains(&key.as_str()) {
-            return Err(anyhow!("unknown option {key:?}; accepted options: {allowed:?}").into());
+            return Err(unknown_option_error(args, command, key, allowed));
         }
     }
     let observed = relation::observe(access, collection)
@@ -272,10 +450,24 @@ pub(super) async fn execute_typed_command(
     let requested: Vec<String> = if command == "count" {
         vec!["_docID".into()]
     } else {
-        serde_json::from_value(args.options.get("fields").cloned().context(
-            "options.fields is required; call query with argv:[fields] to discover names",
-        )?)
-        .context("options.fields must be an array of field names")?
+        let Some(raw_fields) = args.options.get("fields").cloned() else {
+            return Err(SelectionRefusal {
+                message: "options.fields is required; call query with argv:[\"fields\"] to discover names"
+                    .into(),
+                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["fields"], "collection": collection}}),
+            }
+            .into());
+        };
+        let fields: Vec<String> = serde_json::from_value(raw_fields)
+            .context("options.fields must be an array of field names")?;
+        if fields.iter().any(|field| field == "*") {
+            return Err(SelectionRefusal {
+                message: "wildcard field \"*\" must be the only entry (and cannot be mixed with other fields or selected in find/search/explain; legacy fields: [\"*\"] maps to argv:[\"fields\"]). Call query with argv:[\"fields\"] to discover the collection's queryable fields, then select explicit field names".into(),
+                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["fields"], "collection": collection}}),
+            }
+            .into());
+        }
+        fields
     };
     let (fields, relations) = relation::resolve(access, &observed, &requested, scope).await?;
     let limit = args
@@ -308,6 +500,9 @@ pub(super) async fn execute_typed_command(
         Some(Value::Bool(true)) => true,
         Some(_) => return Err(anyhow!("signer must be true or false").into()),
     };
+    if signed_by.is_some() && command != "find" {
+        return Err(anyhow!("a signer filter applies only to find").into());
+    }
     let selected_fields = params.fields.clone();
     if let Some(page) = &field_page {
         if !relations.is_empty() {
@@ -444,6 +639,28 @@ pub(super) async fn execute_typed_command(
     if !rows.is_array() {
         return Err(anyhow!("DefraDB returned no collection result").into());
     }
+    let scanned_count = rows.as_array().unwrap().len();
+    let mut signers = Vec::new();
+    if command == "find" && (signer || signed_by.is_some()) {
+        for row in rows.as_array().unwrap() {
+            let doc_id = row["_docID"]
+                .as_str()
+                .context("a find row came back without _docID")?;
+            signers.push(
+                gents_store::provenance::document_signers(access, doc_id)
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .with_context(|| format!("name the signers of document {doc_id}"))?,
+            );
+        }
+        if let Some(only) = signed_by {
+            let mut kept = signers.iter().map(|signers| signers.signed_only_by(only));
+            rows.as_array_mut()
+                .unwrap()
+                .retain(|_| kept.next().unwrap_or(false));
+            signers.retain(|signers| signers.signed_only_by(only));
+        }
+    }
     if let Some(page) = field_page {
         let rows = rows.as_array().unwrap();
         if rows.len() != 1 {
@@ -462,16 +679,8 @@ pub(super) async fn execute_typed_command(
     } else {
         Vec::new()
     };
-    if command == "find" && signer {
-        for row in rows.as_array_mut().unwrap() {
-            let doc_id = row["_docID"]
-                .as_str()
-                .context("a find row came back without _docID")?
-                .to_owned();
-            let signers = gents_store::provenance::document_signers(access, &doc_id)
-                .await
-                .map_err(anyhow::Error::from)
-                .with_context(|| format!("name the signers of document {doc_id}"))?;
+    if signer {
+        for (row, signers) in rows.as_array_mut().unwrap().iter_mut().zip(signers) {
             row["_signer"] = serde_json::to_value(signers).map_err(anyhow::Error::from)?;
         }
     }
@@ -500,6 +709,9 @@ pub(super) async fn execute_typed_command(
     }
     if command == "search" {
         result["ranking"] = json!(super::search::ranking_name(&args.options));
+    }
+    if signed_by.is_some() {
+        result["scanned_count"] = json!(scanned_count);
     }
     Ok(result)
 }

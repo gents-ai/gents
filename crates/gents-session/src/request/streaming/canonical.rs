@@ -40,7 +40,10 @@ pub(crate) fn session_message_call_ids(message: &gents_protocol::message::Messag
             .iter()
             .filter_map(|part| match part {
                 gents_protocol::message::AssistantContent::ToolCall(call)
-                    if gents_protocol::tool_names::is_session_message_tool(&call.function.name) =>
+                    if gents_protocol::tool_names::is_session_message_call(
+                        &call.function.name,
+                        &call.function.arguments,
+                    ) =>
                 {
                     Some(call.id.clone())
                 }
@@ -82,6 +85,30 @@ pub enum ProviderCloseRejection {
 pub enum ProviderReplayRejection {
     #[error("publication replay await mode changed")]
     AwaitModeChanged,
+}
+
+/// A retry or duplicate publication attempted to bind an already-committed
+/// `AgentMessage.message_key` to a different source, generation, scope, or
+/// payload, or encountered duplicate twin rows under one key (Lean
+/// `CanonicalOutput.MessageKeyRetry.decideMessageWrite`).
+#[derive(Debug, thiserror::Error)]
+#[error("message key integrity conflict for {message_key}: {reason}")]
+pub struct MessageKeyConflict {
+    pub message_key: String,
+    pub reason: String,
+}
+
+impl MessageKeyConflict {
+    pub fn new(message_key: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            message_key: message_key.into(),
+            reason: reason.into(),
+        }
+    }
+
+    pub fn occurs_in(error: &(dyn std::error::Error + 'static)) -> bool {
+        gents_protocol::error_chain::find_source::<Self>(error).is_some()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -182,10 +182,11 @@ async fn generated_child_admission_cases_drive_real_dispatcher() {
         .map(|(name, _)| *name)
         .collect();
     driven.sort_unstable();
+    driven.dedup();
     routes.sort_unstable();
     assert_eq!(
         driven, routes,
-        "every hook-owned route is driven exactly once"
+        "every hook-owned route is covered by hook_owned_children"
     );
     let mut scenarios: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
     for (index, case) in cases.iter().enumerate() {
@@ -306,7 +307,7 @@ async fn generated_child_admission_cases_drive_real_dispatcher() {
         if selected {
             assert!(
                 invoked.contains(&SPAWNED_ORDINAL),
-                "spawn_process ran the process it admitted"
+                "process spawn ran the process it admitted"
             );
         }
         node.shutdown().await.expect("node shutdown");

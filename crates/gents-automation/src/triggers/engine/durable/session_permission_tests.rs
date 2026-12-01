@@ -1,6 +1,7 @@
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
 #[tokio::test]
@@ -241,6 +242,156 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
             .len(),
         1
     );
+    node.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn recover_outcomes_paginates_keyset_and_skips_published_and_non_terminal(
+) -> anyhow::Result<()> {
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "recover-outcomes-keyset",
+        crate::lifecycle_hooks::composition(),
+    )
+    .await;
+    let agent_binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (store, _user, _access) = signed_home.into_parts();
+    let node = store.node.clone();
+    let owner = store.node_identity.did().to_owned();
+    let owner_did = identity::Did::new(&owner)?;
+    let agent_identity = gents_store::identity::resolve_agent_identity(
+        store.node_identity.as_ref(),
+        &agent_binding,
+    )?;
+    let agent_access = ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(&agent_binding.agent_did)?,
+        agent_identity.as_ref(),
+    )?;
+
+    let mut fires = Vec::new();
+    let mut outcomes = Vec::new();
+    let mut requests = Vec::new();
+    let mut sessions = Vec::new();
+    for i in 0..68usize {
+        let id = gents_protocol::trigger_delivery::FireIdentity::schedule(
+            &owner,
+            "trig-recover",
+            &format!("occ-{i:03}"),
+        );
+        let ts = format!("2026-10-01T00:{:02}:{:02}Z", i / 60, i % 60);
+        fires.push(serde_json::json!({
+            "fire_key": id.fire_key(),
+            "owner_did": owner,
+            "trigger_id": id.trigger_id,
+            "source_collection": id.source_collection,
+            "source_doc_id": id.source_doc_id,
+            "task_id": "task-1",
+            "request_id": id.request_id(),
+            "session_id": id.session_id(),
+            "goal_assignment_applied": false,
+            "emit_outcome": true,
+            "queued_serial": false,
+            "source_handoff_id": format!("src-{i:03}"),
+            "created_at": ts,
+        }));
+        if i < 65 {
+            outcomes.push(serde_json::json!({
+                "handoff_id": id.outcome_id(),
+                "fire_key": id.fire_key(),
+                "owner_did": owner,
+                "trigger_id": id.trigger_id,
+                "source_collection": id.source_collection,
+                "source_doc_id": id.source_doc_id,
+                "request_id": id.request_id(),
+                "session_id": id.session_id(),
+                "terminal_state": "completed",
+                "reason": "already published",
+                "source_handoff_id": format!("src-{i:03}"),
+                "created_at": ts,
+            }));
+        } else {
+            sessions.push(serde_json::json!({
+                "session_id": id.session_id(),
+                "node_did": owner,
+                "agent_did": agent_binding.agent_did,
+                "created_at": ts,
+            }));
+            let state = if i == 65 { "processing" } else { "completed" };
+            requests.push(serde_json::json!({
+                "request_id": id.request_id(),
+                "session_id": id.session_id(),
+                "node_did": owner,
+                "agent_did": agent_binding.agent_did,
+                "execution_origin": "scheduled",
+                "lifecycle_state": state,
+                "created_at": ts,
+            }));
+        }
+    }
+    let fires_lit =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(fires))?;
+    let outcomes_lit =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(outcomes))?;
+    let sessions_lit =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(sessions))?;
+    let requests_lit =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(requests))?;
+    agent_access
+        .write(
+            "test.seed_recover_sessions",
+            &format!("mutation {{ create_AgentSession(input: {sessions_lit}) {{ _docID }} }}"),
+        )
+        .await?;
+    agent_access
+        .write(
+            "test.seed_recover_fires",
+            &format!("mutation {{ create_TriggerFire(input: {fires_lit}) {{ _docID }} }}"),
+        )
+        .await?;
+    agent_access
+        .write(
+            "test.seed_recover_outcomes",
+            &format!("mutation {{ create_FireOutcome(input: {outcomes_lit}) {{ _docID }} }}"),
+        )
+        .await?;
+    agent_access
+        .write(
+            "test.seed_recover_requests",
+            &format!("mutation {{ create_AgentRequest(input: {requests_lit}) {{ _docID }} }}"),
+        )
+        .await?;
+
+    let recovered = super::recovery::recover_outcomes_with_access(
+        &agent_access,
+        &owner,
+        &agent_binding.agent_did,
+    )
+    .await?;
+    assert_eq!(
+        recovered, 2,
+        "must publish only the 2 terminal unpublished fires across keyset pages"
+    );
+
+    let all_outcomes = agent_access
+        .execute("{ FireOutcome { handoff_id terminal_state } }")
+        .await?;
+    let rows = all_outcomes["data"]["FireOutcome"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        67,
+        "65 pre-existing + 2 recovered = 67 outcomes"
+    );
+
+    let second = super::recovery::recover_outcomes_with_access(
+        &agent_access,
+        &owner,
+        &agent_binding.agent_did,
+    )
+    .await?;
+    assert_eq!(second, 0, "idempotent second pass writes zero outcomes");
+
+    let _ = owner_did;
     node.shutdown().await?;
     Ok(())
 }

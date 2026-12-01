@@ -48,6 +48,7 @@ pub struct DefraWatcher {
     backend_observations: Option<tokio::sync::watch::Receiver<()>>,
     has_parked: std::sync::atomic::AtomicBool,
     parked_wait_ms: std::sync::atomic::AtomicU64,
+    last_delegated_recovery: std::sync::Mutex<Option<tokio::time::Instant>>,
     fallback: Duration,
     #[cfg(any(test, feature = "test-fixtures"))]
     scans: tokio::sync::watch::Sender<u64>,
@@ -79,6 +80,7 @@ impl DefraWatcher {
             parked_wait_ms: std::sync::atomic::AtomicU64::new(
                 GOSSIP_FALLBACK_POLL.as_millis() as u64
             ),
+            last_delegated_recovery: std::sync::Mutex::new(None),
             fallback: GOSSIP_FALLBACK_POLL,
             #[cfg(any(test, feature = "test-fixtures"))]
             scans: tokio::sync::watch::Sender::new(0),
@@ -161,10 +163,12 @@ impl Watcher for DefraWatcher {
         mut agents: Vec<Arc<dyn gents_store::identity::NodeIdentity>>,
     ) -> Result<()> {
         for agent in &agents {
-            anyhow::ensure!(
-                agent.did() != self.node_did,
-                "request watcher requires distinct agent identities"
-            );
+            gents_store::config_client::ensure_runtime_path_actor(
+                &self.node,
+                &self.node_did,
+                gents_store::config_client::RuntimePath::RequestWatch,
+                Some(agent.did()),
+            )?;
             identity::Did::new(agent.did())?;
         }
         agents.sort_by(|a, b| a.did().cmp(b.did()));
@@ -177,6 +181,10 @@ impl Watcher for DefraWatcher {
                 .all(|(a, b)| a.did() == b.did());
         if !unchanged {
             self.scan_failed = false;
+            *self
+                .last_delegated_recovery
+                .lock()
+                .expect("delegated recovery lock poisoned") = None;
         }
         self.agents = agents;
         Ok(())
@@ -260,6 +268,10 @@ impl Watcher for DefraWatcher {
             };
 
             if gents_store::subscription_source::overflowed(&batch) {
+                *self
+                    .last_delegated_recovery
+                    .lock()
+                    .expect("delegated recovery lock poisoned") = None;
                 tracing::warn!(
                     updates = batch.updates,
                     "request watcher document-change capacity exceeded; durable queue scan remains authoritative"

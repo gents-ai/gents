@@ -143,8 +143,8 @@ async fn agent_new_inherits_the_signed_caller_directory() {
     let (_, caused) = dispatch_with_lost_receipt(
         &hook,
         "cwd-normal",
-        gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-        json!({"agent": "general", "prompt": "work"}),
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
+        json!({"argv": ["new", "general"], "options": {"prompt": "work"}}),
         "session_message.commit_request",
     )
     .await;
@@ -186,8 +186,8 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let (tool_doc_id, caused) = dispatch_with_lost_receipt(
         &hook,
         "new-call",
-        gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-        json!({ "agent": "general", "prompt": "work" }),
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
+        json!({ "argv": ["new", "general"], "options": { "prompt": "work" } }),
         "session_message.commit_request",
     )
     .await;
@@ -238,8 +238,8 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let (_, steering) = dispatch_with_lost_receipt(
         &hook,
         "steer-call",
-        gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
-        json!({ "session_id": caused_row.session_id, "message": "change course" }),
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
+        json!({ "argv": ["message", caused_row.session_id], "options": { "message": "change course" } }),
         "session_message.commit_request",
     )
     .await;
@@ -251,8 +251,8 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let (_, explicit) = dispatch_with_lost_receipt(
         &hook,
         "explicit-steer-call",
-        gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
-        json!({ "session_id": caused_row.session_id, "message": "interrupt the tool boundary", "delivery": "steer" }),
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
+        json!({ "argv": ["message", caused_row.session_id], "options": { "message": "interrupt the tool boundary", "delivery": "steer" } }),
         "session_message.commit_request",
     ).await;
     assert_eq!(explicit["input"]["queue"]["delivery"], "steer");
@@ -263,8 +263,8 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let (_, second) = dispatch_with_lost_receipt(
         &hook,
         "second-explicit-steer-call",
-        gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
-        json!({ "session_id": caused_row.session_id, "message": "and another correction", "delivery": "steer" }),
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
+        json!({ "argv": ["message", caused_row.session_id], "options": { "message": "and another correction", "delivery": "steer" } }),
         "session_message.commit_request",
     ).await;
     assert_eq!(second["input"]["queue"]["delivery"], "steer");
@@ -321,20 +321,22 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
         .unwrap();
     let incompatible_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
     force_request_state(&access, &incompatible_doc, "processing").await;
-    let args =
-        json!({ "session_id": caused_row.session_id, "message": "bad scope", "delivery": "steer" })
-            .to_string();
+    let args = json!({
+        "argv": ["message", caused_row.session_id],
+        "options": { "message": "bad scope", "delivery": "steer" }
+    })
+    .to_string();
     accept_hook_tool_call(
         &hook,
         "incompatible-steer",
-        gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
         &args,
         None,
     )
     .await;
     let action = hook
         .on_tool_call(
-            gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
+            gents_protocol::tool_names::AGENT_TOOL_NAME,
             None,
             "incompatible-steer",
             &args,

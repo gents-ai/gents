@@ -1,0 +1,254 @@
+{
+  "config": "MCRetryBackoffLeaseDeadlineCas",
+  "constants": {
+    "Backoff": 13,
+    "FixtureCasOnDeadline": true,
+    "Horizon": 12,
+    "Lease": 8,
+    "WakeFence": true
+  },
+  "expect": "violates FixtureExpires",
+  "spec": "RetryBackoffLease",
+  "steps": [
+    {
+      "action": "FirstCallFails",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "waiting",
+        "nextRenewal": 4,
+        "now": 0,
+        "pc": "backoff",
+        "readDeadline": 0,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "waiting",
+        "nextRenewal": 4,
+        "now": 0,
+        "pc": "calling",
+        "readDeadline": 0,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 0
+      }
+    },
+    {
+      "action": "FixtureRead",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 0,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "waiting",
+        "nextRenewal": 4,
+        "now": 0,
+        "pc": "backoff",
+        "readDeadline": 0,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "Tick",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 1,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 0,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "Tick",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 2,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 1,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "Tick",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 3,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 2,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "Tick",
+      "actor": null,
+      "after": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 4,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 3,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "Renew",
+      "actor": null,
+      "after": {
+        "deadline": 12,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 8,
+        "now": 4,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 8,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 4,
+        "now": 4,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    },
+    {
+      "action": "FixtureWrite",
+      "actor": null,
+      "after": {
+        "deadline": 12,
+        "dispatchLive": false,
+        "expiry": "missed",
+        "fixture": "done",
+        "nextRenewal": 8,
+        "now": 4,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      },
+      "before": {
+        "deadline": 12,
+        "dispatchLive": false,
+        "expiry": "none",
+        "fixture": "read",
+        "nextRenewal": 8,
+        "now": 4,
+        "pc": "backoff",
+        "readDeadline": 8,
+        "renewing": true,
+        "request": "processing",
+        "wakeAt": 13
+      }
+    }
+  ]
+}

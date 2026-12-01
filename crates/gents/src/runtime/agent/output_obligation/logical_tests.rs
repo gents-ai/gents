@@ -290,8 +290,8 @@ async fn non_deadline_request_terminalization_does_not_timeout_running_wait() {
             0,
             0,
             "native-running-wait",
-            "wait_process",
-            &json!({"handle":"process-1"}),
+            "process",
+            &json!({"argv": ["wait", "process-1"]}),
         )
         .await;
         let tool_call_doc_id = accepted.tool_call_doc_id.clone();

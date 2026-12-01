@@ -650,4 +650,21 @@ theorem only_a_check_outside_any_request_reads_the_stored_entry
     requestContext = false := by
   cases requestContext <;> cases site <;> simp_all [governingSettings]
 
+/-- Whether a request activates workspace and plugin approval gates.
+
+Decision (gents#3629): `--yolo` (`unrestrictedRun = true`) bypasses workspace
+and plugin approval gates for that run without mutating any saved workspace
+preference file. A normal run (`unrestrictedRun = false`) retains the approval
+gate whenever an approval home is configured. -/
+def approvalGateActive (hasApprovalHome unrestrictedRun : Bool) : Bool :=
+  hasApprovalHome && !unrestrictedRun
+
+theorem unrestricted_run_disables_approval_gate (hasApprovalHome : Bool) :
+    approvalGateActive hasApprovalHome true = false := by
+  cases hasApprovalHome <;> rfl
+
+theorem normal_run_preserves_approval_gate (hasApprovalHome : Bool) :
+    approvalGateActive hasApprovalHome false = hasApprovalHome := by
+  cases hasApprovalHome <;> rfl
+
 end ToolPolicy.WorkspacePermissions

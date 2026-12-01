@@ -5,9 +5,11 @@ import Proofs.Session.Client.Types
 import Proofs.Session.CommandPolicy.ArtifactAuthority
 import Proofs.Session.CommandPolicy.Sandbox
 import Proofs.Session.DurableLineage
+import Proofs.Session.Enrollment.RequestInput
 import Proofs.Session.ManagedExec.Ownership
 import Proofs.Session.Operations
 import Proofs.Session.PromptAssembly.ClaudeCache
+import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.Request.State
 import Proofs.Session.RequestExecutionLease.State
 
@@ -16,6 +18,14 @@ deriving instance Lean.ToJson for ClientTurnState
 deriving instance Lean.ToJson for RequestState
 
 attribute [conformance_function] ClientTurnState.isTerminal
+
+namespace RequestContext
+
+deriving instance Lean.ToJson for TtlObservation, PendingDisposition
+
+attribute [conformance_function] pendingDisposition
+
+end RequestContext
 
 namespace AgentSession
 
@@ -29,9 +39,15 @@ namespace CommandPolicy
 
 deriving instance Lean.ToJson for ExecutionMode
 
-attribute [conformance_function] ExecutionMode.meet protectsCredentials
+attribute [conformance_function] ExecutionMode.meet protectsCredentials effectiveModeForRun
 
 end CommandPolicy
+
+namespace Enrollment
+
+attribute [conformance_function] unrestrictedRunAdmitted
+
+end Enrollment
 
 namespace ManagedExec
 

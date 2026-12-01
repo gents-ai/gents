@@ -26,7 +26,7 @@ async fn generated_native_missing_parent_restart_cases_defer() {
             await_mode: AwaitMode::from_persisted(&input.await_mode).expect("modeled await mode"),
             tool_name: input
                 .session_message
-                .then(|| gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+                .then(|| gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
             ..Default::default()
         })
         .await

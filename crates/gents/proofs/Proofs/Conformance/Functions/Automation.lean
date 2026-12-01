@@ -6,6 +6,7 @@ import Proofs.Automation.Triggers.CommandRun
 import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.GoalAutomation.Operations
 import Proofs.Automation.Triggers.MaterializedLineage
+import Proofs.Automation.EventDelivery.ReadAccess
 import Proofs.Automation.Process
 import Proofs.Conformance.Family
 
@@ -19,7 +20,8 @@ deriving instance Lean.ToJson for Status, Handling
 end Mailbox
 
 namespace Mailbox.Operations
-deriving instance Lean.ToJson for ListScope, DismissDecision, ReplyKind, ReplyDecision
+deriving instance Lean.ToJson for ListScope, DismissDecision, ReplyKind, ReplyDecision,
+  UpdateDecision, DeleteDecision
 end Mailbox.Operations
 
 namespace Triggers.ManualRun
@@ -62,6 +64,8 @@ attribute [conformance_function]
   Mailbox.Operations.serves
   Mailbox.Operations.dismissDecision
   Mailbox.Operations.replyDecision
+  Mailbox.Operations.updateDecision
+  Mailbox.Operations.deleteDecision
   RuntimeState.configurationAdmission
   Triggers.ManualRun.runDecision
   Triggers.ManualRun.scheduleDecision
@@ -71,3 +75,16 @@ attribute [conformance_function]
   GoalAutomation.ReadinessGate.publishes
   GoalAutomation.Operations.startDecision
   GoalAutomation.Operations.setDecision
+
+namespace EventDelivery.ReadAccess
+
+deriving instance Lean.ToJson for SourceProbeOutcome, ProbeAction, Step, TraceInput, StepObservation
+
+attribute [conformance_function] classifyProbe probeAction cursorMayAdvance
+
+@[conformance_family]
+def readAccessTrace : Conformance.Family TraceInput (List StepObservation) where
+  inputs := traceInputs
+  model := runTrace
+
+end EventDelivery.ReadAccess

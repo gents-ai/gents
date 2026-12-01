@@ -5,7 +5,9 @@ use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::{Deserialize, Serialize};
 
-use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry, rows};
+#[cfg(any(test, feature = "test-fixtures"))]
+use gents_store::graphql::graphql_with_transaction_retry;
+use gents_store::graphql::{escape_graphql_string, rows};
 
 mod backed_request;
 pub mod blocked_turn;
@@ -86,7 +88,9 @@ pub(crate) use request_head::{
     assignment_request_id_in_txn, goal_session_is_idle, latest_goal_request, load_session_requests,
     request_selection_fields, verify_goal_continuation_edge,
 };
-pub use reset_resume::{resume_at_reset, ResetResume};
+pub use reset_resume::{
+    next_reset_resume_at, resume_at_reset, resume_at_reset_with_deadline, ResetResume,
+};
 mod question_wait;
 pub(crate) use backed_request::fingerprint::GoalBackedRequestFingerprint;
 pub(crate) use backed_request::submit_goal_backed_request;
@@ -108,8 +112,10 @@ pub use creation::{
 use creation::{stage_goal_and_claim, GoalStaging};
 pub use document::{snapshot, GoalDocument};
 use gents_protocol::goal::{deterministic_goal_creation_key, deterministic_goal_id, GOAL_FIELDS};
+pub use load::load_canonical_goal_in_txn;
 pub(crate) use load::sort_goals_canonical;
-pub use load::{load_canonical_goal, load_canonical_goal_in_txn, load_goals_for_session};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use load::{load_canonical_goal, load_goals_for_session};
 pub use question_wait::awaiting_goal_question_ids;
 pub use state::{
     apply_operator_status_transition, decide_goal_continuation, goal_budget_reached, GoalAction,

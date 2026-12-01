@@ -34,8 +34,12 @@ impl Provider {
             0 => None,
             1 => Some(StreamResponse::tool_call(
                 "goal-blocked-report",
-                "update_goal",
-                json!({"status":"blocked", "reason":BLOCKED_REASON}).to_string(),
+                "goal",
+                json!({
+                    "argv": ["update"],
+                    "options": {"status":"blocked", "reason":BLOCKED_REASON}
+                })
+                .to_string(),
             )),
             2 => Some(StreamResponse::status(
                 axum::http::StatusCode::TOO_MANY_REQUESTS.as_u16(),

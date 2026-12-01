@@ -48,17 +48,20 @@ impl Questions {
             }
         });
         let prompt = format!(
-            "Ask the user to choose the worker approach by calling file_mailbox_item with these arguments: {arguments}. End this turn after filing the question, without starting a worker or completing the Goal. When the user's signed answer arrives, use its edited worker prompt with agent_new targeting {TARGET}, title {WORKER_TITLE}, then end that turn. On the automatic Goal continuation after the answer, call update_goal with status complete."
+            "Ask the user to choose the worker approach by calling mailbox with {{\"argv\":[\"ask\"],\"options\":{arguments}}}. End this turn after filing the question, without starting a worker or completing the Goal. When the user's signed answer arrives, call the agent tool with argv [\"new\", \"{TARGET}\"], options.title \"{WORKER_TITLE}\", and options.prompt set to its edited worker prompt, then end that turn. On the automatic Goal continuation after the answer, call goal {{\"argv\":[\"update\"],\"options\":{{\"status\":\"complete\"}}}}."
         );
         let cancellation = json!({
-            "title":CANCEL_TITLE,
-            "question":{"version":3,"prompt":CANCEL_QUESTION,"allow_free_text":true,"options":[]}
+            "argv": ["ask"],
+            "options": {
+                "title": CANCEL_TITLE,
+                "question": {"version":3,"prompt":CANCEL_QUESTION,"allow_free_text":true,"options":[]}
+            }
         });
         let held_prompt = cancellation_gate["prompt"]
             .as_str()
             .context("the cancellation gate's model instructions")?;
         let cancel_prompt = format!(
-            "First call file_mailbox_item with these arguments: {cancellation}. After that call has returned, {held_prompt} Do not answer or resolve the filed question."
+            "First call mailbox with these arguments: {cancellation}. After that call has returned, {held_prompt} Do not answer or resolve the filed question."
         );
         tokio::fs::write(
             root.join("editor-questions-fixture.json"),
@@ -103,7 +106,7 @@ impl Questions {
             .to_owned();
         let previous = context["system_prompt"].as_str().unwrap_or_default();
         context["system_prompt"] = json!(format!(
-            "{previous}\nQuestions are asynchronous. Filing a question ends the asking turn without completing its Goal. On a user's Decision on Worker approach, pass the chosen edited prompt to agent_new targeting {TARGET} with title {WORKER_TITLE}; do not ask again. After that answered turn, an automatic continuation completes the same Goal with update_goal status complete. Never complete the Goal while its question is unanswered."
+            "{previous}\nQuestions are asynchronous. Filing a question ends the asking turn without completing its Goal. On a user's Decision on Worker approach, call the agent tool with argv [\"new\", \"{TARGET}\"], options.title \"{WORKER_TITLE}\", and options.prompt set to the chosen edited prompt; do not ask again. After that answered turn, an automatic continuation completes the same Goal with goal update status complete. Never complete the Goal while its question is unanswered."
         ));
         let tools = document["tools"]
             .as_array_mut()

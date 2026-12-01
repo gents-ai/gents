@@ -22,9 +22,9 @@ use crate::session::interrupt_marker::{self, InterruptMarker};
 /// interrupt a session is who may update it).
 #[derive(Debug, thiserror::Error)]
 pub enum SessionInterruptRefusal {
-    #[error("this caller may not interrupt session {session_id}: only the session's working Agent and the administrators of its Agent may interrupt it. To reach it, send it a message with agent_message without interrupt")]
+    #[error("this caller may not interrupt session {session_id}: only the session's working Agent and the administrators of its Agent may interrupt it. To reach it, send it a message with agent (argv: [\"message\", ...]) without interrupt")]
     NotPermitted { session_id: String },
-    #[error("session {session_id} has no interrupt marker, so it cannot be interrupted; check the session with agent_session_read")]
+    #[error("session {session_id} has no interrupt marker, so it cannot be interrupted; check the session with agent (argv: [\"read\", ...])")]
     NoMarker { session_id: String },
 }
 
@@ -644,6 +644,7 @@ pub struct InterruptIntent {
 }
 
 const OBSERVER_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Spawn an observer task that signals the channel once the session's
 /// interrupt marker passes the generation `request`'s claim recorded. The
@@ -766,7 +767,11 @@ async fn observe_request_interrupt<F, R, Fut>(
     R: FnMut() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
-    let mut ticker = tokio::time::interval(OBSERVER_POLL_INTERVAL);
+    let mut ticker = tokio::time::interval(if changes.is_some() {
+        OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL
+    } else {
+        OBSERVER_POLL_INTERVAL
+    });
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
@@ -792,6 +797,11 @@ async fn observe_request_interrupt<F, R, Fut>(
                         "interrupt observer change subscription closed; polling only"
                     );
                     changes = None;
+                    ticker = tokio::time::interval_at(
+                        tokio::time::Instant::now() + OBSERVER_POLL_INTERVAL,
+                        OBSERVER_POLL_INTERVAL,
+                    );
+                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     continue;
                 }
             },

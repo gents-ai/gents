@@ -148,7 +148,7 @@ async fn generated_session_messages_capture_target_goal_before_signing() {
                 .write(
                     "test.goal_input.tool_call",
                     &format!(
-                        r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "goal-input-call-{index}", request_id: "{}", request_doc_id: "{}", session_id: "{}", agent_did: "{}", node_did: "{}", requester_did: "{}", tool_name: "agent_message", tool_call_id: "call-{index}", status: "pending", lifecycle_state: "pending" }}) {{ _docID }} }}"#,
+                        r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "goal-input-call-{index}", request_id: "{}", request_doc_id: "{}", session_id: "{}", agent_did: "{}", node_did: "{}", requester_did: "{}", tool_name: "agent", tool_call_id: "call-{index}", status: "pending", lifecycle_state: "pending" }}) {{ _docID }} }}"#,
                         escape_graphql_string(&f.parent.request_id),
                         escape_graphql_string(&f.parent.doc_id),
                         escape_graphql_string(&f.parent.session_id),

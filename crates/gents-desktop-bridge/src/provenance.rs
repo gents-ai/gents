@@ -5,7 +5,7 @@ use crate::client_runtime::ClientRuntime;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
-use gents_protocol::tool_names::is_session_message_tool;
+use gents_protocol::tool_names::is_session_message_row;
 use gents_session::session::origin::{
     group_caused, lineage, single_caused, starting_request, SessionLink,
 };
@@ -184,7 +184,10 @@ pub(crate) fn project_caused_calls(
         .iter()
         .filter_map(|call| {
             let requests = caused.get(&text(call, "_docID")?)?;
-            let session_message = is_session_message_tool(&text(call, "tool_name")?);
+            let session_message = is_session_message_row(
+                &text(call, "tool_name")?,
+                call["await_mode"].as_str().unwrap_or("background"),
+            );
             let shown = if session_message {
                 single_caused(requests.clone()).into_iter().collect()
             } else {

@@ -1,6 +1,6 @@
 use super::*;
 use anyhow::Context;
-use gents_protocol::tool_names::{AGENT_NEW_TOOL_NAME, AGENT_SESSION_LIST_TOOL_NAME};
+use gents_protocol::tool_names::{is_agent_new_call_str, AGENT_TOOL_NAME};
 use gents_session::session::message::MessageContent;
 
 use crate::call::lifecycle::ToolCallLifecycle;
@@ -8,7 +8,8 @@ use gents_documents::AgentToolConfig;
 use gents_protocol::request_lifecycle::{SessionMessageCause, SessionMessageTarget};
 use gents_protocol::row::AgentRequest;
 use gents_session::session::message::{
-    AgentMessageArgs, AgentMessageDelivery, AgentNewArgs, Plan, RenderedBody,
+    parse_agent_command_str, AgentCommand, AgentMessageArgs, AgentMessageDelivery, Plan,
+    RenderedBody,
 };
 use gents_store::config_client::{ConfigAccess, TransactionFailure};
 
@@ -16,9 +17,9 @@ fn unavailable_agent_payload(tool_name: &str) -> String {
     service_unavailable_payload(tool_name, "/agent", "selected agent is unavailable", false)
 }
 
-/// An agent_message refusal for a session_id this caller cannot reach. Models
+/// An `agent message` refusal for a session_id this caller cannot reach. Models
 /// often pass an agent name or Agent DID there; the refusal then names the exact
-/// agent_new call that starts that agent with the same body. A triggered run
+/// `agent new` call that starts that agent with the same body. A triggered run
 /// is told the route its Trigger offers instead.
 fn unreachable_session_payload(
     tool_name: &str,
@@ -47,37 +48,52 @@ fn unreachable_session_payload(
         _ => None,
     };
     let start = |target: &gents_documents::AgentTargetDocument| {
-        let mut arguments = json!({"agent": target.name});
+        let mut options = serde_json::Map::new();
         match (&args.message, &args.task) {
             (_, Some(task)) => {
-                arguments["task"] = json!({"task_id": task.task_id, "input": task.input})
+                options.insert(
+                    "task".into(),
+                    json!({"task_id": task.task_id, "input": task.input}),
+                );
             }
-            (Some(message), None) => arguments["prompt"] = json!(message),
-            (None, None) => arguments["prompt"] = json!("<PROMPT>"),
+            (Some(message), None) => {
+                options.insert("prompt".into(), json!(message));
+            }
+            (None, None) => {
+                options.insert("prompt".into(), json!("<PROMPT>"));
+            }
         }
-        json!({"tool": AGENT_NEW_TOOL_NAME, "arguments": arguments})
+        json!({
+            "tool": AGENT_TOOL_NAME,
+            "arguments": {
+                "argv": ["new", target.name],
+                "options": options
+            }
+        })
     };
+    let sessions_call = json!({
+        "tool": AGENT_TOOL_NAME,
+        "arguments": { "argv": ["sessions"] }
+    });
     let (message, next_call) = match (named, tools.agent_new_enabled()) {
         (Some(target), true) => (
             format!(
-                "'{requested}' names the agent '{}', not a session. Start it with agent_new as next_call shows; that call delivers this message, so do not send it again. Use agent_message with the session_id agent_new returns only for a later follow-up. If agent_new is not among your tools, that agent is unavailable: read why with config agent get {}.",
+                "'{requested}' names the agent '{}', not a session. Start it with agent new as next_call shows; that call delivers this message, so do not send it again. Use agent message with the session_id returned only for a later follow-up. If that agent is unavailable, read why with config agent get {}.",
                 target.name, target.agent_did
             ),
             start(target),
         ),
         (None, true) => (
             format!(
-                "no session '{requested}' is reachable. To start a new conversation, call agent_new with one of allowed_agents; to continue one, copy its session_id from agent_session_list."
+                "no session '{requested}' is reachable. To start a new conversation, call agent with argv=[\"new\", \"<agent>\"] using one of allowed_agents; to continue one, copy its session_id from agent sessions."
             ),
-            only.map(start).unwrap_or_else(
-                || json!({"tool": AGENT_SESSION_LIST_TOOL_NAME, "arguments": {}}),
-            ),
+            only.map(start).unwrap_or(sessions_call),
         ),
         (_, false) => (
             format!(
-                "no session '{requested}' is reachable, and this agent has no agent targets, so agent_new is unavailable. Copy a session_id from agent_session_list, or add an AgentTarget and select it in Tools.agents.target_ids (config help agent-target)."
+                "no session '{requested}' is reachable, and this agent has no agent targets, so agent new is unavailable. Copy a session_id from agent sessions, or add an AgentTarget and select it in Tools.agents.target_ids (config help agent-target)."
             ),
-            json!({"tool": AGENT_SESSION_LIST_TOOL_NAME, "arguments": {}}),
+            sessions_call,
         ),
     };
     let message = if triggered && named.is_none() {
@@ -151,7 +167,7 @@ impl DefraSessionHook {
                 AwaitMode::Background,
             )
             .await?;
-        let create = tool_name == AGENT_NEW_TOOL_NAME;
+        let create = is_agent_new_call_str(tool_name, args);
         let (access, caller, tools) =
             match self.session_message_caller(&lifecycle, tool_name).await? {
                 Ok(caller) => caller,
@@ -256,132 +272,128 @@ impl DefraSessionHook {
         Option<String>,
         AgentMessageDelivery,
     )> {
-        let create = tool_name == AGENT_NEW_TOOL_NAME;
-        let (target, body, title, delivery) = if create {
-            let parsed = match serde_json::from_str::<AgentNewArgs>(args) {
-                Ok(parsed) => parsed,
-                Err(error) => refuse!(
-                    FailureClass::ArgumentInvalid,
-                    invalid_tool_arguments_payload(
-                        tool_name,
-                        "/",
-                        format!("invalid agent_new arguments: {error}"),
-                    )
-                ),
-            };
-            let agent = parsed.agent.trim().to_owned();
-            let Some(target) = tools.target(&agent).cloned() else {
-                refuse!(
-                    FailureClass::ArgumentInvalid,
-                    tool_not_allowed_payload(
-                        tool_name,
-                        "/agent",
-                        &agent,
-                        format!("'{agent}' is not an allowed agent for this agent"),
-                        tools.target_names(),
-                    )
-                );
-            };
-            if target.target_node_did == caller.node_did {
-                match gents_session::session::message::target_agent_exists(
-                    access,
-                    &target.target_node_did,
-                    &target.agent_did,
-                )
-                .await
-                {
-                    Ok(true) => {}
-                    Ok(false) => refuse!(
-                        FailureClass::ServiceUnavailable,
-                        unavailable_agent_payload(tool_name)
-                    ),
-                    Err(error) if native_permission_denied(&error) => {
-                        tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "agent_new target observation denied");
-                        refuse!(
-                            FailureClass::ServiceUnavailable,
-                            unavailable_agent_payload(tool_name)
-                        );
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-            (
-                gents_protocol::request_lifecycle::SessionMessageTarget {
-                    node_did: target.target_node_did,
-                    agent_did: target.agent_did,
-                    session_id: uuid::Uuid::new_v4().to_string(),
-                },
-                (parsed.prompt, parsed.task),
-                parsed.title,
-                gents_session::session::message::AgentMessageDelivery::Queue,
-            )
-        } else {
-            let parsed = match serde_json::from_str::<AgentMessageArgs>(args) {
-                Ok(parsed) => parsed,
-                Err(error) => refuse!(
-                    FailureClass::ArgumentInvalid,
-                    invalid_tool_arguments_payload(
-                        tool_name,
-                        "/",
-                        format!("invalid agent_message arguments: {error}"),
-                    )
-                ),
-            };
-            let target_session = parsed.session_id.trim().to_owned();
-            if target_session == caller.session_id {
-                refuse!(
-                    FailureClass::ArgumentInvalid,
-                    invalid_tool_arguments_payload(
-                        tool_name,
-                        "/session_id",
-                        "agent_message cannot address the calling session itself",
-                    )
-                );
-            }
-            let Some(target) = gents_session::session::message::resolve_send_target(
-                &self.node,
-                &caller.node_did,
-                &caller.agent_did,
-                tools,
-                &target_session,
-            )
-            .await?
-            else {
-                let starter = gents_session::session::message::is_starter(
-                    &self.node,
-                    caller,
-                    &target_session,
-                )
-                .await?;
-                refuse!(
-                    FailureClass::ArgumentInvalid,
-                    unreachable_session_payload(
-                        tool_name,
-                        &target_session,
-                        &parsed,
-                        tools,
-                        starter,
-                        caller.has_automated_trigger_lineage()
-                    )
-                );
-            };
-            let delivery = parsed.delivery();
-            if delivery == gents_session::session::message::AgentMessageDelivery::Interrupt {
-                if let Some(reason) = gents_session::session::message::interrupt_refusal(
-                    &self.node,
-                    &caller.agent_did,
-                    &gents_protocol::session::SessionScope::of_request(caller),
-                    &gents_session::session::message::target_scope(&caller.agent_did, &target),
-                )
-                .await?
-                {
+        let command = match parse_agent_command_str(args) {
+            Ok(command) => command,
+            Err(error) => refuse!(
+                FailureClass::ArgumentInvalid,
+                invalid_tool_arguments_payload(tool_name, error.path, error.message)
+            ),
+        };
+        let create = matches!(command, AgentCommand::New(_));
+        let (target, body, title, delivery) = match command {
+            AgentCommand::New(parsed) => {
+                let agent = parsed.agent.trim().to_owned();
+                let Some(target) = tools.target(&agent).cloned() else {
                     refuse!(
                         FailureClass::ArgumentInvalid,
-                        interrupt_refused_payload(tool_name, &target_session, &reason)
+                        tool_not_allowed_payload(
+                            tool_name,
+                            "/agent",
+                            &agent,
+                            format!("'{agent}' is not an allowed agent for this agent"),
+                            tools.target_names(),
+                        )
+                    );
+                };
+                if target.target_node_did == caller.node_did {
+                    match gents_session::session::message::target_agent_exists(
+                        access,
+                        &target.target_node_did,
+                        &target.agent_did,
+                    )
+                    .await
+                    {
+                        Ok(true) => {}
+                        Ok(false) => refuse!(
+                            FailureClass::ServiceUnavailable,
+                            unavailable_agent_payload(tool_name)
+                        ),
+                        Err(error) if native_permission_denied(&error) => {
+                            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "agent new target observation denied");
+                            refuse!(
+                                FailureClass::ServiceUnavailable,
+                                unavailable_agent_payload(tool_name)
+                            );
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                (
+                    gents_protocol::request_lifecycle::SessionMessageTarget {
+                        node_did: target.target_node_did,
+                        agent_did: target.agent_did,
+                        session_id: uuid::Uuid::new_v4().to_string(),
+                    },
+                    (parsed.prompt, parsed.task),
+                    parsed.title,
+                    gents_session::session::message::AgentMessageDelivery::Queue,
+                )
+            }
+            AgentCommand::Message(parsed) => {
+                let target_session = parsed.session_id.trim().to_owned();
+                if target_session == caller.session_id {
+                    refuse!(
+                        FailureClass::ArgumentInvalid,
+                        invalid_tool_arguments_payload(
+                            tool_name,
+                            "/session_id",
+                            "agent message cannot address the calling session itself",
+                        )
                     );
                 }
+                let Some(target) = gents_session::session::message::resolve_send_target(
+                    &self.node,
+                    &caller.node_did,
+                    &caller.agent_did,
+                    tools,
+                    &target_session,
+                )
+                .await?
+                else {
+                    let starter = gents_session::session::message::is_starter(
+                        &self.node,
+                        caller,
+                        &target_session,
+                    )
+                    .await?;
+                    refuse!(
+                        FailureClass::ArgumentInvalid,
+                        unreachable_session_payload(
+                            tool_name,
+                            &target_session,
+                            &parsed,
+                            tools,
+                            starter,
+                            caller.has_automated_trigger_lineage()
+                        )
+                    );
+                };
+                let delivery = parsed.delivery();
+                if delivery == gents_session::session::message::AgentMessageDelivery::Interrupt {
+                    if let Some(reason) = gents_session::session::message::interrupt_refusal(
+                        &self.node,
+                        &caller.agent_did,
+                        &gents_protocol::session::SessionScope::of_request(caller),
+                        &gents_session::session::message::target_scope(&caller.agent_did, &target),
+                    )
+                    .await?
+                    {
+                        refuse!(
+                            FailureClass::ArgumentInvalid,
+                            interrupt_refused_payload(tool_name, &target_session, &reason)
+                        );
+                    }
+                }
+                (target, (parsed.message, parsed.task), None, delivery)
             }
-            (target, (parsed.message, parsed.task), None, delivery)
+            _ => refuse!(
+                FailureClass::ArgumentInvalid,
+                invalid_tool_arguments_payload(
+                    tool_name,
+                    "/argv/0",
+                    "session message requires agent new or agent message",
+                )
+            ),
         };
         let field = if create { "prompt" } else { "message" };
         let body = match gents_session::session::message::message_body(
@@ -677,232 +689,211 @@ impl DefraSessionHook {
                 tools.target_names(),
             ));
         }
-        if tool_name == gents_protocol::tool_names::AGENT_LIST_TOOL_NAME {
-            if let Err(error) =
-                serde_json::from_str::<gents_session::session::message::AgentListArgs>(args)
-            {
+        let command = match parse_agent_command_str(args) {
+            Ok(command) => command,
+            Err(error) => {
                 return Ok(invalid_tool_arguments_payload(
                     tool_name,
-                    "/",
-                    format!("invalid agent_list arguments: {error}"),
+                    error.path,
+                    error.message,
                 ));
             }
-            return Ok(json_string(
-                gents_session::session::message::agent_list(&self.node, &caller, &tools).await?,
-            ));
-        }
-        if tool_name == gents_protocol::tool_names::AGENT_SESSION_LIST_TOOL_NAME {
-            let parsed = match serde_json::from_str::<
-                gents_session::session::message::AgentSessionListArgs,
-            >(args)
-            {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    return Ok(invalid_tool_arguments_payload(
-                        tool_name,
-                        "/",
-                        format!("invalid agent_session_list arguments: {error}"),
-                    ))
-                }
-            };
-            if let Err(error) = parsed.validate() {
-                return Ok(invalid_tool_arguments_payload(
-                    tool_name,
-                    "/",
-                    error.to_string(),
-                ));
-            }
-            return Ok(json_string(
-                gents_session::session::message::agent_session_list(
-                    &self.node, &caller, &tools, &parsed,
-                )
-                .await?,
-            ));
-        }
-        if tool_name == gents_protocol::tool_names::AGENT_SESSION_READ_TOOL_NAME {
-            let parsed = match serde_json::from_str::<
-                gents_session::session::message::AgentSessionReadArgs,
-            >(args)
-            {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    return Ok(invalid_tool_arguments_payload(
-                        tool_name,
-                        "/",
-                        format!("invalid agent_session_read arguments: {error}"),
-                    ))
-                }
-            };
-            if let Err(error) = parsed.validate() {
-                return Ok(invalid_tool_arguments_payload(
-                    tool_name,
-                    "/",
-                    error.to_string(),
-                ));
-            }
-            if parsed.session_id.trim() == caller.session_id {
-                return Ok(invalid_tool_arguments_payload(tool_name, "/session_id", "agent_session_read cannot address the calling session; use sessions to inspect this conversation"));
-            }
-            let Some(target) = gents_session::session::message::resolve_send_target(
-                &self.node,
-                &caller.node_did,
-                &caller.agent_did,
-                &tools,
-                parsed.session_id.trim(),
-            )
-            .await?
-            else {
-                return Ok(tool_not_allowed_payload(tool_name, "/session_id", &parsed.session_id, "session is not messageable; discover available sessions with agent_session_list", tools.target_names()));
-            };
-            if let Err(error) = parsed.validate_target(
-                &gents_session::session::message::target_scope(&caller.agent_did, &target),
-            ) {
-                return Ok(invalid_tool_arguments_payload(
-                    tool_name,
-                    "/cursor",
-                    error.to_string(),
-                ));
-            }
-            return Ok(json_string(
-                gents_session::session::message::agent_session_read(
-                    &self.node,
-                    self.session_goals.as_ref(),
-                    &caller,
-                    &tools,
-                    &parsed,
-                )
-                .await?,
-            ));
-        }
-        let control_tool = matches!(
-            tool_name,
-            gents_protocol::tool_names::AGENT_INTERRUPT_TOOL_NAME
-                | gents_protocol::tool_names::AGENT_STOP_TOOL_NAME
-                | gents_protocol::tool_names::AGENT_RESUME_TOOL_NAME
-        );
-        if !control_tool {
-            return Ok(invalid_tool_arguments_payload(
-                tool_name,
-                "/",
-                "unknown session tool",
-            ));
-        }
-        let parsed =
-            match serde_json::from_str::<gents_session::session::message::AgentInterruptArgs>(args)
-            {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    return Ok(invalid_tool_arguments_payload(
-                        tool_name,
-                        "/",
-                        format!("invalid {tool_name} arguments: {error}"),
-                    ))
-                }
-            };
-        let session = parsed.session_id.trim();
-        let Some(target) = gents_session::session::message::resolve_send_target(
-            &self.node,
-            &caller.node_did,
-            &caller.agent_did,
-            &tools,
-            session,
-        )
-        .await?
-        else {
-            return Ok(interrupt_refused_payload(
-                tool_name,
-                session,
-                "only the session that started this session may control it",
-            ));
         };
-        let target = gents_session::session::message::target_scope(&caller.agent_did, &target);
-        if let Some(reason) = gents_session::session::message::interrupt_refusal(
-            &self.node,
-            &caller.agent_did,
-            &gents_protocol::session::SessionScope::of_request(&caller),
-            &target,
-        )
-        .await?
-        {
-            return Ok(interrupt_refused_payload(tool_name, session, &reason));
-        }
-        if matches!(
-            tool_name,
-            gents_protocol::tool_names::AGENT_STOP_TOOL_NAME
-                | gents_protocol::tool_names::AGENT_RESUME_TOOL_NAME
-        ) && target.node_did != caller.node_did
-        {
-            return Ok(interrupt_refused_payload(
-                tool_name,
-                session,
-                "stop and resume currently require a session on this node; use agent_message with interrupt=true for a remote session",
-            ));
-        }
-        match tool_name {
-            gents_protocol::tool_names::AGENT_INTERRUPT_TOOL_NAME => {
-                let interrupted =
-                    match gents_session::session::message::interrupt_session_with_access(
-                        &self.node,
-                        &self.actor_access()?,
-                        &target,
-                    )
-                    .await
-                    {
-                        Ok(interrupted) => interrupted,
-                        Err(gents_session::request::interrupt::SessionInterruptError::Refused(
-                            refusal,
-                        )) => {
-                            return Ok(interrupt_refused_payload(
-                                tool_name,
-                                session,
-                                &refusal.to_string(),
-                            ));
-                        }
-                        Err(gents_session::request::interrupt::SessionInterruptError::Store(
-                            error,
-                        )) => return Err(error),
-                    };
-                Ok(json_string(json!({
-                    "ok": true,
-                    "session_id": session,
-                    "status": if interrupted.is_some() { "interrupting" } else { "idle" },
-                    "request_id": interrupted
-                })))
-            }
-            gents_protocol::tool_names::AGENT_STOP_TOOL_NAME => {
-                let receipt = gents_session::operations::session::stop(
-                    &self.node,
-                    &self.actor_access()?,
-                    &session_ref(&target),
-                )
-                .await?;
-                Ok(json_string(json!({"ok": true, "session_id": session,
-                    "status": receipt.status,
-                    "interrupted_request_id": receipt.interrupted_request_id,
-                    "drained_request_ids": receipt.drained_request_ids,
-                    "next": "call agent_session_read with view=status to observe request and tool settlement"})))
-            }
-            gents_protocol::tool_names::AGENT_RESUME_TOOL_NAME => {
-                let Some(job_driver) = self.job_driver.clone() else {
-                    anyhow::bail!("agent_resume cannot verify plugin execution settlement because the runtime job owner is unavailable; retry after runtime recovery")
-                };
-                gents_session::operations::session::resume(
-                    &self.node,
-                    &self.actor_access()?,
-                    &session_ref(&target),
-                    std::sync::Arc::new(
-                        crate::call::hook::background_executions::RuntimeExecutionWitness {
-                            background_executions: self.background_executions.clone(),
-                            job_driver,
-                        },
-                    ),
-                )
-                .await?;
+        match command {
+            AgentCommand::Help(topic) => Ok(gents_tools::native::render_agent_help(
+                topic.as_deref(),
+                &tools,
+            )),
+            AgentCommand::List(_) => Ok(json_string(
+                gents_session::session::message::agent_list(&self.node, &caller, &tools).await?,
+            )),
+            AgentCommand::Sessions(parsed) => {
+                if let Err(error) = parsed.validate() {
+                    return Ok(invalid_tool_arguments_payload(
+                        tool_name,
+                        "/",
+                        error.to_string(),
+                    ));
+                }
                 Ok(json_string(
-                    json!({"ok": true, "session_id": session, "status": "resumed"}),
+                    gents_session::session::message::agent_session_list(
+                        &self.node, &caller, &tools, &parsed,
+                    )
+                    .await?,
                 ))
             }
-            _ => unreachable!(),
+            AgentCommand::Read(parsed) => {
+                if let Err(error) = parsed.validate() {
+                    return Ok(invalid_tool_arguments_payload(
+                        tool_name,
+                        "/",
+                        error.to_string(),
+                    ));
+                }
+                if parsed.session_id.trim() == caller.session_id {
+                    return Ok(invalid_tool_arguments_payload(
+                        tool_name,
+                        "/session_id",
+                        "agent read cannot address the calling session; use sessions to inspect this conversation",
+                    ));
+                }
+                let Some(target) = gents_session::session::message::resolve_send_target(
+                    &self.node,
+                    &caller.node_did,
+                    &caller.agent_did,
+                    &tools,
+                    parsed.session_id.trim(),
+                )
+                .await?
+                else {
+                    return Ok(tool_not_allowed_payload(
+                        tool_name,
+                        "/session_id",
+                        &parsed.session_id,
+                        "session is not messageable; discover available sessions with agent sessions",
+                        tools.target_names(),
+                    ));
+                };
+                if let Err(error) = parsed.validate_target(
+                    &gents_session::session::message::target_scope(&caller.agent_did, &target),
+                ) {
+                    return Ok(invalid_tool_arguments_payload(
+                        tool_name,
+                        "/cursor",
+                        error.to_string(),
+                    ));
+                }
+                Ok(json_string(
+                    gents_session::session::message::agent_session_read(
+                        &self.node,
+                        self.session_goals.as_ref(),
+                        &caller,
+                        &tools,
+                        &parsed,
+                    )
+                    .await?,
+                ))
+            }
+            AgentCommand::Interrupt(parsed)
+            | AgentCommand::Stop(parsed)
+            | AgentCommand::Resume(parsed) => {
+                let kind = match gents_protocol::tool_names::agent_verb_from_str(args) {
+                    gents_protocol::tool_names::AgentVerb::Interrupt => "interrupt",
+                    gents_protocol::tool_names::AgentVerb::Stop => "stop",
+                    gents_protocol::tool_names::AgentVerb::Resume => "resume",
+                    _ => unreachable!(),
+                };
+                let session = parsed.session_id.trim();
+                let Some(target) = gents_session::session::message::resolve_send_target(
+                    &self.node,
+                    &caller.node_did,
+                    &caller.agent_did,
+                    &tools,
+                    session,
+                )
+                .await?
+                else {
+                    return Ok(interrupt_refused_payload(
+                        tool_name,
+                        session,
+                        "only the session that started this session may control it",
+                    ));
+                };
+                let target =
+                    gents_session::session::message::target_scope(&caller.agent_did, &target);
+                if let Some(reason) = gents_session::session::message::interrupt_refusal(
+                    &self.node,
+                    &caller.agent_did,
+                    &gents_protocol::session::SessionScope::of_request(&caller),
+                    &target,
+                )
+                .await?
+                {
+                    return Ok(interrupt_refused_payload(tool_name, session, &reason));
+                }
+                if matches!(kind, "stop" | "resume") && target.node_did != caller.node_did {
+                    return Ok(interrupt_refused_payload(
+                        tool_name,
+                        session,
+                        "stop and resume currently require a session on this node; use agent message with delivery=\"interrupt\" for a remote session",
+                    ));
+                }
+                match kind {
+                    "interrupt" => {
+                        let interrupted =
+                            match gents_session::session::message::interrupt_session_with_access(
+                                &self.node,
+                                &self.actor_access()?,
+                                &target,
+                            )
+                            .await
+                            {
+                                Ok(interrupted) => interrupted,
+                                Err(
+                                    gents_session::request::interrupt::SessionInterruptError::Refused(
+                                        refusal,
+                                    ),
+                                ) => {
+                                    return Ok(interrupt_refused_payload(
+                                        tool_name,
+                                        session,
+                                        &refusal.to_string(),
+                                    ));
+                                }
+                                Err(
+                                    gents_session::request::interrupt::SessionInterruptError::Store(
+                                        error,
+                                    ),
+                                ) => return Err(error),
+                            };
+                        Ok(json_string(json!({
+                            "ok": true,
+                            "session_id": session,
+                            "status": if interrupted.is_some() { "interrupting" } else { "idle" },
+                            "request_id": interrupted
+                        })))
+                    }
+                    "stop" => {
+                        let receipt = gents_session::operations::session::stop(
+                            &self.node,
+                            &self.actor_access()?,
+                            &session_ref(&target),
+                        )
+                        .await?;
+                        Ok(json_string(json!({"ok": true, "session_id": session,
+                            "status": receipt.status,
+                            "interrupted_request_id": receipt.interrupted_request_id,
+                            "drained_request_ids": receipt.drained_request_ids,
+                            "next": "call agent with argv=[\"read\", session_id] and options={\"view\":\"status\"} to observe request and tool settlement"})))
+                    }
+                    "resume" => {
+                        let Some(job_driver) = self.job_driver.clone() else {
+                            anyhow::bail!("agent resume cannot verify plugin execution settlement because the runtime job owner is unavailable; retry after runtime recovery")
+                        };
+                        gents_session::operations::session::resume(
+                            &self.node,
+                            &self.actor_access()?,
+                            &session_ref(&target),
+                            std::sync::Arc::new(
+                                crate::call::hook::background_executions::RuntimeExecutionWitness {
+                                    background_executions: self.background_executions.clone(),
+                                    job_driver,
+                                },
+                            ),
+                        )
+                        .await?;
+                        Ok(json_string(
+                            json!({"ok": true, "session_id": session, "status": "resumed"}),
+                        ))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            AgentCommand::New(_) | AgentCommand::Message(_) => Ok(invalid_tool_arguments_payload(
+                tool_name,
+                "/argv/0",
+                "agent new and agent message run through the session-message hook",
+            )),
         }
     }
 }
@@ -984,7 +975,7 @@ mod unreachable_session_tests {
         )
         .unwrap();
         serde_json::from_str(&unreachable_session_payload(
-            "agent_message",
+            AGENT_TOOL_NAME,
             session_id,
             &args,
             tools,
@@ -1005,7 +996,13 @@ mod unreachable_session_tests {
             let refusal = refusal(requested, &tools);
             assert_eq!(
                 refusal["next_call"],
-                json!({"tool": "agent_new", "arguments": {"agent": "research-helper", "prompt": "Reply with exactly TRAIN-111"}}),
+                json!({
+                    "tool": AGENT_TOOL_NAME,
+                    "arguments": {
+                        "argv": ["new", "research-helper"],
+                        "options": {"prompt": "Reply with exactly TRAIN-111"}
+                    }
+                }),
                 "{requested}"
             );
             assert!(refusal["message"]
@@ -1018,19 +1015,20 @@ mod unreachable_session_tests {
     #[test]
     fn an_unknown_session_points_to_the_only_target_or_the_session_list() {
         assert_eq!(
-            refusal("missing", &tools(&["helper"]))["next_call"]["arguments"]["agent"],
-            "helper"
+            refusal("missing", &tools(&["helper"]))["next_call"]["arguments"]["argv"],
+            json!(["new", "helper"])
         );
         assert_eq!(
             refusal("missing", &tools(&["a", "b"]))["next_call"],
-            json!({"tool": "agent_session_list", "arguments": {}})
+            json!({"tool": AGENT_TOOL_NAME, "arguments": {"argv": ["sessions"]}})
         );
         let none = refusal("missing", &tools(&[]));
-        assert_eq!(none["next_call"]["tool"], "agent_session_list");
+        assert_eq!(none["next_call"]["tool"], AGENT_TOOL_NAME);
+        assert_eq!(none["next_call"]["arguments"]["argv"], json!(["sessions"]));
         assert!(none["message"]
             .as_str()
             .unwrap()
-            .contains("agent_new is unavailable"));
+            .contains("agent new is unavailable"));
         assert!(refusal_as("user-chat", &tools(&[]), true)["message"]
             .as_str()
             .unwrap()

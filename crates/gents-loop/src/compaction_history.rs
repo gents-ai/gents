@@ -758,7 +758,7 @@ fn stub_candidate(
         .unwrap_or_default();
     let truncated = if truncated { STUB_TRUNCATED } else { "" };
 
-    let recovery = serde_json::json!({"action": "output", "call_id": call_id});
+    let recovery = serde_json::json!({"argv": ["output"], "options": {"call_id": call_id}});
     format!(
         "{STUB_HEAD}{tool_name}{argument}, call_id: {call_id}, \
          {byte_count} bytes{truncated}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"

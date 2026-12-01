@@ -13,8 +13,7 @@ use gents_protocol::output::rows::TranscriptMessageRow;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow};
 use gents_protocol::transcript::present_message;
-use gents_store::config_client::{ConfigAccess, TransactionFailure};
-use gents_toolcalls::background::job::view::{load_job_view, JobKey};
+use gents_store::config_client::{ConfigAccess, ConfigRead, TransactionFailure};
 
 use super::super::cause_derivation::{derive_tool_call_cause, RequestEvidence, ToolCallEvidence};
 use super::super::types::{
@@ -487,7 +486,12 @@ pub async fn build_session_snapshot_for_node_with_transcript(
             snapshot,
         )
         .await?;
-        fill_job_outcomes(access, snapshot).await?;
+        fill_job_outcomes(
+            access,
+            snapshot,
+            &transcript_store.unwrap_or(store.as_ref()).tool_calls,
+        )
+        .await?;
         if let Some(context) = loaded_context {
             attach_last_request_context(
                 snapshot,
@@ -547,111 +551,54 @@ pub(crate) async fn attach_context_history_rows(
     messages: &[TranscriptMessageRow],
     items: &mut Vec<RenderedTimelineItem>,
 ) -> anyhow::Result<ContextHistory> {
+    attach_context_history_rows_on(access, session_id, node_did, requester_did, messages, items)
+        .await
+}
+
+pub(super) async fn attach_context_history_rows_on(
+    access: &dyn ConfigRead,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    messages: &[TranscriptMessageRow],
+    items: &mut Vec<RenderedTimelineItem>,
+) -> anyhow::Result<ContextHistory> {
     let page_sequences = messages
         .iter()
         .map(|row| i64::from(row.message.sequence))
         .collect::<RapidHashSet<_>>();
-    let compactions =
-        match gents_observe::client_projection::query::load_session_compaction_entries_on(
-            access,
-            session_id,
-            node_did,
-            requester_did,
-        )
-        .await
-        {
-            Ok(entries) => Some(entries),
-            Err(error) if error.permission_denied() => return Err(error),
-            Err(error) => {
-                tracing::warn!(
-                    target: "gents_desktop::chat",
-                    session_id,
-                    node_did,
-                    error = %error,
-                    "loading session compaction history failed"
-                );
-                None
-            }
-        };
-    let reductions =
-        match request_context::load_session_reductions(access, node_did, session_id, requester_did)
-            .await
-        {
-            Ok(reductions) => Some(reductions),
-            Err(error) if error.permission_denied() => return Err(error),
-            Err(error) => {
-                tracing::warn!(
-                    target: "gents_desktop::chat",
-                    session_id,
-                    node_did,
-                    error = %error,
-                    "loading session reductions failed"
-                );
-                None
-            }
-        };
-    let starts = match &compactions {
-        Some(entries) => match request_context::load_compaction_request_starts(
+    let request_doc_ids = page_request_doc_ids(messages);
+    let (compactions_and_reductions, context_history) = tokio::join!(
+        request_context::load_session_compactions_and_reductions(
             access,
             node_did,
             session_id,
             requester_did,
-            entries,
-        )
-        .await
-        {
-            Ok(starts) => starts,
-            Err(error) if error.permission_denied() => return Err(error),
-            Err(error) => {
-                tracing::warn!(
-                    target: "gents_desktop::chat",
-                    session_id,
-                    node_did,
-                    error = %error,
-                    "loading where session compactions ran failed"
-                );
-                RapidHashMap::new()
-            }
-        },
-        None => RapidHashMap::new(),
-    };
-    let mut markers = compactions
-        .iter()
-        .flat_map(|entries| session_compaction_markers(entries, &starts, &page_sequences))
-        .chain(
-            reductions
-                .iter()
-                .flat_map(|reductions| reduction_compaction_markers(reductions, &page_sequences)),
-        )
-        .collect::<Vec<_>>();
-    fill_marker_summaries(access, session_id, node_did, requester_did, &mut markers).await?;
-    attach_compaction_markers(items, markers);
-    let compactions = compactions
-        .map(|entries| session_compaction_views(&entries, &starts, reductions.as_deref()));
-    let request_doc_ids = messages
-        .iter()
-        .filter_map(|row| row.message.request_doc_id.clone())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let reductions_loaded = match request_context::load_session_request_context_history(
-        access,
-        node_did,
-        session_id,
-        requester_did,
-        &request_doc_ids,
-    )
-    .await
-    {
-        Ok(history) => {
-            attach_context_reduction_timeline_events(
-                items,
-                history,
-                &page_sequences,
-                reductions.is_some(),
+        ),
+        request_context::load_session_request_context_history(
+            access,
+            node_did,
+            session_id,
+            requester_did,
+            &request_doc_ids,
+        ),
+    );
+    let (compactions, reductions) = match compactions_and_reductions {
+        Ok((entries, reductions)) => (Some(entries), Some(reductions)),
+        Err(error) if error.permission_denied() => return Err(error),
+        Err(error) => {
+            tracing::warn!(
+                target: "gents_desktop::chat",
+                session_id,
+                node_did,
+                error = %error,
+                "loading session compaction history failed"
             );
-            true
+            (None, None)
         }
+    };
+    let (history, request_starts, reductions_loaded) = match context_history {
+        Ok(history) => (Some(history.entries), history.request_starts, true),
         Err(error) if error.permission_denied() => return Err(error),
         Err(error) => {
             tracing::warn!(
@@ -661,13 +608,207 @@ pub(crate) async fn attach_context_history_rows(
                 error = %error,
                 "loading page context reduction history failed"
             );
-            false
+            (None, RapidHashMap::new(), false)
         }
     };
+    let mut starts = RapidHashMap::new();
+    let mut off_page = Vec::new();
+    if let Some(entries) = &compactions {
+        for entry in entries {
+            if let Some(doc_id) = entry.request_doc_id.as_deref().filter(|id| !id.is_empty()) {
+                if let Some(&start) = request_starts.get(doc_id) {
+                    starts.insert(entry.compaction_key.clone(), start);
+                } else {
+                    off_page.push(entry.clone());
+                }
+            }
+        }
+    }
+    if !off_page.is_empty() {
+        off_page.sort_by(|left, right| {
+            entry_time(right)
+                .cmp(&entry_time(left))
+                .then_with(|| right.sequence.cmp(&left.sequence))
+                .then_with(|| right.compaction_key.cmp(&left.compaction_key))
+        });
+        off_page.truncate(5);
+        match request_context::load_compaction_request_starts(
+            access,
+            node_did,
+            session_id,
+            requester_did,
+            &off_page,
+        )
+        .await
+        {
+            Ok(extra_starts) => starts.extend(extra_starts),
+            Err(error) if error.permission_denied() => return Err(error),
+            Err(error) => {
+                tracing::warn!(
+                    target: "gents_desktop::chat",
+                    session_id,
+                    node_did,
+                    error = %error,
+                    "loading where session compactions ran failed"
+                );
+            }
+        }
+    }
+    let markers = compactions
+        .iter()
+        .flat_map(|entries| session_compaction_markers(entries, &starts, &page_sequences, true))
+        .chain(
+            reductions
+                .iter()
+                .flat_map(|reductions| reduction_compaction_markers(reductions, &page_sequences)),
+        )
+        .collect::<Vec<_>>();
+    attach_compaction_markers(items, markers);
+    let compactions = compactions
+        .map(|entries| session_compaction_views(&entries, &starts, reductions.as_deref()));
+    if let Some(history) = history {
+        attach_context_reduction_timeline_events(
+            items,
+            history,
+            &page_sequences,
+            reductions.is_some(),
+        );
+    }
     Ok(ContextHistory {
         compactions,
         reductions_loaded,
     })
+}
+
+/// Page-bounded compaction and context-reduction markers for transcript-page
+/// reads that discard session-wide `ContextHistory`.
+pub(crate) async fn attach_page_context_markers(
+    access: &ConfigAccess,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    messages: &[TranscriptMessageRow],
+    items: &mut Vec<RenderedTimelineItem>,
+) -> anyhow::Result<()> {
+    attach_page_context_markers_on(access, session_id, node_did, requester_did, messages, items)
+        .await
+}
+
+pub(super) async fn attach_page_context_markers_on(
+    access: &dyn ConfigRead,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    messages: &[TranscriptMessageRow],
+    items: &mut Vec<RenderedTimelineItem>,
+) -> anyhow::Result<()> {
+    if messages.is_empty() {
+        return Ok(());
+    }
+    let mut page_sequences = RapidHashSet::with_capacity(messages.len());
+    let mut min_seq = i64::MAX;
+    let mut max_seq = i64::MIN;
+    for row in messages {
+        let seq = i64::from(row.message.sequence);
+        page_sequences.insert(seq);
+        min_seq = min_seq.min(seq);
+        max_seq = max_seq.max(seq);
+    }
+    let request_doc_ids = page_request_doc_ids(messages);
+    let (compactions_and_reductions, context_history) = tokio::join!(
+        request_context::load_page_compactions_and_reductions(
+            access,
+            node_did,
+            session_id,
+            requester_did,
+            &request_doc_ids,
+            min_seq,
+            max_seq,
+        ),
+        request_context::load_session_request_context_history(
+            access,
+            node_did,
+            session_id,
+            requester_did,
+            &request_doc_ids,
+        ),
+    );
+    let (compactions, reductions) = match compactions_and_reductions {
+        Ok((entries, reductions)) => (Some(entries), Some(reductions)),
+        Err(error) if error.permission_denied() => return Err(error),
+        Err(error) => {
+            tracing::warn!(
+                target: "gents_desktop::chat",
+                session_id,
+                node_did,
+                error = %error,
+                "loading page compaction history failed"
+            );
+            (None, None)
+        }
+    };
+    let (history, request_starts) = match context_history {
+        Ok(history) => (Some(history.entries), history.request_starts),
+        Err(error) if error.permission_denied() => return Err(error),
+        Err(error) => {
+            tracing::warn!(
+                target: "gents_desktop::chat",
+                session_id,
+                node_did,
+                error = %error,
+                "loading page context reduction history failed"
+            );
+            (None, RapidHashMap::new())
+        }
+    };
+    let starts = compactions
+        .iter()
+        .flatten()
+        .filter_map(|entry| {
+            let doc_id = entry
+                .request_doc_id
+                .as_deref()
+                .filter(|id| !id.is_empty())?;
+            let start = *request_starts.get(doc_id)?;
+            Some((entry.compaction_key.clone(), start))
+        })
+        .collect::<RapidHashMap<_, _>>();
+    let markers = compactions
+        .iter()
+        .flat_map(|entries| session_compaction_markers(entries, &starts, &page_sequences, false))
+        .chain(
+            reductions
+                .iter()
+                .flat_map(|reductions| reduction_compaction_markers(reductions, &page_sequences)),
+        )
+        .collect::<Vec<_>>();
+    attach_compaction_markers(items, markers);
+    if let Some(history) = history {
+        attach_context_reduction_timeline_events(
+            items,
+            history,
+            &page_sequences,
+            reductions.is_some(),
+        );
+    }
+    Ok(())
+}
+
+fn page_request_doc_ids(messages: &[TranscriptMessageRow]) -> Vec<String> {
+    messages
+        .iter()
+        .filter_map(|row| row.message.request_doc_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn entry_time(entry: &gents_protocol::row::CompactionEntryRow) -> Option<DateTime<Utc>> {
+    entry
+        .created_at
+        .as_deref()
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|value| value.with_timezone(&Utc))
 }
 
 /// The session's compactions of both kinds, oldest first. Without the
@@ -680,7 +821,7 @@ fn session_compaction_views(
     let mut views = entries
         .iter()
         .map(|entry| SessionCompactionView {
-            message_sequence: session_compaction_anchor(entry, starts),
+            message_sequence: session_compaction_anchor(entry, starts, true),
             ..session_compaction_view(entry)
         })
         .chain(
@@ -866,12 +1007,55 @@ fn attach_context_reduction_timeline_events(
     }
 }
 
-/// The sync builder holds no `ConfigAccess`, so a failed or timed-out job
-/// row's outcome (`load_job_view`) and every job row's next calls are filled
-/// here, once per tool call, on both the flat rows and the rendered groups.
+const JOB_OUTCOME_SEGMENTS_PER_QUERY: usize = 32;
+
+struct FailedJobTarget {
+    tool_call_id: String,
+    doc_id: String,
+    request_doc_id: String,
+    node_did: String,
+    session_id: String,
+    requester_did: Option<String>,
+}
+
+fn validate_failed_job_row(session_id: &str, row: &AgentToolCallRow) -> Option<FailedJobTarget> {
+    let parse_epoch_ms = |stamp: &str| {
+        chrono::DateTime::parse_from_rfc3339(stamp)
+            .ok()
+            .and_then(|parsed| u64::try_from(parsed.timestamp_millis()).ok())
+    };
+    let doc_id = row.doc_id.as_deref().filter(|id| !id.is_empty())?;
+    let request_doc_id = row.request_doc_id.as_deref().filter(|id| !id.is_empty())?;
+    let node_did = row.node_did.as_deref().filter(|id| !id.is_empty())?;
+    let row_session_id = row.session_id.as_deref().filter(|id| *id == session_id)?;
+    let tool_call_id = row.tool_call_id.as_deref().filter(|id| !id.is_empty())?;
+    let _request_id = row.request_id.as_deref()?;
+    let _pin = row.job_pin.as_ref()?;
+    let _lifecycle = row
+        .lifecycle_state
+        .as_deref()
+        .and_then(gents_protocol::tool_call::ToolCallState::from_persisted)?;
+    let _started_at = row.started_at.as_deref().and_then(parse_epoch_ms)?;
+    if let Some(completed_at) = row.completed_at.as_deref() {
+        parse_epoch_ms(completed_at)?;
+    }
+    Some(FailedJobTarget {
+        tool_call_id: tool_call_id.to_owned(),
+        doc_id: doc_id.to_owned(),
+        request_doc_id: request_doc_id.to_owned(),
+        node_did: node_did.to_owned(),
+        session_id: row_session_id.to_owned(),
+        requester_did: row.requester_did.clone(),
+    })
+}
+
+/// The sync builder holds no `ConfigRead`, so a failed or timed-out job
+/// row's outcome and every job row's next calls are filled here, once per tool
+/// call, on both the flat rows and the rendered groups.
 async fn fill_job_outcomes(
-    access: &ConfigAccess,
+    access: &dyn ConfigRead,
     snapshot: &mut DesktopSessionSnapshot,
+    tool_rows: &[AgentToolCallRow],
 ) -> anyhow::Result<()> {
     let ended =
         |state: Option<JobState>| matches!(state, Some(JobState::Failed | JobState::TimedOut));
@@ -894,30 +1078,113 @@ async fn fill_job_outcomes(
     call_ids.sort();
     call_ids.dedup();
     let mut outcomes = RapidHashMap::new();
-    for tool_call_id in call_ids {
-        let key = JobKey::Address {
-            session_id: snapshot.session_id.clone(),
-            tool_call_id: tool_call_id.clone(),
-        };
-        match load_job_view(access, None, key).await {
-            Ok(view) => {
-                if let Some(outcome) = view.outcome {
-                    outcomes.insert(tool_call_id, outcome);
+    if !call_ids.is_empty() {
+        let mut by_call_id = RapidHashMap::with_capacity(tool_rows.len());
+        for row in tool_rows {
+            if row.session_id.as_deref() == Some(snapshot.session_id.as_str()) {
+                if let Some(call_id) = row.tool_call_id.as_deref() {
+                    by_call_id.entry(call_id).or_insert(row);
                 }
             }
-            Err(gents_protocol::job::JobReadError::PermissionDenied) => {
-                return Err(gents_store::client_error::BridgeError::new(
-                    gents_store::client_error::BridgeErrorCode::PermissionDenied,
-                    "Access was denied. Check this client's permissions with the runtime owner.",
-                )
-                .into());
+        }
+        let mut targets = Vec::with_capacity(call_ids.len());
+        for tool_call_id in &call_ids {
+            match by_call_id
+                .get(tool_call_id.as_str())
+                .and_then(|row| validate_failed_job_row(&snapshot.session_id, row))
+            {
+                Some(target) => targets.push(target),
+                None => tracing::warn!(
+                    session_id = %snapshot.session_id,
+                    tool_call_id,
+                    "job outcome unavailable"
+                ),
             }
-            Err(error) => tracing::warn!(
-                session_id = %snapshot.session_id,
-                tool_call_id,
-                error = %error,
-                "job outcome unavailable"
-            ),
+        }
+        let views = targets
+            .iter()
+            .map(|target| {
+                let mut view = gents_session::views::transcript::SegmentRows::new(
+                    gents_session::views::transcript::Scope::Session(
+                        gents_protocol::session::SessionScope {
+                            node_did: target.node_did.clone(),
+                            session_id: target.session_id.clone(),
+                            requester_did: target.requester_did.clone(),
+                        },
+                    ),
+                );
+                view.request_doc_ids = Some(vec![target.request_doc_id.clone()]);
+                view.sources = vec![gents_protocol::output::OutputSource::ToolCall {
+                    tool_call_doc_id: target.doc_id.clone(),
+                }];
+                view
+            })
+            .collect::<Vec<_>>();
+        for (target_chunk, view_chunk) in targets
+            .chunks(JOB_OUTCOME_SEGMENTS_PER_QUERY)
+            .zip(views.chunks(JOB_OUTCOME_SEGMENTS_PER_QUERY))
+        {
+            let batches = match gents_store::views::read_views(access, view_chunk).await {
+                Ok(batches) => batches,
+                Err(error) if TransactionFailure::permission_denied(&error) => {
+                    return Err(gents_store::client_error::BridgeError::new(
+                        gents_store::client_error::BridgeErrorCode::PermissionDenied,
+                        "Access was denied. Check this client's permissions with the runtime owner.",
+                    )
+                    .into());
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        session_id = %snapshot.session_id,
+                        error = %error,
+                        "job outcome unavailable"
+                    );
+                    break;
+                }
+            };
+            for (target, rows) in target_chunk.iter().zip(batches) {
+                let canonical = rows
+                    .into_iter()
+                    .map(gents_session::views::transcript::SegmentRow::into_canonical)
+                    .collect::<Vec<_>>();
+                match gents_session::session::tool_output_rows::canonical_tool_output_from_rows(
+                    canonical,
+                    &target.doc_id,
+                    &target.request_doc_id,
+                ) {
+                    Ok(
+                        gents_session::session::tool_output_rows::CanonicalToolOutputObservation::Closed(
+                            text,
+                        ),
+                    ) => {
+                        let output: serde_json::Value =
+                            serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+                        let field = |name| {
+                            output
+                                .get(name)
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned)
+                        };
+                        if let Some((code, message)) = field("code").zip(field("message")) {
+                            outcomes.insert(
+                                target.tool_call_id.clone(),
+                                JobOutcome { code, message },
+                            );
+                        }
+                    }
+                    Ok(
+                        gents_session::session::tool_output_rows::CanonicalToolOutputObservation::Open(
+                            _,
+                        ),
+                    ) => {}
+                    Err(error) => tracing::warn!(
+                        session_id = %snapshot.session_id,
+                        tool_call_id = %target.tool_call_id,
+                        error = %error,
+                        "job outcome unavailable"
+                    ),
+                }
+            }
         }
     }
     let session_id = snapshot.session_id.as_str();
@@ -958,21 +1225,32 @@ pub(super) fn attach_session_compaction_timeline_events(
 ) {
     attach_compaction_markers(
         items,
-        session_compaction_markers(entries, &RapidHashMap::new(), page_sequences),
+        session_compaction_markers(entries, &RapidHashMap::new(), page_sequences, true),
     );
 }
 
 /// A start-of-request compaction is drawn where it happened: after the first
 /// message of the request it ran for. Without that request (a fork's copy),
-/// it falls back to the last message it compacted.
+/// it falls back to the last message it compacted when `allow_request_through_fallback`
+/// allows off-page request entries without resolved starts to fall back.
 fn session_compaction_anchor(
     entry: &gents_protocol::row::CompactionEntryRow,
     starts: &RapidHashMap<String, i64>,
+    allow_request_through_fallback: bool,
 ) -> Option<i64> {
-    starts
-        .get(&entry.compaction_key)
-        .copied()
-        .or(entry.compacted_through_sequence)
+    if let Some(&start) = starts.get(&entry.compaction_key) {
+        return Some(start).filter(|sequence| *sequence >= 0);
+    }
+    if !allow_request_through_fallback
+        && entry
+            .request_doc_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
+    {
+        return None;
+    }
+    entry
+        .compacted_through_sequence
         .filter(|sequence| *sequence >= 0)
 }
 
@@ -980,11 +1258,13 @@ fn session_compaction_markers(
     entries: &[gents_protocol::row::CompactionEntryRow],
     starts: &RapidHashMap<String, i64>,
     page_sequences: &RapidHashSet<i64>,
+    allow_request_through_fallback: bool,
 ) -> Vec<(i64, RenderedTimelineItem)> {
     let mut markers = Vec::new();
     for entry in entries {
-        let Some(sequence) = session_compaction_anchor(entry, starts)
-            .filter(|sequence| page_sequences.contains(sequence))
+        let Some(sequence) =
+            session_compaction_anchor(entry, starts, allow_request_through_fallback)
+                .filter(|sequence| page_sequences.contains(sequence))
         else {
             continue;
         };
@@ -1005,79 +1285,6 @@ fn session_compaction_markers(
         markers.push((sequence, item));
     }
     markers
-}
-
-/// Only the markers a read draws carry their summaries and file lists.
-async fn fill_marker_summaries(
-    access: &ConfigAccess,
-    session_id: &str,
-    node_did: &str,
-    requester_did: Option<&str>,
-    markers: &mut [(i64, RenderedTimelineItem)],
-) -> anyhow::Result<()> {
-    let keys = |prefix: &str| {
-        markers
-            .iter()
-            .filter_map(|(_, item)| match item {
-                RenderedTimelineItem::SessionCompaction { item_key, .. } => {
-                    item_key.strip_prefix(prefix).map(str::to_owned)
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    let (entry_keys, reduction_keys) = (keys("session-compaction:"), keys("request-compaction:"));
-    let summaries = match request_context::load_marker_summaries(
-        access,
-        node_did,
-        session_id,
-        requester_did,
-        &entry_keys,
-        &reduction_keys,
-    )
-    .await
-    {
-        Ok(summaries) => summaries,
-        Err(error) if error.permission_denied() => return Err(error),
-        Err(error) => {
-            tracing::warn!(
-                target: "gents_desktop::chat",
-                session_id,
-                node_did,
-                error = %error,
-                "loading compaction summaries failed"
-            );
-            return Ok(());
-        }
-    };
-    let kept =
-        |summary: &Option<String>| summary.clone().filter(|summary| !summary.trim().is_empty());
-    for (_, item) in markers.iter_mut() {
-        let RenderedTimelineItem::SessionCompaction {
-            item_key,
-            summary,
-            files_read,
-            files_modified,
-            ..
-        } = item
-        else {
-            continue;
-        };
-        if let Some(entry) = item_key
-            .strip_prefix("session-compaction:")
-            .and_then(|key| summaries.entries.get(key))
-        {
-            *summary = kept(&entry.summary);
-            *files_read = compaction_files(entry.files_read.as_deref());
-            *files_modified = compaction_files(entry.files_modified.as_deref());
-        } else if let Some(text) = item_key
-            .strip_prefix("request-compaction:")
-            .and_then(|key| summaries.reductions.get(key))
-        {
-            *summary = kept(text);
-        }
-    }
-    Ok(())
 }
 
 /// Compactions are drawn after the message they cover through; two after the

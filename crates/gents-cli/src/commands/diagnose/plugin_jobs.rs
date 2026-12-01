@@ -210,7 +210,7 @@ fn plugin_rows(
             "agent_new_widened",
             "warn",
             format!(
-                "{plugin}: {} are also reachable by agent_new",
+                "{plugin}: {} are also reachable by `agent new`",
                 widened.join(", ")
             ),
             format!("gents config tools explain --agent {}", agent.agent_did),

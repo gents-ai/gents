@@ -8,5 +8,5 @@ type NetworkAdminPin @policy(id: "$household", resource: "operations") {
     offer_id: String @immutable
     confirmed_at: DateTime @immutable
     node_doc_id: String
-    parent_linked: Boolean
+    parent_linked: Boolean @index
 }

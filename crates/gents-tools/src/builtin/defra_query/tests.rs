@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
 use gents_loop::tool::Tool;
@@ -582,26 +583,52 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let err = Tool::call(
-        &tool,
-        DefraQueryParams {
-            collection: "AgentRequest".to_string(),
-            filter: None,
-            fields: vec!["request_id".to_string(), "*".to_string()],
-            limit: None,
-        }
-        .into(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .expect_err("mixed wildcard must fail");
+    let find_help = query_help(Some("find")).expect("find help");
     assert!(
-        serde_json::from_str::<serde_json::Value>(&err.to_string()).unwrap()["error"]
-            .as_str()
-            .unwrap()
-            .contains("[\"*\"]"),
-        "{err}"
+        find_help.contains("\"*\"") && find_help.contains("argv:[\"fields\"]"),
+        "{find_help}"
     );
+
+    for bad_fields in [
+        vec!["request_id".to_string(), "*".to_string()],
+        vec!["*".to_string()],
+    ] {
+        let err = Tool::call(
+            &tool,
+            QueryParams {
+                argv: vec!["find".to_string()],
+                collection: Some("AgentRequest".to_string()),
+                options: serde_json::from_value(json!({"fields": bad_fields})).unwrap(),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("wildcard in find options.fields must fail");
+        let parsed: serde_json::Value = serde_json::from_str(&err.to_string()).unwrap();
+        let message = parsed["error"].as_str().unwrap();
+        assert!(
+            message.contains("[\"*\"]") && message.contains("must be the only entry"),
+            "{parsed}"
+        );
+        assert_eq!(
+            parsed["recovery"],
+            json!({"tool": "query", "args": {"argv": ["fields"], "collection": "AgentRequest"}}),
+            "{parsed}"
+        );
+        let replayed = Tool::call(
+            &tool,
+            serde_json::from_value(parsed["recovery"]["args"].clone()).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("wildcard recovery call must replay cleanly");
+        let discovered: serde_json::Value = serde_json::from_str(&replayed).unwrap();
+        assert_eq!(discovered["collection"], "AgentRequest");
+        assert_eq!(discovered["discovery"], true);
+        assert!(discovered["fields"]
+            .as_array()
+            .is_some_and(|f| !f.is_empty()));
+    }
 }
 
 #[tokio::test]
@@ -1299,5 +1326,358 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
             "{key}: {refused}"
         );
     }
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn definition_documents_verb_only_argv_and_option_properties() {
+    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let def = Tool::definition(&tool, String::new()).await;
+
+    assert_eq!(def.name, "query");
+    assert!(
+        def.description.contains("never in argv") && def.description.contains("help"),
+        "{}",
+        def.description
+    );
+    let props = &def.parameters["properties"];
+    let argv_desc = props["argv"]["description"].as_str().unwrap();
+    assert!(argv_desc.contains("collection"), "{argv_desc}");
+    assert!(argv_desc.contains("Never put collection in argv"));
+
+    assert_eq!(props["options"]["type"], "object");
+    assert_eq!(props["options"]["additionalProperties"], true);
+    let options_desc = props["options"]["description"].as_str().unwrap();
+    assert!(options_desc.contains("help"), "{options_desc}");
+
+    let all_help = ["find", "search", "explain", "count", "field_page", "signer"]
+        .into_iter()
+        .map(|verb| query_help(Some(verb)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for key in [
+        "fields",
+        "filter",
+        "limit",
+        "offset",
+        "order",
+        "text",
+        "search_fields",
+        "vector_field",
+        "vector",
+        "mode",
+        "field_page",
+        "signer",
+    ] {
+        assert!(
+            all_help.contains(key),
+            "query help must document options.{key}"
+        );
+    }
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn find_with_explain_option_returns_executable_explain_recovery() {
+    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    node.add_collection("type DeliveryAudit { reference: String status: String priority: Int }")
+        .await
+        .unwrap();
+    gents_store::config_client::ConfigAccess::write_local(
+        &node,
+        "seed_explain_recovery",
+        r#"mutation { add_DeliveryAudit(input: {reference: "Q-01", status: "queued", priority: 1}) {_docID} }"#,
+    )
+    .await
+    .unwrap();
+    let tool = DefraQueryTool::new(
+        node.clone(),
+        CollectionScope::restricted(vec!["DeliveryAudit".into()]),
+    );
+
+    let root_help = run_query(&tool, json!({"argv": ["help"]})).await.unwrap();
+    assert!(
+        root_help["help"]
+            .as_str()
+            .unwrap()
+            .contains("explain inspects a native plan"),
+        "{root_help}"
+    );
+
+    let err = run_query(
+        &tool,
+        json!({
+            "argv": ["find"],
+            "collection": "DeliveryAudit",
+            "options": {
+                "fields": ["reference", "status"],
+                "filter": {"status": {"_eq": "delivered"}},
+                "limit": 5,
+                "explain": {"mode": "execute"}
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains("argv:[\"explain\"]"),
+        "{err}"
+    );
+    assert_eq!(
+        err["recovery"],
+        json!({
+            "tool": "query",
+            "args": {
+                "argv": ["explain"],
+                "collection": "DeliveryAudit",
+                "options": {
+                    "fields": ["reference", "status"],
+                    "filter": {"status": {"_eq": "delivered"}},
+                    "limit": 5,
+                    "mode": "execute"
+                }
+            }
+        })
+    );
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["mode"], "execute");
+    assert_eq!(recovered["plan"]["executionSuccess"], true);
+
+    // find with options.explain: true and a find-only option drops find-only options
+    // and keeps default simple mode (never defaults to execute).
+    let err = run_query(
+        &tool,
+        json!({
+            "argv": ["find"],
+            "collection": "DeliveryAudit",
+            "options": {
+                "fields": ["reference"],
+                "limit": 5,
+                "signer": true,
+                "explain": true
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err["recovery"]["args"]["argv"], json!(["explain"]));
+    assert!(err["recovery"]["args"]["options"].get("explain").is_none());
+    assert!(err["recovery"]["args"]["options"].get("signer").is_none());
+    assert!(err["recovery"]["args"]["options"].get("mode").is_none());
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["mode"], "simple");
+    assert!(recovered["plan"].get("executionSuccess").is_none());
+
+    // find with options.explain: {type: "execute"}, "execute", and options.mode: "execute".
+    for options in [
+        json!({"fields": ["reference"], "explain": {"type": "execute"}}),
+        json!({"fields": ["reference"], "explain": "execute"}),
+        json!({"fields": ["reference"], "mode": "execute"}),
+    ] {
+        let err = run_query(
+            &tool,
+            json!({"argv": ["find"], "collection": "DeliveryAudit", "options": options}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err["recovery"]["args"]["argv"], json!(["explain"]));
+        assert_eq!(err["recovery"]["args"]["options"]["mode"], "execute");
+        let recovered = run_query(&tool, err["recovery"]["args"].clone())
+            .await
+            .unwrap();
+        assert_eq!(recovered["mode"], "execute");
+    }
+
+    // find with options.explain: false keeps find and removes explain.
+    let err = run_query(
+        &tool,
+        json!({
+            "argv": ["find"],
+            "collection": "DeliveryAudit",
+            "options": {"fields": ["reference"], "explain": false}
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err["recovery"]["args"]["argv"], json!(["find"]));
+    assert!(err["recovery"]["args"]["options"].get("explain").is_none());
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["returned_count"], 1);
+
+    // explain with nested options.explain or options.type rewrites to options.mode.
+    for (bad_key, bad_val, expected_mode) in [
+        ("explain", json!({"mode": "execute"}), "execute"),
+        ("type", json!("simple"), "simple"),
+    ] {
+        let mut opts = serde_json::Map::new();
+        opts.insert("fields".into(), json!(["reference"]));
+        opts.insert(bad_key.into(), bad_val);
+        let err = run_query(
+            &tool,
+            json!({"argv": ["explain"], "collection": "DeliveryAudit", "options": opts}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err["recovery"]["args"]["options"]["mode"], expected_mode);
+        let recovered = run_query(&tool, err["recovery"]["args"].clone())
+            .await
+            .unwrap();
+        assert_eq!(recovered["mode"], expected_mode);
+    }
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn positional_collection_help_and_option_mistakes_return_actionable_recovery() {
+    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    node.add_collection("type Reports { duty: String @fulltext rank: String }")
+        .await
+        .unwrap();
+    gents_store::config_client::ConfigAccess::write_local(
+        &node,
+        "seed_ux_query",
+        r#"mutation { add_Reports(input: {duty: "Coordinate crew duty", rank: "Captain"}) {_docID} }"#,
+    )
+    .await
+    .unwrap();
+    let tool = DefraQueryTool::new(
+        node.clone(),
+        CollectionScope::restricted(vec!["Reports".into()]),
+    );
+
+    let err = run_query(&tool, json!({"argv": ["fields", "Reports"]}))
+        .await
+        .unwrap_err();
+    let msg = err["error"].as_str().unwrap();
+    assert!(
+        msg.contains("[\"fields\"]") && msg.contains("collection"),
+        "{err}"
+    );
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["fields"], "collection": "Reports"}})
+    );
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["collection"], "Reports");
+
+    let err = run_query(
+        &tool,
+        json!({"argv": ["find", "Reports"], "options": {"fields": ["duty"]}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["find"], "collection": "Reports", "options": {"fields": ["duty"]}}})
+    );
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["returned_count"], 1);
+
+    let err = run_query(&tool, json!({"argv": ["find", "Reports"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        err["error"].as_str().unwrap().contains("options.fields"),
+        "{err}"
+    );
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["find"], "collection": "Reports"}})
+    );
+
+    let err = run_query(&tool, json!({"argv": ["find"], "collection": "Reports"}))
+        .await
+        .unwrap_err();
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains("options.fields is required"),
+        "{err}"
+    );
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["fields"], "collection": "Reports"}})
+    );
+    assert_eq!(
+        run_query(&tool, err["recovery"]["args"].clone())
+            .await
+            .unwrap()["collection"],
+        "Reports"
+    );
+
+    for help_args in [
+        json!({"argv": ["help"], "collection": "Reports"}),
+        json!({"argv": ["help", "find"], "collection": "Reports"}),
+        json!({"argv": ["find", "--help"], "collection": "Reports", "options": {"fields": ["duty"]}}),
+    ] {
+        let ok = run_query(&tool, help_args.clone()).await.unwrap();
+        assert!(
+            ok["help"].as_str().is_some_and(|s| !s.is_empty()),
+            "{help_args}: {ok}"
+        );
+    }
+    let err = run_query(
+        &tool,
+        json!({"argv": ["help"], "options": {"fields": ["duty"]}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["help"]}})
+    );
+
+    let err = run_query(
+        &tool,
+        json!({"argv": ["search"], "collection": "Reports", "options": {"fields": ["duty"], "search_fields": ["duty"], "query": "crew duty"}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err["error"].as_str().unwrap().contains("options.text")
+            && err["error"]
+                .as_str()
+                .unwrap()
+                .contains("options.search_fields"),
+        "{err}"
+    );
+    assert_eq!(err["recovery"]["args"]["options"]["text"], "crew duty");
+    assert!(err["recovery"]["args"]["options"].get("query").is_none());
+    let recovered = run_query(&tool, err["recovery"]["args"].clone())
+        .await
+        .unwrap();
+    assert_eq!(recovered["ranking"], "bm25");
+
+    let err = run_query(
+        &tool,
+        json!({"argv": ["search"], "collection": "Reports", "options": {"fields": ["duty"], "keywords": "crew"}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err["error"].as_str().unwrap().contains("options.text"),
+        "{err}"
+    );
+    assert_eq!(
+        err["recovery"],
+        json!({"tool": "query", "args": {"argv": ["help", "search"]}})
+    );
+
     node.shutdown().await.expect("shut down test node");
 }

@@ -5,7 +5,9 @@ import Proofs.Store.AccessClassification
 import Proofs.Store.Views
 import Proofs.Store.Identity.RelationshipReplay
 import Proofs.Store.Identity.DetachedGrantFence
+import Proofs.Store.Identity.RuntimeActorAuthority
 import Proofs.Shared.Basic
+import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
 import Proofs.Store.Persistence
 import Proofs.Store.SchemaInstall
@@ -15,6 +17,7 @@ import Proofs.Store.TransactionFence
 import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
+import Proofs.Store.StoreMigration
 import Proofs.Inference.Operations
 import Proofs.Inference.Scheduling
 import Proofs.Inference.AccountListing
@@ -52,6 +55,7 @@ import Proofs.Automation.Session.Control
 import Proofs.Session.SessionQueue.Fold
 import Proofs.Session.SessionQueue.FoldCases
 import Proofs.Session.Transcript
+import Proofs.Session.CanonicalOutput.MessageKeyRetry
 import Proofs.Runtime.CanonicalOutput
 import Proofs.Session.StreamingResponse.ReasoningAudit
 import Proofs.Runtime.CanonicalOutput.Execution.AuxiliaryCases
@@ -171,6 +175,8 @@ import Proofs.Automation.Hooks
 import Proofs.Pack.Operations
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
+import Proofs.Pack.CollectionOwnership
+import Proofs.Pack.CollectionPolicy
 
 import Proofs.Session.Request.PreclaimBoundary
 

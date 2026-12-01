@@ -344,6 +344,13 @@ impl ToolSurface {
             .collect()
     }
 
+    /// The names currently hidden from direct tool calls and reachable through
+    /// `script` (Lean `ToolPresentation.effectiveHidden`).
+    pub fn effective_hidden_tool_names(&self) -> Vec<String> {
+        let names = self.tool_names();
+        gents_loop::tool_policy::presentation::hidden_names(&names, &self.hidden_tool_names)
+    }
+
     pub fn hidden_tool_names(&self) -> &[String] {
         &self.hidden_tool_names
     }
@@ -387,11 +394,7 @@ impl ToolSurface {
             names.push(gents_protocol::tool_names::LSP_TOOL_NAME.to_string());
         }
         if self.include_goal_tools {
-            names.push(gents_protocol::goal_names::GET_GOAL_TOOL_NAME.to_string());
-            names.push(gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME.to_string());
-            if self.include_goal_creation {
-                names.push(gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME.to_string());
-            }
+            names.push(gents_protocol::goal_names::GOAL_TOOL_NAME.to_string());
         }
         names.extend(crate::builtin::self_config::self_config_tool_names(
             &self.self_config,
@@ -716,7 +719,7 @@ impl ToolSurface {
                         .as_ref(),
                 )?;
                 tools.push(Box::new(
-                    gents_session::session::mailbox::MailboxCreateTool::new(
+                    gents_session::session::mailbox::MailboxTool::new(
                         runtime.node.clone(),
                         decl.notification
                             .clone()

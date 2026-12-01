@@ -140,13 +140,13 @@ async fn assert_parented(db: &AgentHome, collection: &str, doc_id: &str) {
     let value = db
         .agent_access
         .execute(&format!(
-            "{{{collection}(filter: {{_docID: {{_eq: \"{}\"}}}}, limit: 1) {{ agent_doc_id }}}}",
+            "{{{collection}(filter: {{_docID: {{_eq: \"{}\"}}}}, limit: 1) {{ _agentID }}}}",
             escape_graphql_string(doc_id),
         ))
         .await
         .expect("the memory row is readable");
     let stored = value
-        .pointer(&format!("/data/{collection}/0/agent_doc_id"))
+        .pointer(&format!("/data/{collection}/0/_agentID"))
         .and_then(Value::as_str);
     assert_eq!(
         stored,
@@ -495,6 +495,98 @@ async fn carry_copies_once_and_lands_on_the_existing_problem() {
     assert_eq!(count(&db, "AgentMemory").await, 0);
 }
 
+async fn enable_memory_for_agent(db: &AgentHome, agent_did: &str) {
+    let node_did = db.node_did().to_owned();
+    let agent_did = agent_did.to_owned();
+    db.user_access
+        .transact_write("test.enable_memory", move |txn| {
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            Box::pin(async move {
+                let mut tools =
+                    gents_documents::load_agent_tools_in_txn(txn, &node_did, &agent_did)
+                        .await?
+                        .expect("agent selects a Tools document");
+                tools
+                    .built_ins
+                    .get_or_insert_with(Default::default)
+                    .enable_memory_tool = Some(true);
+                let value = serde_json::to_value(&tools)?;
+                let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+                    gents_documents::DesiredStateApplyDocument {
+                        collection: gents_store::collection::Collection::Tools,
+                        add: value.clone(),
+                        update: value,
+                    },
+                ])?;
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("enabling memory on the agent succeeds");
+}
+
+#[tokio::test]
+async fn cloning_a_default_agent_does_not_share_memory() {
+    let db = AgentHome::start("memory-carry-clone-default-off").await;
+    let source_binding = db
+        .create_agent(
+            "Default source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let profile = db
+        .user_access
+        .execute(&format!(
+            "{{Agent(filter: {{agent_did: {{_eq: \"{}\"}}}}, limit: 1) {{ inference_profile_id }}}}",
+            escape_graphql_string(&source_binding.agent_did),
+        ))
+        .await
+        .expect("the User reads the source agent")
+        .pointer("/data/Agent/0/inference_profile_id")
+        .and_then(Value::as_str)
+        .expect("the source profile")
+        .to_owned();
+
+    let clone_binding = db.provision_agent().await;
+    let receipt = gents_tools::builtin::self_config::apply_agent(
+        &db.user_access,
+        db.node_did(),
+        &gents_tools::builtin::self_config::ConfigureAgentParams {
+            action: "clone".to_owned(),
+            identity_binding: Some(clone_binding.clone()),
+            clone_from: Some(source_binding.agent_did.clone()),
+            display_name: StringUpdate::Set("Default clone".to_owned()),
+            profile_id: StringUpdate::Set(profile),
+            ..Default::default()
+        },
+        &SelfConfigProcessCeiling::default(),
+    )
+    .await
+    .expect("the User clones the default source agent");
+    assert!(
+        receipt.memory.is_none(),
+        "a clone of a memory-disabled agent emits no memory share: {:?}",
+        receipt.memory
+    );
+
+    let source_doc = user_agent_doc(&db, &source_binding.agent_did).await;
+    let edges = db
+        .user_access
+        .list_document_relationships("Agent", &source_doc)
+        .await
+        .expect("the User reads the source relationships");
+    assert!(
+        edges.iter().all(|edge| edge.relation != "memory_reader"),
+        "a clone of a memory-disabled agent grants no memory_reader: {edges:?}"
+    );
+}
+
 #[tokio::test]
 async fn cloning_grants_memory_reader_and_the_clone_carries() {
     let db = AgentHome::start("memory-carry-clone").await;
@@ -504,6 +596,7 @@ async fn cloning_grants_memory_reader_and_the_clone_carries() {
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await;
+    enable_memory_for_agent(&db, &source_binding.agent_did).await;
     let _source = seed_source(&db, &source_binding).await;
     let profile = db
         .user_access
@@ -631,7 +724,7 @@ async fn facts_need_their_own_grant_before_a_carry_copies_them() {
     let facts = rows(
         &db,
         &format!(
-            "{{AgentMemory(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID text carried_from source_memory_key agent_doc_id }}}}",
+            "{{AgentMemory(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID text carried_from source_memory_key _agentID }}}}",
             escape_graphql_string(db.agent_did()),
         ),
     )

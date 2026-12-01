@@ -3,6 +3,164 @@ use gents_store::identity::NodeIdentity;
 
 use super::*;
 
+#[tokio::test]
+async fn schedule_source_filters_trigger_batches_and_caches_next_run_at() {
+    let (db, _user, _access, behavior) = signed_materializer_agent("sched-batch-filter").await;
+    let node = db.node.clone();
+    let owner_did = db.node_identity.did().to_owned();
+    let future = (Utc::now() + ChronoDuration::hours(1)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let active_trigger_doc_id = create_schedule_with_next_run_at(
+        &node,
+        &owner_did,
+        ScheduleFixture {
+            trigger_id: "sched-active",
+            schedule_id: "sched-active",
+            task_id: "task-active",
+            cadence: interval_cadence_json(),
+            next_run_at: Some(&future),
+            concurrency: "serial",
+        },
+    )
+    .await;
+    let unrelated_trigger_doc_id = create_schedule_with_next_run_at(
+        &node,
+        &owner_did,
+        ScheduleFixture {
+            trigger_id: "sched-other",
+            schedule_id: "sched-other",
+            task_id: "task-other",
+            cadence: interval_cadence_json(),
+            next_run_at: Some(&future),
+            concurrency: "serial",
+        },
+    )
+    .await;
+    let task = ResolvedTask {
+        emit_outcome: false,
+        task_id: "task-active".to_owned(),
+        name: None,
+        agent_did: behavior.agent_did.clone(),
+        prompt_template: "work".to_owned(),
+        goal_objective_template: None,
+        goal_token_budget: None,
+        goal_max_infrastructure_retries: None,
+        output_schema_ref: None,
+        hooks: Vec::new(),
+        command: None,
+    };
+    let schedule = ResolvedSchedule {
+        session_id_template: None,
+        create_session: false,
+        max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+        trigger_doc_id: active_trigger_doc_id.clone(),
+        schedule_doc_id: schedule_doc_id(&node, &owner_did, "sched-active").await,
+        schedule_id: "sched-active".to_owned(),
+        task,
+        cadence: ScheduleCadence::Interval { interval_secs: 60 },
+        concurrency: ConcurrencyMode::Serial,
+    };
+    let mut schedules = RapidHashMap::new();
+    schedules.insert("sched-active".to_owned(), schedule);
+    let snapshot = snapshot_with_agent_and_schedules(behavior, schedules);
+    let (_tx, rx) = watch::channel(snapshot.clone());
+    let cancel = CancellationToken::new();
+    let mut source = ScheduleSource::new(rx, node.clone(), cancel);
+
+    // Seed visible_schedules + cached_next_run_at via initial scan.
+    source.prime_cache_for_test(&snapshot).await;
+
+    let col_ids =
+        gents_store::subscription_source::collection_ids(&node, ["Trigger", "Schedule"]).unwrap();
+    let trigger_col_id = col_ids[0].clone();
+    let schedule_col_id = col_ids[1].clone();
+
+    let unrelated_batch = events::DocumentChangeBatch {
+        resync_required: false,
+        updates: 1,
+        changes: vec![events::DocumentChange {
+            collection_id: trigger_col_id.clone(),
+            doc_id: unrelated_trigger_doc_id,
+            has_local_write: false,
+        }],
+    };
+    assert!(
+        !source
+            .should_wake_on_batch(&snapshot, unrelated_batch)
+            .await,
+        "Trigger change for a non-active schedule must not wake ScheduleSource"
+    );
+
+    let unchanged_cursor_batch = events::DocumentChangeBatch {
+        resync_required: false,
+        updates: 1,
+        changes: vec![events::DocumentChange {
+            collection_id: trigger_col_id.clone(),
+            doc_id: active_trigger_doc_id.clone(),
+            has_local_write: false,
+        }],
+    };
+    assert!(
+        !source
+            .should_wake_on_batch(&snapshot, unchanged_cursor_batch)
+            .await,
+        "Trigger update with unchanged next_run_at must not wake ScheduleSource"
+    );
+
+    let new_next_run =
+        (Utc::now() + ChronoDuration::hours(2)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let escaped_doc = escape_graphql_string(&active_trigger_doc_id);
+    let escaped_next = escape_graphql_string(&new_next_run);
+    gents_store::config_client::ConfigAccess::transact_local_write(
+        &node,
+        None,
+        "test.schedule_external_next_run_edit",
+        |txn| {
+            let escaped_doc = &escaped_doc;
+            let escaped_next = &escaped_next;
+            Box::pin(async move {
+                txn.execute(&format!(
+                    r#"mutation {{ update_Trigger(docID: "{escaped_doc}", input: {{ next_run_at: "{escaped_next}" }}) {{ _docID }} }}"#
+                ))
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        },
+    )
+    .await
+    .unwrap();
+    let changed_cursor_batch = events::DocumentChangeBatch {
+        resync_required: false,
+        updates: 1,
+        changes: vec![events::DocumentChange {
+            collection_id: trigger_col_id,
+            doc_id: active_trigger_doc_id,
+            has_local_write: false,
+        }],
+    };
+    assert!(
+        source
+            .should_wake_on_batch(&snapshot, changed_cursor_batch)
+            .await,
+        "External Trigger next_run_at edit must wake ScheduleSource"
+    );
+
+    let schedule_batch = events::DocumentChangeBatch {
+        resync_required: false,
+        updates: 1,
+        changes: vec![events::DocumentChange {
+            collection_id: schedule_col_id,
+            doc_id: "sched-doc".to_owned(),
+            has_local_write: false,
+        }],
+    };
+    assert!(
+        source.should_wake_on_batch(&snapshot, schedule_batch).await,
+        "Schedule collection change must wake ScheduleSource"
+    );
+
+    node.shutdown().await.unwrap();
+}
+
 async fn read_trigger_cursor(
     node: &defra_node::Node,
     owner_did: &str,
@@ -1373,4 +1531,159 @@ async fn schedule_occurrence_dispatches_follow_the_lean_occurrence_model() {
             identities,
         });
     }
+}
+
+#[test]
+fn schedule_failure_backoff_doubles_and_is_capped() {
+    use crate::triggers::engine::schedule_source::schedule_failure_backoff;
+
+    let base = Duration::from_secs(2);
+    let max = Duration::from_secs(60);
+    assert_eq!(
+        schedule_failure_backoff(1, base, max),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        schedule_failure_backoff(2, base, max),
+        Duration::from_secs(4)
+    );
+    assert_eq!(
+        schedule_failure_backoff(3, base, max),
+        Duration::from_secs(8)
+    );
+    assert_eq!(
+        schedule_failure_backoff(4, base, max),
+        Duration::from_secs(16)
+    );
+    assert_eq!(
+        schedule_failure_backoff(5, base, max),
+        Duration::from_secs(32)
+    );
+    assert_eq!(
+        schedule_failure_backoff(6, base, max),
+        Duration::from_secs(60)
+    );
+    assert_eq!(
+        schedule_failure_backoff(99, base, max),
+        Duration::from_secs(60)
+    );
+}
+
+#[tokio::test]
+async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted() {
+    let behavior = schedule_test_behavior();
+    let node_db = gents_store::test_support::TestStore::start_as(
+        "schedule-source-backs-off-on-failure",
+        behavior.node_did(),
+        crate::lifecycle_hooks::composition(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let owner_did = behavior.node_did().to_string();
+
+    for (index, (trigger_id, result, expected_status)) in [
+        (
+            "sched-err",
+            FireResult::Errored {
+                error: "transient failure".into(),
+            },
+            "error",
+        ),
+        (
+            "sched-rej",
+            FireResult::Rejected {
+                error: "rejected fire".into(),
+            },
+            "error",
+        ),
+        (
+            "sched-budget",
+            FireResult::BudgetExhausted {
+                reason: "hourly budget exhausted".into(),
+            },
+            gents_documents::BUDGET_EXHAUSTED_STATUS,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let past = (Utc::now() - ChronoDuration::seconds(1)).to_rfc3339();
+        let trigger_doc_id = create_schedule_with_next_run_at(
+            &node,
+            &owner_did,
+            ScheduleFixture {
+                trigger_id,
+                schedule_id: trigger_id,
+                task_id: &format!("task-backoff-{index}"),
+                cadence: interval_cadence_json(),
+                next_run_at: Some(&past),
+                concurrency: "serial",
+            },
+        )
+        .await;
+        let task = ResolvedTask {
+            emit_outcome: false,
+            task_id: format!("task-backoff-{index}"),
+            name: None,
+            agent_did: behavior.agent_did.clone(),
+            prompt_template: "backoff".to_string(),
+            goal_objective_template: None,
+            goal_token_budget: None,
+            goal_max_infrastructure_retries: None,
+            output_schema_ref: None,
+            hooks: Vec::new(),
+            command: None,
+        };
+        let schedule = ResolvedSchedule {
+            session_id_template: None,
+            create_session: false,
+            max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+            trigger_doc_id,
+            schedule_doc_id: schedule_doc_id(&node, &owner_did, trigger_id).await,
+            schedule_id: trigger_id.to_string(),
+            task,
+            cadence: ScheduleCadence::Interval { interval_secs: 60 },
+            concurrency: ConcurrencyMode::Serial,
+        };
+        let snapshot = snapshot_with_agent_and_schedules(
+            behavior.clone(),
+            RapidHashMap::from_iter([(trigger_id.to_string(), schedule)]),
+        );
+        let (_tx, rx) = watch::channel(snapshot);
+        let cancel = CancellationToken::new();
+        let (tick_tx, tick_rx) = watch::channel(0usize);
+        let mut wait_ticks = tick_rx.clone();
+        let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
+            .with_tick_every(Duration::from_millis(15))
+            .with_failure_backoff(Duration::from_secs(60), Duration::from_secs(60))
+            .with_idle_tick_signal(tick_tx);
+
+        let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+            .await
+            .expect("due schedule should fire initially")
+            .expect("schedule source active");
+        (intent.on_result)(result);
+        let persisted =
+            wait_for_trigger_status(node.as_ref(), &owner_did, trigger_id, expected_status).await;
+        assert_eq!(persisted["last_status"].as_str(), Some(expected_status));
+
+        let cancel_clone = cancel.clone();
+        let canceller = tokio::spawn(async move {
+            wait_ticks.wait_for(|&ticks| ticks >= 3).await.unwrap();
+            cancel_clone.cancel();
+        });
+        let next = tokio::time::timeout(STALL_CEILING, source.next_fire())
+            .await
+            .expect("backed-off schedule should settle on cancel");
+        let _ = canceller.await;
+        assert!(
+            next.is_none(),
+            "backed-off trigger {trigger_id} must not spin-fire before its backoff deadline"
+        );
+        assert!(
+            *tick_rx.borrow() >= 3,
+            "expected idle ticks during backoff window for {trigger_id}"
+        );
+    }
+    node.shutdown().await.expect("node shutdown");
 }

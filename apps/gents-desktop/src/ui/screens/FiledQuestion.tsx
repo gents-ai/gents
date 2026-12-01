@@ -6,6 +6,17 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { useFleet } from "../hooks/useFleet";
 
+function mailboxVerb(input: string | null): string | null {
+  try {
+    const args = JSON.parse(input ?? "") as { argv?: unknown };
+    return Array.isArray(args.argv) && typeof args.argv[0] === "string"
+      ? args.argv[0]
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The question a mailbox filing stored, read from the item in the tool's
     result rather than its arguments, so the transcript shows what the
     person was actually asked. */
@@ -13,7 +24,9 @@ export function filedQuestion(
   tool: RenderedToolCallView,
 ): { itemId: string; question: MailboxQuestion } | null {
   const p = tool.presentation;
-  if (tool.toolName !== "file_mailbox_item" || p.kind !== "generic") return null;
+  if (tool.toolName !== "mailbox" || p.kind !== "generic") return null;
+  const verb = mailboxVerb(p.input);
+  if (verb !== null && verb !== "ask") return null;
   try {
     const { item } = JSON.parse(p.output ?? "") as {
       item?: { _docID?: unknown; kind?: unknown; action?: unknown; payload?: unknown };

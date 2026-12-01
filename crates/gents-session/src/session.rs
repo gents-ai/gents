@@ -64,7 +64,10 @@ pub(crate) use compaction_entries::load_prompt_compaction_state;
 pub use compaction_entries::load_prompt_compaction_state_with_access;
 pub use compaction_entries::{compaction_key, load_compaction_entries};
 pub use compaction_entries::{save_exact_compaction_entry, NewExactSessionCompaction};
-pub use compaction_entries::{CompactionCursorNamesNoMessage, StaleCompactionGeneration};
+pub use compaction_entries::{
+    CompactionCursorNamesNoMessage, CompactionCursorRegression, CompactionIntegrityConflict,
+    StaleCompactionGeneration,
+};
 #[cfg(test)]
 pub(crate) use control::stage_session_resume_in_txn;
 pub use control::{
@@ -106,9 +109,9 @@ pub(crate) use output::count_source_output_queries;
 pub use output::reader::load_canonical_payload_from_access;
 pub(crate) use output::reader::load_canonical_payload_in_txn;
 pub(crate) use output::reader::load_canonical_payload_with_access;
+pub use output::reader::load_output_segment_in_txn;
 pub use output::reader::load_source_rows_in_txn;
 pub use output::reader::{load_canonical_message, load_canonical_message_from_node};
-pub use output::reader::{load_output_segment_in_txn, load_source_shapes_in_txn};
 pub use output::replay_request::validate_canonical_replay_boundary;
 pub use output::replay_tags::resolve_canonical_replay_tags_on;
 pub use output::CanonicalOutputReadError;
@@ -158,6 +161,10 @@ pub struct CompactionEntry {
     /// compacted provider prefix. Storage decoding remains nullable so missing
     /// cursors can be rejected explicitly at the validation boundary.
     pub compacted_through_sequence: Option<u32>,
+    /// Exact pinned `(doc_id, sequence, commit_cid)` versions of the source
+    /// `AgentMessage` documents covered by this compaction entry.
+    #[serde(default)]
+    pub source_message_versions: Vec<gents_protocol::transcript::TranscriptFactRef>,
     pub original_tokens: usize,
     pub compacted_tokens: usize,
     pub created_at: String,
@@ -199,4 +206,4 @@ mod user_title_tests;
 pub use sessions::stage_session_relationships_in_txn;
 
 #[cfg(any(test, feature = "test-fixtures"))]
-pub(crate) use output::record_source_read;
+pub use output::record_source_read;

@@ -14,7 +14,7 @@ mod file;
 mod review_task;
 pub(crate) use command::guard_home as command_guard_home;
 pub use command::{authorize_command, writable_root as command_writable_root};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use context::current_home as command_context_home;
 pub use context::{for_request, Context, ReviewInvocation, Reviewer};
 pub(crate) use file::authorize_file_mutation;
@@ -25,7 +25,9 @@ pub use review_task::{
 
 use gents_loop::tool_policy::workspace_permissions::{self as policy, Grant, Input, Review, Route};
 
-pub use gents_loop::tool_policy::workspace_permissions::{Mode, Preference, Scope, SelectionError};
+pub use gents_loop::tool_policy::workspace_permissions::{
+    approval_gate_active, Mode, Preference, Scope, SelectionError,
+};
 
 pub const CONTRACT_VERSION: u32 = 1;
 pub const STATUS_SUPPORT_FIELD: &str = "workspace_permissions";

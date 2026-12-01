@@ -36,7 +36,7 @@ private def delegated : Home :=
       turn 3 1 (some (50000, 5000)) (some 3000) (some 4000) (some 3010),
       turn 4 1 (some (1600, 20)) (some 8100) (some 8900) (some 8700),
       turn 5 1 (some (1500, 80)) (some 9300) (some 9800) (some 9500)]
-    tools := [tool 1 "agent_new" "completed" false (some 1600) (some 2900),
+    tools := [tool 1 "agent" "completed" false (some 1600) (some 2900),
       tool 3 "write_file" "failed" false (some 3100) (some 3200)] }
 
 private def scripted : Home :=
@@ -50,7 +50,7 @@ private def scripted : Home :=
       tool 1 "grep" "failed" true (some 1800) (some 1900),
       tool 1 "write_file" "timedOut" false (some 7100) (some 7600),
       { tool 1 "bash" "failed" false (some 7200) (some 7300) with spawned := true },
-      tool 1 "spawn_process" "completed" false (some 7150) (some 7200),
+      tool 1 "process" "completed" false (some 7150) (some 7200),
       tool 1 "read_file" "cancelled" false none none] }
 
 private def unreported : Home :=

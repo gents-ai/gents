@@ -144,15 +144,16 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
     Ok(())
 }
 
-/// A terminal request re-reads its runtime's configuration before the selected
-/// request is published. When that publication is fenced by a concurrent
-/// invalidation, the scoped resync still converges on the runtime's current
-/// `Node`. The desktop's local replica of runtime configuration is deleted:
-/// both the starting value and the recovered value come only from the runtime.
+/// When a terminal request publication is fenced by a concurrent invalidation,
+/// the observer's subscription on `DefaultAgentSelection` still converges on
+/// the runtime's current configuration without a local `Node` replica.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Result<()> {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use axum::http::{header, HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::routing::{get, post};
+    use futures::StreamExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let node_key = std::sync::Arc::new(
         tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-amy"))
@@ -171,7 +172,6 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     )
     .await?;
 
-    let server = MockServer::start().await;
     let completed_request = serde_json::json!({
         "_docID": "remote-terminal-request-doc",
         "request_id": REQUEST_ID,
@@ -195,72 +195,116 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
         "created_at": "2026-07-24T00:00:00Z"
     });
     let served_default = Arc::clone(&runtime_default);
-    let terminal = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let fencing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let terminal = Arc::new(AtomicBool::new(false));
+    let fencing = Arc::new(AtomicBool::new(false));
     let (served_terminal, served_fencing) = (Arc::clone(&terminal), Arc::clone(&fencing));
-    Mock::given(method("POST"))
-        .and(path("/api/v0/tx"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "selected-request-refresh"
-        })))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v0/tx/selected-request-refresh"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v0/graphql"))
-        .respond_with(move |request: &wiremock::Request| {
-            use std::sync::atomic::Ordering;
-            let body: serde_json::Value = request.body_json().unwrap();
-            let query = body["query"].as_str().unwrap_or_default();
-            // Invalidate the captured read while an owner query of the selected
-            // request is in flight so its patch must be rejected at publication.
-            if served_fencing.load(Ordering::SeqCst) && query.contains(": AgentRequest(") {
-                store.invalidate_projection(true);
-            }
-            let mut rows = serde_json::json!({
-                "Node": [{
-                    "_docID": "remote-node-doc",
-                    "node_did": node_did,
-                    "display_name": "Amy",
-                    "enabled": true
-                }],
-                "DefaultAgentSelection": [{
-                    "_docID": "remote-selection-doc",
-                    "node_did": node_did,
-                    "default_agent_did": *served_default.lock().unwrap()
-                }],
-            });
-            if served_terminal.load(Ordering::SeqCst) {
-                rows["AgentSession"] = serde_json::json!([response_session.clone()]);
-                rows["AgentRequest"] = serde_json::json!([response_request.clone()]);
-            }
-            ResponseTemplate::new(200).set_body_json(
-                gents_store::test_support::wire_database::answer(&rows, query),
-            )
-        })
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
-            ResponseTemplate::new(200).set_body_json(
-                gents_store::test_support::local_home_status_now(
-                    node_did,
-                    &|payload| node_key.sign_now(payload).unwrap(),
-                    request.url.query(),
-                ),
-            )
-        })
-        .mount(&server)
-        .await;
+    let (selection_changed_tx, selection_changed_rx) = tokio::sync::watch::channel(false);
+    let status_key = Arc::clone(&node_key);
+    let router = axum::Router::new()
+        .route(
+            "/status",
+            get(move |req: axum::extract::RawQuery| {
+                let status_key = Arc::clone(&status_key);
+                async move {
+                    axum::Json(gents_store::test_support::local_home_status_now(
+                        node_did,
+                        &|payload| status_key.sign_now(payload).unwrap(),
+                        req.0.as_deref(),
+                    ))
+                }
+            }),
+        )
+        .route(
+            "/api/v0/tx",
+            post(|| async {
+                axum::Json(serde_json::json!({ "id": "selected-request-refresh" }))
+            }),
+        )
+        .route(
+            "/api/v0/tx/selected-request-refresh",
+            post(|| async { StatusCode::OK }),
+        )
+        .route(
+            "/api/v0/graphql",
+            post(
+                move |headers: HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+                    let query = body["query"].as_str().unwrap_or_default().to_owned();
+                    let accepts_sse = headers
+                        .get(header::ACCEPT)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| {
+                            value.to_ascii_lowercase().contains("text/event-stream")
+                        });
+                    let served_fencing = Arc::clone(&served_fencing);
+                    let served_terminal = Arc::clone(&served_terminal);
+                    let served_default = Arc::clone(&served_default);
+                    let response_session = response_session.clone();
+                    let response_request = response_request.clone();
+                    let store = store.clone();
+                    let mut selection_rx = selection_changed_rx.clone();
+                    async move {
+                        if accepts_sse {
+                            let stream = futures::stream::once(async move {
+                                if query.contains("DefaultAgentSelection")
+                                    && selection_rx.wait_for(|changed| *changed).await.is_ok()
+                                {
+                                    let frame = "event: next\ndata: {\"data\":{\"DefaultAgentSelection\":[{\"_docID\":\"remote-selection-doc\",\"_deleted\":false}]}}\n\n";
+                                    return Ok::<_, std::convert::Infallible>(
+                                        axum::body::Bytes::from_static(frame.as_bytes()),
+                                    );
+                                }
+                                std::future::pending::<()>().await;
+                                Ok(axum::body::Bytes::new())
+                            })
+                            .chain(futures::stream::pending());
+                            return (
+                                [(header::CONTENT_TYPE, "text/event-stream")],
+                                axum::body::Body::from_stream(stream),
+                            )
+                                .into_response();
+                        }
+                        // Invalidate the captured read while an owner query of the selected
+                        // request is in flight so its patch must be rejected at publication.
+                        if served_fencing.load(Ordering::SeqCst)
+                            && query.contains(": AgentRequest(")
+                        {
+                            store.invalidate_projection(true);
+                        }
+                        let mut rows = serde_json::json!({
+                            "Node": [{
+                                "_docID": "remote-node-doc",
+                                "node_did": node_did,
+                                "display_name": "Amy",
+                                "enabled": true
+                            }],
+                            "DefaultAgentSelection": [{
+                                "_docID": "remote-selection-doc",
+                                "node_did": node_did,
+                                "default_agent_did": *served_default.lock().unwrap()
+                            }],
+                        });
+                        if served_terminal.load(Ordering::SeqCst) {
+                            rows["AgentSession"] = serde_json::json!([response_session]);
+                            rows["AgentRequest"] = serde_json::json!([response_request]);
+                        }
+                        axum::Json(gents_store::test_support::wire_database::answer(
+                            &rows, &query,
+                        ))
+                        .into_response()
+                    }
+                },
+            ),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let graphql = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
     core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
         node_did: (node_did).to_string(),
         label: ("Hosted Amy").to_string(),
-        graphql: format!("{}/api/v0/graphql", server.uri()),
+        graphql,
         local_node_home: Some(("/tmp/test-hosted-amy-home").to_string()),
         access_request: None,
         access_state: None,
@@ -277,9 +321,10 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
 
     // The terminal request changed the runtime's default Agent.
     *runtime_default.lock().unwrap() = "did:test:hosted-amy:research";
-    terminal.store(true, std::sync::atomic::Ordering::SeqCst);
-    fencing.store(true, std::sync::atomic::Ordering::SeqCst);
+    terminal.store(true, Ordering::SeqCst);
+    fencing.store(true, Ordering::SeqCst);
     let mut updates = core.store_updates();
+    let _ = selection_changed_tx.send(true);
     let refreshed = core
         .refresh_local_request(
             node_did,
@@ -289,7 +334,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
             &[],
         )
         .await?;
-    fencing.store(false, std::sync::atomic::Ordering::SeqCst);
+    fencing.store(false, Ordering::SeqCst);
     assert!(
         refreshed.is_none(),
         "the in-flight request-event fence must reject direct publication"
@@ -316,6 +361,174 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
         .await?
         .iter()
         .any(|collection| collection.name == "Node"));
+
+    server_task.abort();
+    Arc::new(core).shutdown().await?;
+    Ok(())
+}
+
+/// A request event of another session scope, delivered while the selected
+/// session's patch is being read, leaves the patch to publish
+/// (`ClientDataPublication.PatchFence.other_scopes_preserve_patch`). An event
+/// of its own scope rejects it, and the next read publishes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let node_key = std::sync::Arc::new(
+        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-fence"))
+            .await?,
+    );
+    let node_did: &'static str = Box::leak(
+        gents_store::identity::NodeIdentity::did(node_key.as_ref())
+            .to_owned()
+            .into_boxed_str(),
+    );
+    let tempdir = tempfile::tempdir()?;
+    let core = ClientRuntime::start_with_paths_and_options(
+        DesktopPaths::from_root(tempdir.path()),
+        gents_desktop_bridge::client_test_support::file_journal_options(),
+    )
+    .await?;
+    let store = core.stores().ensure(node_did);
+    let scope = |session: &str| {
+        std::collections::BTreeSet::from([gents_protocol::session::SessionScope {
+            node_did: node_did.to_owned(),
+            session_id: session.to_owned(),
+            requester_did: Some(node_did.to_owned()),
+        }])
+    };
+    let (other, own) = (scope("session-other"), scope("session-selected"));
+    let other_event = Arc::new(AtomicBool::new(false));
+    let own_event = Arc::new(AtomicBool::new(false));
+    let (served_other, served_own, served_store) = (
+        Arc::clone(&other_event),
+        Arc::clone(&own_event),
+        store.clone(),
+    );
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/tx"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "selected-read"})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/tx/selected-read"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/graphql"))
+        .respond_with(move |request: &wiremock::Request| {
+            let body: serde_json::Value = request.body_json().unwrap();
+            let query = body["query"].as_str().unwrap_or_default();
+            // A request event lands while the selected request is being read.
+            if query.contains(": AgentRequest(") {
+                if served_other.load(Ordering::SeqCst) {
+                    served_store.observe_scope_event(&other);
+                }
+                if served_own.load(Ordering::SeqCst) {
+                    served_store.observe_scope_event(&own);
+                }
+            }
+            let rows = serde_json::json!({
+                "Node": [{
+                    "_docID": "remote-node-doc", "node_did": node_did,
+                    "display_name": "Fence", "enabled": true
+                }],
+                "AgentSession": [{
+                    "_docID": "remote-session-doc", "session_id": "session-selected",
+                    "node_did": node_did, "requester_did": node_did,
+                    "agent_did": "did:test:hosted-fence:default",
+                    "created_at": "2026-07-24T00:00:00Z"
+                }],
+                "AgentRequest": [{
+                    "_docID": "remote-request-doc", "request_id": "request-selected",
+                    "purpose": "normal", "node_did": node_did, "requester_did": node_did,
+                    "agent_did": "did:test:hosted-fence:default",
+                    "session_id": "session-selected", "content": "run it",
+                    "lifecycle_state": "processing"
+                }],
+            });
+            ResponseTemplate::new(200).set_body_json(
+                gents_store::test_support::wire_database::answer(&rows, query),
+            )
+        })
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/status"))
+        .respond_with(move |request: &wiremock::Request| {
+            ResponseTemplate::new(200).set_body_json(
+                gents_store::test_support::local_home_status_now(
+                    node_did,
+                    &|payload| node_key.sign_now(payload).unwrap(),
+                    request.url.query(),
+                ),
+            )
+        })
+        .mount(&server)
+        .await;
+    core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
+        node_did: (node_did).to_string(),
+        label: ("Hosted Fence").to_string(),
+        graphql: format!("{}/api/v0/graphql", server.uri()),
+        local_node_home: Some(("/tmp/test-hosted-fence-home").to_string()),
+        access_request: None,
+        access_state: None,
+    })
+    .await?;
+    let read = || {
+        core.refresh_local_request(
+            node_did,
+            "session-selected",
+            Some("request-selected"),
+            None,
+            &[],
+        )
+    };
+
+    // The mock serves no subscription, so the observer's source keeps
+    // reconnecting and each gap rejects a read in flight. A read is retried
+    // past those; under a store-wide fence no retry would publish, since
+    // another session's event lands during every read.
+    let published = || async {
+        for _ in 0..40 {
+            if read().await?.is_some() {
+                return anyhow::Ok(true);
+            }
+        }
+        Ok(false)
+    };
+
+    other_event.store(true, Ordering::SeqCst);
+    assert!(
+        published().await?,
+        "another session's request event must not reject the selected session's patch"
+    );
+    assert_eq!(
+        core.stores().snapshot(node_did).requests.len(),
+        1,
+        "the patch published its request"
+    );
+    assert!(
+        published().await?,
+        "the unchanged patch stays reusable under another session's events"
+    );
+    other_event.store(false, Ordering::SeqCst);
+
+    own_event.store(true, Ordering::SeqCst);
+    assert!(
+        read().await?.is_none(),
+        "a request event of the selected session rejects its patch"
+    );
+    own_event.store(false, Ordering::SeqCst);
+    assert!(published().await?, "a later read publishes");
 
     Arc::new(core).shutdown().await?;
     Ok(())
@@ -368,19 +581,26 @@ fn agent_message(alias: &str, key: &str, session: &str, node_did: &str, sequence
     )
 }
 
+/// Covers initial observer load, update ticks, rapid session/request bursts
+/// (`ObserverResync.collectionStartable`), streaming transcript exclusion,
+/// conflicting immutable header detection, and single-Node route scoping on one
+/// served runtime.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn observer_loads_initial_snapshot_and_ticks_on_update() -> Result<()> {
+async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_scoping() -> Result<()>
+{
     let (_tempdir, core, runtime) = served_core().await?;
     let stores = core.stores();
+    let alpha = runtime.node_did().to_owned();
+    let escaped_alpha = gents_store::graphql::escape_graphql_string(&alpha);
+    let requester = gents_store::graphql::escape_graphql_string(core.node_identity().did());
     let mut updates = core.store_updates();
 
-    assert_eq!(stores.snapshot(runtime.node_did()).nodes.len(), 1);
+    // Initial snapshot load and update tick.
+    assert_eq!(stores.snapshot(&alpha).nodes.len(), 1);
     let baseline = *updates.borrow_and_update();
-
     runtime
         .publish_node(serde_json::json!({"display_name": "Test Agent", "enabled": true}))
         .await;
-
     timeout(STALL_CEILING, async {
         loop {
             updates.changed().await.context("watch channel closed")?;
@@ -393,44 +613,28 @@ async fn observer_loads_initial_snapshot_and_ticks_on_update() -> Result<()> {
     .context("timed out waiting for store update")??;
     until(&core, "the refreshed snapshot", |core| {
         core.stores()
-            .snapshot(runtime.node_did())
+            .snapshot(&alpha)
             .nodes
             .iter()
             .any(|node| node.display_name.as_deref() == Some("Test Agent"))
     })
     .await?;
+    assert_eq!(stores.snapshot(&alpha).nodes[0].node_did, alpha);
 
-    assert_eq!(
-        stores.snapshot(runtime.node_did()).nodes[0].node_did,
-        runtime.node_did()
-    );
-    Arc::new(core).shutdown().await?;
-    runtime.shutdown().await;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn bootstrap_then_observer_no_lost_writes() -> Result<()> {
-    let (_tempdir, core, runtime) = served_core().await?;
-    runtime
-        .publish_node(serde_json::json!({"enabled": true}))
-        .await;
-    let node_did = gents_store::graphql::escape_graphql_string(runtime.node_did());
-    let requester = gents_store::graphql::escape_graphql_string(core.node_identity().did());
+    // Rapid session writes reach the store with no lost writes.
     for i in 0..20usize {
         runtime
             .user_graphql_access()
             .write(
                 "test.client_store.race_session",
                 &format!(
-                    r#"mutation {{ create_AgentSession(input: {{ node_did: "{node_did}", session_id: "race-{i}", requester_did: "{requester}", agent_did: "{node_did}", created_at: "2026-11-04T00:00:00Z" }}) {{ _docID }} }}"#
+                    r#"mutation {{ create_AgentSession(input: {{ node_did: "{escaped_alpha}", session_id: "race-{i}", requester_did: "{requester}", agent_did: "{escaped_alpha}", created_at: "2026-11-04T00:00:00Z" }}) {{ _docID }} }}"#
                 ),
             )
             .await?;
     }
-
     until(&core, "all 20 sessions in the store", |core| {
-        let snapshot = core.stores().snapshot(runtime.node_did());
+        let snapshot = core.stores().snapshot(&alpha);
         (0..20usize).all(|i| {
             snapshot
                 .sessions
@@ -440,61 +644,30 @@ async fn bootstrap_then_observer_no_lost_writes() -> Result<()> {
     })
     .await?;
 
-    Arc::new(core).shutdown().await?;
-    runtime.shutdown().await;
-    Ok(())
-}
-
-/// `ObserverResync.collectionStartable`: a session scope queued while a
-/// partial read is in flight is read when that read settles, not at the
-/// observer's next unrelated wake.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_burst_of_request_changes_all_reach_the_store() -> Result<()> {
-    let (_tempdir, core, runtime) = served_core().await?;
-    runtime
-        .publish_node(serde_json::json!({"enabled": true}))
-        .await;
-    let node_did = gents_store::graphql::escape_graphql_string(runtime.node_did());
-    let requester = gents_store::graphql::escape_graphql_string(core.node_identity().did());
+    // A burst of request changes all reach the store.
     for i in 0..20usize {
         runtime
             .user_graphql_access()
             .write(
                 "test.client_store.burst_request",
                 &format!(
-                    r#"mutation {{ create_AgentRequest(input: {{ request_id: "burst-{i}", purpose: "normal", node_did: "{node_did}", requester_did: "{requester}", agent_did: "{node_did}", session_id: "burst-{i}", content: "burst", lifecycle_state: "processing", created_at: "2026-11-04T00:00:{i:02}Z" }}) {{ _docID }} }}"#
+                    r#"mutation {{ create_AgentRequest(input: {{ request_id: "burst-{i}", purpose: "normal", node_did: "{escaped_alpha}", requester_did: "{requester}", agent_did: "{escaped_alpha}", session_id: "burst-{i}", content: "burst", lifecycle_state: "processing", created_at: "2026-11-04T00:00:{i:02}Z" }}) {{ _docID }} }}"#
                 ),
             )
             .await?;
     }
-
     until(&core, "all 20 requests in the store", |core| {
-        let snapshot = core.stores().snapshot(runtime.node_did());
+        let snapshot = core.stores().snapshot(&alpha);
         (0..20usize).all(|i| snapshot.request_row(&format!("burst-{i}")).is_some())
     })
     .await?;
 
-    Arc::new(core).shutdown().await?;
-    runtime.shutdown().await;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn incremental_observer_keeps_transcript_out_of_streaming_store() -> Result<()> {
-    let (_tempdir, core, runtime) = served_core().await?;
-    runtime
-        .publish_node(serde_json::json!({"enabled": true}))
-        .await;
-    until(&core, "the observer's first snapshot", |core| {
-        !core.stores().snapshot(runtime.node_did()).nodes.is_empty()
-    })
-    .await?;
-    let node_did = runtime.node_did().to_owned();
+    // Incremental observer invalidates transcripts without loading them into the streaming store.
     let messages = (0..50usize)
-        .map(|i| agent_message(&format!("m{i}"), &format!("long:{i}"), "long", &node_did, i))
+        .map(|i| agent_message(&format!("m{i}"), &format!("long:{i}"), "long", &alpha, i))
         .collect::<Vec<_>>()
         .join("\n");
-    let mut updates = core.store_updates();
+    let mut transcript_updates = core.store_updates();
     runtime
         .user_graphql_access()
         .write(
@@ -511,7 +684,7 @@ async fn incremental_observer_keeps_transcript_out_of_streaming_store() -> Resul
             {
                 return Ok::<(), anyhow::Error>(());
             }
-            updates
+            transcript_updates
                 .changed()
                 .await
                 .context("store update channel closed")?;
@@ -521,13 +694,13 @@ async fn incremental_observer_keeps_transcript_out_of_streaming_store() -> Resul
     .context("timed out waiting for canonical transcript invalidation")??;
     assert!(core
         .stores()
-        .snapshot(&node_did)
+        .snapshot(&alpha)
         .transcript_messages
         .is_empty());
     let page = load_session_transcript_page_on(
         &runtime.user_access(),
         "long",
-        Some(&node_did),
+        Some(&alpha),
         None,
         None,
         Some(40),
@@ -536,16 +709,10 @@ async fn incremental_observer_keeps_transcript_out_of_streaming_store() -> Resul
     assert_eq!(page.message_query_limit, 41);
     assert_eq!(page.store.transcript_messages.len(), 40);
     assert_eq!(page.queried_rows, 41);
-    Arc::new(core).shutdown().await?;
-    runtime.shutdown().await;
-    Ok(())
-}
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn conflicting_immutable_transcript_facts_are_not_silently_selected() -> Result<()> {
-    let (_tmp, core, runtime) = served_core().await?;
-    let access = runtime.user_graphql_access();
-    let response = access
+    // Conflicting immutable transcript headers are surfaced as an error.
+    runtime
+        .user_graphql_access()
         .write(
             "test.client_store.conflicting_headers",
             r#"mutation {
@@ -563,38 +730,22 @@ async fn conflicting_immutable_transcript_facts_are_not_silently_selected() -> R
             }) { _docID }
         }"#,
         )
-        .await;
-    response?;
-    let creator_access = runtime.user_access();
-    let result = load_session_transcript_page_on(
-        &creator_access,
-        "conflict",
-        Some("did:conflict"),
-        None,
-        None,
-        Some(40),
-    )
-    .await;
+        .await?;
     assert!(
-        result.is_err(),
+        load_session_transcript_page_on(
+            &runtime.user_access(),
+            "conflict",
+            Some("did:conflict"),
+            None,
+            None,
+            Some(40),
+        )
+        .await
+        .is_err(),
         "conflicting immutable headers must be surfaced"
     );
-    Arc::new(core).shutdown().await?;
-    Ok(())
-}
 
-/// The route is scoped to one Node: a neighbouring Node on the same runtime
-/// store never enters the observed projection, in the first snapshot or in
-/// the resnapshot a later change of the routed Node causes. (Before signed
-/// actors this test read a single local store holding every Node; scoping by
-/// route replaced that contract.)
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn routed_snapshot_excludes_a_neighbouring_node() -> Result<()> {
-    let (_tempdir, core, runtime) = served_core().await?;
-    runtime
-        .publish_node(serde_json::json!({"enabled": true}))
-        .await;
-    let alpha = runtime.node_did().to_owned();
+    // Neighbouring nodes on the same runtime store stay excluded across resnapshots.
     let beta = runtime.publish_foreign_node().await;
     let transcript = [
         agent_message("alpha", "shared:alpha", "shared", &alpha, 1),
@@ -608,7 +759,6 @@ async fn routed_snapshot_excludes_a_neighbouring_node() -> Result<()> {
             &format!("mutation {{ {transcript} }}"),
         )
         .await?;
-
     let only_alpha = |core: &ClientRuntime| {
         let nodes = core.stores().snapshot(&alpha).nodes.clone();
         assert!(nodes.iter().all(|node| node.node_did != beta), "{nodes:?}");
@@ -616,11 +766,10 @@ async fn routed_snapshot_excludes_a_neighbouring_node() -> Result<()> {
     };
     until(&core, "the routed node", only_alpha).await?;
 
-    let escaped = gents_store::graphql::escape_graphql_string(&alpha);
     let doc = runtime
         .user_graphql_access()
         .execute(&format!(
-            "{{ Node(filter: {{node_did: {{_eq: \"{escaped}\"}}}}) {{ _docID }} }}"
+            "{{ Node(filter: {{node_did: {{_eq: \"{escaped_alpha}\"}}}}) {{ _docID }} }}"
         ))
         .await?;
     let doc = gents_store::graphql::escape_graphql_string(

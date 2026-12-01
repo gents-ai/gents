@@ -9,6 +9,7 @@ mod agent_tools_tests;
 mod delivery_conformance;
 
 mod body;
+pub mod command;
 pub mod commit;
 mod discovery;
 mod goals;
@@ -18,6 +19,7 @@ pub mod plan;
 pub mod target;
 
 pub use body::{load_configured_task, render_body, render_task_body};
+pub use command::{parse_agent_command_str, AgentCommand, AgentCommandError, AgentToolParams};
 pub use commit::{
     commit, load_receipt, stage_planned_write_in_txn, CommitError, SessionMessageCall,
     SessionMessageReceipt, ToolCallTerminal,

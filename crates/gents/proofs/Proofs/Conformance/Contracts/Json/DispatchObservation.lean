@@ -245,11 +245,11 @@ structure SpawnedTargetOutput where
   completionAccepted : Bool
   deriving Lean.ToJson
 
-/-- The parent `spawn_process` call is denied by its spawned target's policy
+/-- The parent `process` (`spawn`) call is denied by its spawned target's policy
 before the spawned call is admitted; the request is then completed. -/
 @[conformance_family]
 def spawnedTarget : Family SpawnedTargetInput (Option SpawnedTargetOutput) where
-  inputs := [⟨"spawn_process",
+  inputs := [⟨"process",
     Conformance.RequestExecutionLeaseContracts.outcomeName completionProbeOutcome⟩]
   model := fun _ => afterSpawnedTargetRejection.map fun rejection =>
     { failed := rejection.failed, started := rejection.started

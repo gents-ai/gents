@@ -145,7 +145,14 @@ pub(crate) async fn model_agent_outcome(
         }
         Err(AgentApplyError::Operation(error)) => {
             let next_call = recovery_for(&args, &error);
-            error.preview_outcome(next_call).map_err(Into::into)
+            let rendered = command::guidance::agent_error_message(&error, &args);
+            let mut outcome = error
+                .preview_outcome(next_call)
+                .map_err(AgentApplyError::from)?;
+            if let AgentOutcome::Refused { message, .. } = &mut outcome {
+                *message = rendered;
+            }
+            Ok(outcome)
         }
         Err(error) => Err(error),
     }

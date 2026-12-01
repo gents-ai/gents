@@ -20,14 +20,15 @@ use gents_protocol::operations::request::{
 };
 use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MenuAct,
-    PackAct, Prompt, SavedAccount, Session, Skill, Update,
+    BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
+    MenuAct, PackAct, Prompt, SavedAccount, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -55,6 +56,9 @@ pub(super) struct Opening {
     pub(super) prompt: Option<String>,
     /// `gents --continue`'s session, which `agent` then names the agent of.
     pub(super) session: Option<String>,
+    /// The Engineer DID when this shell was opened with `gents --yolo`; turns
+    /// sent to it carry `unrestricted_run: true` for this run only.
+    pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
     /// Where the branch is read.
@@ -80,6 +84,7 @@ pub(super) async fn run(
         agent,
         prompt,
         session,
+        unrestricted_agent,
         work,
         home,
         cwd,
@@ -89,6 +94,7 @@ pub(super) async fn run(
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
     source.principal = node;
     source.tree = tree;
+    source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
         Err(off) => return source.lost(no_runtime(&off)),
@@ -139,6 +145,8 @@ pub(super) async fn run(
     }
     source.listed = items::sessions(&source.store, &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
+    let asked = read_mailbox(work.clone(), true).await;
+    source.asked(asked);
     source.reread_work();
     loop {
         tokio::select! {
@@ -251,12 +259,10 @@ fn today() -> chrono::NaiveDate {
 /// The tool calls that are plugin jobs or background calls. Each event is only a hint to
 /// reread: the node drops events when a subscriber falls behind, and a delete reads like an
 /// update.
-pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ job_pin: { _ne: null } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
+pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ has_job_pin: { _eq: true } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
-/// Any change to an item a prompt shows: an item's kind never changes, so one leaving the open
-/// prompts still fires. Each event is only a hint to reread them.
-pub(super) const MAILBOX_WATCHED: &str =
-    r#"subscription { MailboxItem(filter: { kind: { _in: ["ask", "gate"] } }) { _docID } }"#;
+/// Any change to a mailbox item. Each event is only a hint to reread.
+pub(super) const MAILBOX_WATCHED: &str = r#"subscription { MailboxItem { _docID } }"#;
 
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
@@ -327,6 +333,8 @@ enum Watched {
     Renew(Feed),
     Read(Box<Read>),
     Asked(Box<Asked>),
+    /// The sent replies' requests as read again.
+    Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
@@ -382,6 +390,30 @@ async fn read_work(work: Work, subscribe: bool, sessions: Vec<String>) -> Read {
         background,
         at,
     }
+}
+
+/// The requests `docs` names, with their state and why each failed.
+async fn read_requests(
+    access: &ConfigAccess,
+    docs: &[String],
+) -> anyhow::Result<Vec<AgentRequestRow>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let selection = Selection::doc_id()
+        .field(fields::REQUEST_ID)
+        .field(fields::LIFECYCLE_STATE)
+        .field(fields::FAILURE_REASON);
+    let query = Query::select(selection)
+        .filter(Filter::any_of(
+            fields::DOC_ID,
+            docs.iter().map(String::as_str),
+        ))
+        .render();
+    let response = access.read(&query).await?;
+    Ok(serde_json::from_value(
+        response["data"]["AgentRequest"].clone(),
+    )?)
 }
 
 async fn read_mailbox(work: Work, subscribe: bool) -> Asked {
@@ -709,8 +741,14 @@ struct Source {
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
+    /// The node's open mailbox items as last read.
+    mailbox: Vec<MailboxItem>,
+    /// The mailbox list the shell was last told; none before the first.
+    told_mailbox: Option<Vec<MailboxEntry>>,
     /// Listed subagents with an open question or approval, which their parent's row names.
     waiting: RapidHashSet<String>,
+    /// The replies this shell sent, by request document and their item's title, until each ends.
+    replies: Vec<(String, String)>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
     signing_in: Option<CancellationToken>,
     /// The id each kind's new form last opened with.
@@ -722,6 +760,8 @@ struct Source {
     pack_changes: Arc<tokio::sync::Mutex<()>>,
     /// Each agent's last listed skills, whose ids a skill turn may send.
     skills: RapidHashMap<String, Vec<String>>,
+    /// The Engineer DID when opened with `gents --yolo`.
+    unrestricted_agent: Option<String>,
 }
 
 impl Source {
@@ -771,13 +811,17 @@ impl Source {
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
+            mailbox: Vec::new(),
+            told_mailbox: None,
             waiting: RapidHashSet::new(),
+            replies: Vec::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
             pack_query: String::new(),
             pack_page: 1,
             pack_changes: Arc::default(),
             skills: RapidHashMap::new(),
+            unrestricted_agent: None,
         }
     }
 
@@ -910,8 +954,8 @@ impl Source {
             } => self.goal(tab, session, &agent, objective).await,
             Intent::Interrupt { session, turn, .. } => self.interrupt(session, turn).await,
             Intent::Refresh => self.reread_work(),
-            Intent::Dismiss { item, .. } => self.dismiss(&item).await,
-            Intent::Reply { item, text, .. } => self.reply(&item, &text).await,
+            Intent::Dismiss { item } => self.dismiss(&item).await,
+            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
@@ -1414,9 +1458,10 @@ impl Source {
         });
     }
 
-    /// The open sessions' prompts, read as `reread_work` reads the views.
+    /// The node's open mailbox items, the list and each open session's prompts, read as
+    /// `reread_work` reads the views.
     fn reread_prompts(&mut self) {
-        let Some(work) = self.work.clone().ok().filter(|_| !self.open.is_empty()) else {
+        let Ok(work) = self.work.clone() else {
             return;
         };
         if self.asking {
@@ -1430,6 +1475,48 @@ impl Source {
             let asked = read_mailbox(work, subscribe).await;
             let _ = done.send(Watched::Asked(Box::new(asked)));
         });
+    }
+
+    /// The sent replies' requests, read again off the chat loop. A failed read waits for the
+    /// next change.
+    fn reread_replies(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.replies.is_empty() {
+            return;
+        }
+        let docs: Vec<String> = self.replies.iter().map(|(doc, _)| doc.clone()).collect();
+        let done = self.watching.clone();
+        self.spawn(async move {
+            if let Ok(rows) = read_requests(&work.access(), &docs).await {
+                let _ = done.send(Watched::Replied(rows));
+            }
+        });
+    }
+
+    /// A sent reply that ended is no longer followed, and one the runtime failed is told with
+    /// its reason.
+    fn replied(&mut self, rows: Vec<AgentRequestRow>) {
+        for row in rows {
+            let Some(state) = row.lifecycle_state.filter(|state| state.is_terminal()) else {
+                continue;
+            };
+            let sent = self
+                .replies
+                .iter()
+                .position(|(doc, _)| row.doc_id.as_ref() == Some(doc));
+            let Some(at) = sent else {
+                continue;
+            };
+            let (_, title) = self.replies.remove(at);
+            if state == RequestLifecycleState::Failed {
+                let why = row.failure_reason.unwrap_or_default();
+                self.tell(Update::Notice(format!(
+                    "your answer to \"{title}\" failed: {why}"
+                )));
+            }
+        }
     }
 
     fn watched(&mut self, event: Watched) {
@@ -1446,6 +1533,9 @@ impl Source {
                     if !self.mailbox_live {
                         self.reread_prompts();
                     }
+                }
+                if collection == "AgentRequest" {
+                    self.reread_replies();
                 }
                 self.reread_chat(stale(collection));
             }
@@ -1487,6 +1577,7 @@ impl Source {
             }
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
+            Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Tree(tree) => {
                 self.reading_tree = false;
@@ -1510,7 +1601,8 @@ impl Source {
         }
     }
 
-    /// A session is told its prompts when they differ from what it was last told.
+    /// A session is told its prompts, and then the shell its list, when they differ from what
+    /// was last told.
     fn asked(&mut self, asked: Asked) {
         self.asking = false;
         match asked.changes {
@@ -1552,6 +1644,8 @@ impl Source {
                         });
                     }
                 }
+                self.mailbox = items;
+                self.tell_mailbox();
             }
             Err(error) => self.tell(Update::Notice(format!("mailbox: {error}"))),
         }
@@ -1636,6 +1730,8 @@ impl Source {
     }
 
     /// A chat subscription opened for `collection` goes live; why one failed is returned to tell.
+    /// The requests' feed replays nothing, so once it is live the sent replies are read again:
+    /// one refused while it renewed is in that read.
     fn chat_watched(
         &mut self,
         collection: &'static str,
@@ -1647,6 +1743,9 @@ impl Source {
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
+                if collection == "AgentRequest" {
+                    self.reread_replies();
+                }
                 None
             }
             Err(error) => Some(error),
@@ -1698,6 +1797,7 @@ impl Source {
             Some(Ok(store)) => {
                 self.store = Arc::new(store);
                 self.tell_sessions();
+                self.tell_mailbox();
                 self.tell_turns();
             }
             Some(Err(error)) => self.tell(Update::Notice(error)),
@@ -1754,6 +1854,15 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// The mailbox list, when it differs from what the shell was last told.
+    fn tell_mailbox(&mut self) {
+        let list = work::mailbox(&self.mailbox, &self.principal, &self.store, today());
+        if self.told_mailbox.as_ref() != Some(&list) {
+            self.told_mailbox = Some(list.clone());
+            self.tell(Update::Mailbox(list));
         }
     }
 
@@ -1948,7 +2057,7 @@ impl Source {
     }
 
     /// The reply is a request caused by the item, which the session's feed then shows.
-    async fn reply(&mut self, item: &str, text: &str) {
+    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
         let Ok(work) = self.work.clone() else {
             return;
         };
@@ -1958,7 +2067,7 @@ impl Source {
             let item = operations::get(&work.access(), item)
                 .await
                 .map_err(mailbox::failure)?;
-            let reply = match work::reply_from_text(text, &item).map_err(anyhow::Error::msg)? {
+            let reply = match work::reply_from(text, picks, &item).map_err(anyhow::Error::msg)? {
                 MailboxReply::Answer(answer) => MailboxReply::Answer(
                     operations::answer_observing((&item).into(), answer)
                         .map_err(mailbox::failure)?,
@@ -1967,10 +2076,12 @@ impl Source {
             };
             let prepared = operations::prepare_reply((&item).into(), reply, &Default::default())
                 .map_err(mailbox::failure)?;
-            mailbox::send_reply(&work.access(), prepared).await
+            let receipt = mailbox::send_reply(&work.access(), prepared).await?;
+            anyhow::Ok((receipt.request_doc_id, item.title))
         };
-        if let Err(error) = replied.await {
-            self.tell(Update::Notice(format!("{error:#}")));
+        match replied.await {
+            Ok(sent) => self.replies.push(sent),
+            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
         }
         self.reread_prompts();
     }
@@ -2068,7 +2179,17 @@ impl Source {
             return self.tell(Update::StartFailed { tab, message });
         }
         let session = self.session_for(tab, session);
-        let submitted = submit(&work, &self.principal, &session, agent, &text, skills).await;
+        let unrestricted_run = self.unrestricted_agent.as_deref() == Some(agent);
+        let submitted = submit(
+            &work,
+            &self.principal,
+            &session,
+            agent,
+            &text,
+            skills,
+            unrestricted_run,
+        )
+        .await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -2161,6 +2282,7 @@ async fn submit(
     agent: &str,
     text: &str,
     skills: Vec<String>,
+    unrestricted_run: bool,
 ) -> anyhow::Result<RequestReceipt> {
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
@@ -2171,6 +2293,7 @@ async fn submit(
         content: text.to_owned(),
         input: RequestInput {
             selected_skill_ids: skills,
+            unrestricted_run,
             ..Default::default()
         },
         ..Default::default()
@@ -2218,6 +2341,7 @@ fn blank() -> ChatLine {
         tone: Tone::Plain,
         item: None,
         change: None,
+        under: None,
     }
 }
 

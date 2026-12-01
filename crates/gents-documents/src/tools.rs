@@ -413,7 +413,7 @@ pub struct RemoteServiceTools {
     pub max_wait_timeout_secs: Option<i64>,
 }
 
-/// Session-message targets: the allowlist agent_new/agent_message address.
+/// Session-message targets: the allowlist `agent new`/`agent message` address.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -427,7 +427,7 @@ pub struct AgentTools {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(schema_with = "crate::string_list_schema")]
     pub target_ids: Vec<String>,
-    /// Exposes agent_new/agent_message over the allowlisted targets. Every
+    /// Exposes the `agent` tool over the allowlisted targets. Every
     /// started session is a background tool row; there is no foreground wait,
     /// workspace inheritance, cascade or cross-node switch. A target on
     /// another node is admitted there as a Peer request under its ACP.
@@ -455,7 +455,7 @@ pub struct BuiltInTools {
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_session_history_tool: Option<bool>,
     /// The `memory` tool and its automatic context injection. Unset is
-    /// enabled; a tool-less agent sets this to false.
+    /// disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_memory_tool: Option<bool>,
@@ -519,12 +519,11 @@ pub struct DatastoreTools {
 
 /// Domain-specific external integrations. Extension design remains to be settled.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, schemars::JsonSchema)]
-#[serde(deny_unknown_fields, from = "IntegrationToolsStored")]
-#[schemars(!from, transform = IntegrationToolsStored::retired_keys)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct IntegrationTools {
     /// Presence selects the LSP integration; absent means disabled.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub lsp: Option<LspTools>,
     /// Installed plugins offered to the model as tools, each named after its
@@ -532,60 +531,6 @@ pub struct IntegrationTools {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub plugins: Option<Vec<PluginToolRef>>,
-}
-
-/// What a stored `integrations` value may hold. v1.0.0-rc0 also accepted
-/// `eth_tool_ids` (refs to the since-removed `EthTool` collection), so a Tools
-/// document an RC0 node wrote can carry it. It is read and dropped, never
-/// written, so an upgraded node keeps loading that agent's tools instead of
-/// failing the whole document on a capability that no longer exists.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct IntegrationToolsStored {
-    #[serde(default)]
-    lsp: Option<LspTools>,
-    #[serde(default)]
-    plugins: Option<Vec<PluginToolRef>>,
-    #[serde(default)]
-    eth_tool_ids: Option<serde_json::Value>,
-}
-
-impl IntegrationToolsStored {
-    /// The canonical schema plus the keys only this stored shape accepts.
-    fn retired_keys(schema: &mut schemars::Schema) {
-        if let Some(properties) = schema
-            .get_mut("properties")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            properties.insert(
-                "eth_tool_ids".into(),
-                serde_json::json!({
-                    "description": "Accepted from v1.0.0-rc0 Tools documents and ignored.",
-                    "deprecated": true
-                }),
-            );
-        }
-    }
-}
-
-impl From<IntegrationToolsStored> for IntegrationTools {
-    fn from(stored: IntegrationToolsStored) -> Self {
-        let dropped = match &stored.eth_tool_ids {
-            Some(serde_json::Value::Array(ids)) => ids.len(),
-            Some(serde_json::Value::Null) | None => 0,
-            Some(_) => 1,
-        };
-        if dropped > 0 {
-            tracing::warn!(
-                dropped,
-                "ignoring integrations.eth_tool_ids from a v1.0.0-rc0 Tools document; Ethereum tools were removed from core"
-            );
-        }
-        Self {
-            lsp: stored.lsp,
-            plugins: stored.plugins,
-        }
-    }
 }
 
 /// One installed plugin offered to the model as a tool.
@@ -768,6 +713,30 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 2] = ["p2p", "provider_limits"];
+
+    fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
+        match name {
+            "p2p" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_p2p_tool)
+                .unwrap_or(false),
+            "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
+                self_config.enable_self_config.unwrap_or(false)
+                    && self_config
+                        .self_config_categories
+                        .as_ref()
+                        .is_none_or(|categories| !categories.is_empty())
+            }),
+            _ => false,
+        }
+    }
+
+    fn selects_hideable_tool(&self, name: &str) -> bool {
+        self.selects_plugin_tool(name) || self.selects_non_plugin_default_hidden_tool(name)
+    }
+
     /// `hidden_tool_names` as a wiring from `before` to this document leaves
     /// it (Lean `ToolPresentation.listedAfterWiring`).
     pub fn list_hidden_after_wiring(&mut self, before: &Tools) {
@@ -781,13 +750,21 @@ impl Tools {
                 names.push(name.to_owned());
             }
         }
+        for name in Self::NON_PLUGIN_DEFAULT_HIDDEN_TOOLS {
+            if self.selects_non_plugin_default_hidden_tool(name)
+                && default_hidden(name)
+                && !names.iter().any(|listed| listed == name)
+            {
+                names.push(name.to_owned());
+            }
+        }
         names.retain(|name| {
             listed_after_wiring(
                 default_hidden(name),
                 self.hidden_tool_names.contains(name),
-                before.selects_plugin_tool(name),
+                before.selects_hideable_tool(name),
                 script_before,
-                self.selects_plugin_tool(name),
+                self.selects_hideable_tool(name),
                 script_after,
             )
         });
@@ -818,7 +795,7 @@ impl Tools {
         }
         if !gateways.is_empty() {
             errors.push(format!(
-                "hidden_tool_names cannot hide {gateways:?}; script, config, load_skill and spawn_process stay shown"
+                "hidden_tool_names cannot hide {gateways:?}; script, config, load_skill and process stay shown"
             ));
         }
         errors

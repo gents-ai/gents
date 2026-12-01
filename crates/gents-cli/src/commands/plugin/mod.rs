@@ -153,7 +153,14 @@ async fn remove(args: PluginRemoveArgs) -> Result<()> {
             crate::commands::pack::record_plugin_retirement(&home, coordinate).await,
         );
     }
-    crate::print_json(&json!({ "removed": removed }))
+    let plugin_bytes = gents_pack::pack::home_removal::release_plugin_bytes(
+        &store::StoreWriter::Offline(home.clone()),
+        &std::collections::BTreeSet::from([removed.digest.clone()]),
+    )
+    .context(
+        "the plugin record was removed, but unreferenced plugin-byte cleanup did not finish",
+    )?;
+    crate::print_json(&json!({ "removed": removed, "plugin_bytes": plugin_bytes }))
 }
 
 pub(crate) fn declaration_from_artifact(

@@ -1,7 +1,9 @@
 pub mod acp_policies;
+pub mod blocking_steps;
 pub mod bounded_process;
 #[cfg(test)]
 pub(crate) mod doubles;
+pub mod embedded_conductor;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
@@ -9,6 +11,7 @@ pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
 pub mod wire_database;
+pub mod writer_counter;
 
 #[cfg(unix)]
 pub use executable_script::{copy_executable, hold_sibling, write_executable_script, HeldSibling};
@@ -385,8 +388,10 @@ pub const CORRUPT_TOOL_ARGS_589: &str = "{\"raw_schema\": false, \
 /// private row's block is visible only to an actor its policy admits, so an
 /// anonymous node read of it fails closed.
 pub async fn verified_block_signer_as(node: &defra_node::Node, reader: &str, cid: &str) -> String {
+    let reader_did = identity::Did::new(reader).expect("reader DID");
     let (block, signature) = node
-        .authorized_signed_block_bytes(cid, Some(reader))
+        .with_identity(reader_did)
+        .authorized_signed_block_bytes(cid)
         .await
         .unwrap_or_else(|error| panic!("read {cid} as {reader}: {error:#}"));
     let block = defra_core::block::Block::from_dag_cbor(&block).expect("decode signed block");
@@ -530,3 +535,5 @@ pub(crate) fn config_signer() -> crate::config_client::ClientSigningCapability {
 
 #[cfg(test)]
 mod tests;
+
+pub mod paused_transaction;

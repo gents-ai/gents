@@ -240,6 +240,7 @@ async fn agent_create_and_clone_text_is_pinned() {
 const PINNED: &str = r###"## help ["agent","create","--help"] (ok)
 agent [preview] create  options: display-name, system-prompt, preset (readonly|write), profile; readonly permits shell commands; to forbid shell set host.bash.mode Off; optional description, root, context-id; argv switch --default
 ID is allocated by the runtime as a fresh agent_did, not from options.display-name; the receipt returns it with the Context ID in agent.context_id. Omit target_id and set/clear. For later changes use agent update or context update with the returned ID.
+options.profile is required (a published profile ID from ["profile","list"]); pass it in options, not set.
 Pass options.context-id to bind an existing AgentContext unchanged instead of allocating a new Context/Tools (omit system-prompt, preset and root).
 A new Agent with host tools needs a User to grant it WorkspaceRoot access; the receipt's host_root_access gives the User's command. Never widen your own Tools or categories for it.
 Page and recipe: ["help","agent"]
@@ -250,7 +251,7 @@ A new Agent with host tools needs a User to grant it WorkspaceRoot access; the r
 Page and recipe: ["help","agent"]
 ## help ["agent","preview","--help"] (ok)
 agent: an agent role. create bundles its Context and Tools; a profile supplies inference settings. get without an ID inspects your current role.
-Verbs: list | get ID | create (options.display-name, profile, plus system-prompt/preset or context-id; allocates ID) | update ID | delete ID. Preview: agent preview create (same options) | update|delete ID.
+Verbs: list | get ID | create (options.display-name, options.profile from ["profile","list"], plus system-prompt/preset or context-id; allocates ID) | update ID | delete ID. Preview: agent preview create (same options) | update|delete ID.
 Also: agent clone, disable, default. Use context get/update for its selected Context.
 Fields of Agent: ["display_name","description","context_id","inference_profile_id","enabled","tags"]. Append --help to create/update for shapes.
 Create allocates and returns an agent_did; it takes no id. Copy that exact DID from the receipt or agent list when selecting the agent. A change is durable once its transaction commits and runs after the runtime reconciler swaps generations; select the agent in a new session, since existing sessions remain bound to their original agent; canonical documents replicate to authorized paired clients and are reloaded after restart. Creating, cloning and choosing the default need manage_agents on the Node; changing an Agent needs update on that Agent. A profile or backend pick may keep the current account, use an account-free backend, or move to another provider's default account; it never switches between accounts of one provider.
@@ -309,7 +310,6 @@ Next: give it tools (["help","tools"]) and test it in a fresh session.
   "admitted": true,
   "operation": "clone",
   "agent_did": "<CREATED_10>",
-  "memory": {"carry_call":"memory carry from_agent=<SIBLING>"},
   "agent": {"agent_did":"<CREATED_10>","creation_nonce":"<NONCE_10>","node_did":"<NODE>","display_name":"Copy","context_id":"<CREATED_10>:context","inference_profile_id":"<SIBLING>:inference"},
   "make_default": false,
   "config_execution": {"version":1,"mutation_entered":true}
@@ -319,9 +319,9 @@ tool call error: {"error":"display_name is required","recovery":{"next_call":{"a
 ## create without system-prompt (refused)
 tool call error: {"error":"fresh agents require system_prompt","recovery":{"next_call":{"argv":["agent","create","--help"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## create without profile (refused)
-tool call error: {"error":"select a published inference profile","recovery":{"next_call":{"argv":["agent","create","--help"]}},"config_execution":{"version":1,"mutation_entered":true}}
+tool call error: {"error":"select a published inference profile in options.profile; list published profiles with [\"profile\",\"list\"]","recovery":{"next_call":{"argv":["profile","list"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## create with unpublished profile (refused)
-tool call error: {"error":"select a published inference profile","recovery":{"next_call":{"argv":["agent","create","--help"]}},"config_execution":{"version":1,"mutation_entered":true}}
+tool call error: {"error":"select a published inference profile in options.profile; list published profiles with [\"profile\",\"list\"]","recovery":{"next_call":{"argv":["profile","list"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## create with unknown preset (refused)
 tool call error: {"error":"unknown permission preset","recovery":{"next_call":{"argv":["agent","create","--help"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## create with unpublished root (refused)
@@ -341,7 +341,7 @@ tool call error: {"error":"clone requires from","recovery":{"next_call":{"argv":
 ## clone with preset (refused)
 tool call error: {"error":"clone inherits its source tools; edit the cloned Tools to change grants","recovery":{"next_call":{"argv":["help","agent"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## clone without profile (refused)
-tool call error: {"error":"select a published inference profile","recovery":{"next_call":{"argv":["help","agent"]}},"config_execution":{"version":1,"mutation_entered":true}}
+tool call error: {"error":"select a published inference profile in options.profile; list published profiles with [\"profile\",\"list\"]","recovery":{"next_call":{"argv":["profile","list"]}},"config_execution":{"version":1,"mutation_entered":true}}
 ## clone from an unknown agent (refused)
 tool call error: {"error":"unknown agent_did \"did:key:absent\"; copy an exact DID from [\"agent\",\"list\"] or an agent create receipt","recovery":{"next_call":{"argv":["agent","list"]}},"config_execution":{"version":1,"mutation_entered":false}}
 ## batch stopping at a refused create (refused)

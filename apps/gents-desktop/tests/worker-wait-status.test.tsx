@@ -17,7 +17,7 @@ const processTool = (
 ): RenderedToolCallView =>
   ({
     itemKey: `item-${toolCallId}`,
-    toolName: "spawn_process",
+    toolName: "process",
     toolCallId,
     statusKind,
     requestId: "req-1",
@@ -33,7 +33,7 @@ const bgView = (over: Partial<BackgroundedToolView>): BackgroundedToolView =>
   ({
     requestId: "req-1",
     toolCallId: "call-1",
-    toolName: "spawn_process",
+    toolName: "process",
     lifecycleState: "running",
     status: null,
     startedAt: "2026-05-20T12:00:00Z",

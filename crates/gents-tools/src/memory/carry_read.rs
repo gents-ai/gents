@@ -320,13 +320,13 @@ fn escape(value: &str) -> String {
 fn source_filter(source: &str, source_doc: &str, after: Option<&str>, key_field: &str) -> String {
     match after.filter(|after| *after != EXHAUSTED) {
         Some(after) => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{_agentID: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
             escape(source),
             escape(source_doc),
             escape(after),
         ),
         None => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}]}}",
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{_agentID: {{_eq: \"{}\"}}}}]}}",
             escape(source),
             escape(source_doc),
         ),
@@ -383,7 +383,7 @@ fn source_aliases_query(
 
 fn source_facts_filter(source: &str, source_doc: &str, after: Option<&str>) -> String {
     let scoped = format!(
-        "{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}",
+        "{{agent_did: {{_eq: \"{}\"}}}}, {{_agentID: {{_eq: \"{}\"}}}}",
         escape(source),
         escape(source_doc),
     );
@@ -408,7 +408,7 @@ fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> Render
         .filter(
             scoped(
                 agent_memory_problem::AGENT_DID,
-                agent_memory_problem::AGENT_DOC_ID,
+                agent_memory_problem::AGENT_ID,
                 source,
                 source_doc,
             )

@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_sentence_and_its_next_call_reach_the_provider_as_one_object() {
-        let error = r#"no tool call x in session y; next call: sessions {"action":"transcript"}"#;
+        let error = r#"no tool call x in session y; next call: sessions {"argv":["transcript"]}"#;
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&sent(error)).unwrap(),
             serde_json::json!({ "text": error })

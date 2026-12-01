@@ -1,6 +1,6 @@
 use gents_protocol::tool_names::{
-    AGENT_INTERRUPT_TOOL_NAME, AGENT_LIST_TOOL_NAME, AGENT_MESSAGE_TOOL_NAME, AGENT_NEW_TOOL_NAME,
-    AGENT_SESSION_LIST_TOOL_NAME, AGENT_SESSION_READ_TOOL_NAME, AGENT_TOOL_NAMES,
+    agent_verb_from_value, process_verb_from_value, AgentVerb, ProcessVerb, AGENT_TOOL_NAMES,
+    PROCESS_TOOL_NAMES,
 };
 use serde_json::{Map, Value};
 
@@ -9,13 +9,6 @@ use super::super::types::{ToolCallView, ToolDiffLineKind, ToolDiffLineView, Tool
 const COMMAND_TOOLS: &[&str] = &["bash", "bash_unrestricted", "gents_exec", "exec_command"];
 const FILE_READ_TOOLS: &[&str] = &["read_file", "grep", "glob", "list_files"];
 const FILE_EDIT_TOOLS: &[&str] = &["write_file", "edit_file"];
-const PROCESS_TOOLS: &[&str] = &[
-    "spawn_process",
-    "wait_process",
-    "list_processes",
-    "read_process",
-    "cancel_process",
-];
 
 pub(super) fn project_tool_presentation(tool: &ToolCallView) -> ToolPresentationView {
     let name = normalized_tool_name(tool.tool_name.as_deref().unwrap_or("tool"));
@@ -29,10 +22,10 @@ pub(super) fn project_tool_presentation(tool: &ToolCallView) -> ToolPresentation
         return project_file_edit(tool, name);
     }
     if AGENT_TOOL_NAMES.contains(&name) {
-        return project_agent(tool, name);
+        return project_agent(tool);
     }
-    if PROCESS_TOOLS.contains(&name) {
-        return project_process(tool, name);
+    if PROCESS_TOOL_NAMES.contains(&name) {
+        return project_process(tool);
     }
     if name == "call_tool" {
         return project_mcp(tool);
@@ -103,81 +96,12 @@ struct Streams {
     stderr: String,
 }
 
-fn returned_bytes(meta: Option<&Map<String, Value>>, key: &str) -> Option<(usize, bool)> {
-    let object = meta?.get(key)?.as_object()?;
-    Some((
-        object.get("returned_bytes")?.as_u64()? as usize,
-        object
-            .get("truncated")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-    ))
-}
-
 fn split_command_streams(body: &str, meta: Option<&Map<String, Value>>) -> Streams {
-    const STDOUT_PREFIX: &str = "stdout:\n";
-    const STDERR_MARKER: &str = "\nstderr:\n";
-    if !body.starts_with(STDOUT_PREFIX) {
-        return Streams {
-            stdout: normalize_stream(body),
-            stderr: String::new(),
-        };
+    let streams = gents_tools::rendering::command_streams(body, meta);
+    Streams {
+        stdout: normalize_stream(streams.stdout),
+        stderr: normalize_stream(streams.stderr),
     }
-
-    let bytes = body.as_bytes();
-    if let Some((returned, false)) = returned_bytes(meta, "stdout_truncation") {
-        let length = if returned == 0 {
-            "(empty)".len()
-        } else {
-            returned
-        };
-        if let Some(streams) = split_at_marker(bytes, STDOUT_PREFIX.len() + length) {
-            return streams;
-        }
-    }
-    if let Some((returned, false)) = returned_bytes(meta, "stderr_truncation") {
-        let length = if returned == 0 {
-            "(empty)".len()
-        } else {
-            returned
-        };
-        if bytes.len() >= length + STDERR_MARKER.len() {
-            if let Some(streams) =
-                split_at_marker(bytes, bytes.len() - length - STDERR_MARKER.len())
-            {
-                return streams;
-            }
-        }
-    }
-
-    match body.find(STDERR_MARKER) {
-        Some(at) => Streams {
-            stdout: normalize_stream(&body[STDOUT_PREFIX.len()..at]),
-            stderr: normalize_stream(&body[at + STDERR_MARKER.len()..]),
-        },
-        None => Streams {
-            stdout: normalize_stream(&body[STDOUT_PREFIX.len()..]),
-            stderr: String::new(),
-        },
-    }
-}
-
-fn split_at_marker(bytes: &[u8], marker_start: usize) -> Option<Streams> {
-    const STDOUT_PREFIX: &str = "stdout:\n";
-    const STDERR_MARKER: &str = "\nstderr:\n";
-    let marker_end = marker_start.checked_add(STDERR_MARKER.len())?;
-    if marker_start < STDOUT_PREFIX.len()
-        || marker_end > bytes.len()
-        || &bytes[marker_start..marker_end] != STDERR_MARKER.as_bytes()
-    {
-        return None;
-    }
-    Some(Streams {
-        stdout: normalize_stream(
-            std::str::from_utf8(&bytes[STDOUT_PREFIX.len()..marker_start]).ok()?,
-        ),
-        stderr: normalize_stream(std::str::from_utf8(&bytes[marker_end..]).ok()?),
-    })
 }
 
 fn normalize_stream(value: &str) -> String {
@@ -396,59 +320,111 @@ fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationVi
     }
 }
 
-fn action_label(name: &str, suffix: &str) -> String {
-    match name {
-        "list_processes" => "list".to_string(),
-        _ => name.strip_suffix(suffix).unwrap_or(name).replace('_', " "),
-    }
+fn argv_word(args: Option<&Map<String, Value>>, index: usize) -> Option<String> {
+    args.and_then(|map| map.get("argv"))
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.get(index))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
-fn project_agent(tool: &ToolCallView, name: &str) -> ToolPresentationView {
+fn options_map(args: Option<&Map<String, Value>>) -> Option<&Map<String, Value>> {
+    args.and_then(|map| map.get("options"))
+        .and_then(Value::as_object)
+}
+
+fn project_agent(tool: &ToolCallView) -> ToolPresentationView {
     let args = json_object(tool.args.as_deref());
+    let options = options_map(args.as_ref());
     let result = json_object(tool.result.as_deref());
-    let session_id = string_field(args.as_ref(), "session_id")
-        .or_else(|| string_field(result.as_ref(), "session_id"));
-    let body = if name == AGENT_NEW_TOOL_NAME {
-        "prompt"
-    } else {
-        "message"
+    let verb = args
+        .as_ref()
+        .map(|map| agent_verb_from_value(&Value::Object(map.clone())))
+        .unwrap_or(AgentVerb::Unknown);
+    let positional = argv_word(args.as_ref(), 1);
+    let session_id = match verb {
+        AgentVerb::Message
+        | AgentVerb::Read
+        | AgentVerb::Interrupt
+        | AgentVerb::Stop
+        | AgentVerb::Resume => positional
+            .clone()
+            .or_else(|| string_field(options, "session_id"))
+            .or_else(|| string_field(result.as_ref(), "session_id")),
+        _ => string_field(options, "session_id")
+            .or_else(|| string_field(result.as_ref(), "session_id")),
     };
-    let description = string_field(args.as_ref(), body).or_else(|| {
-        args.as_ref()
-            .and_then(|args| args.get("task"))
+    let name = match verb {
+        AgentVerb::New => positional.or_else(|| string_field(options, "agent")),
+        _ => string_field(options, "agent"),
+    };
+    let description = match verb {
+        AgentVerb::New => {
+            string_field(options, "prompt").or_else(|| string_field(options, "message"))
+        }
+        _ => string_field(options, "message"),
+    }
+    .or_else(|| {
+        options
+            .and_then(|opts| opts.get("task"))
             .and_then(Value::as_object)
             .and_then(|task| task.get("task_id"))
             .and_then(Value::as_str)
             .map(|task_id| format!("task {task_id}"))
     });
+    let action = match verb {
+        AgentVerb::New => "start",
+        AgentVerb::Message => "message",
+        AgentVerb::Interrupt => "interrupt",
+        AgentVerb::Stop => "stop",
+        AgentVerb::Resume => "resume",
+        AgentVerb::List => "list",
+        AgentVerb::Sessions => "sessions",
+        AgentVerb::Read => "read",
+        AgentVerb::Help => "help",
+        AgentVerb::Unknown => "agent",
+    };
     ToolPresentationView::Agent {
-        action: match name {
-            AGENT_NEW_TOOL_NAME => "start",
-            AGENT_MESSAGE_TOOL_NAME => "message",
-            AGENT_INTERRUPT_TOOL_NAME => "interrupt",
-            AGENT_LIST_TOOL_NAME => "list",
-            AGENT_SESSION_LIST_TOOL_NAME => "sessions",
-            AGENT_SESSION_READ_TOOL_NAME => "read",
-            other => other,
-        }
-        .to_string(),
-        name: string_field(args.as_ref(), "agent"),
+        action: action.to_string(),
+        name,
         session_id,
         description,
         output: clean_text(tool.result.as_deref()),
     }
 }
 
-fn project_process(tool: &ToolCallView, name: &str) -> ToolPresentationView {
+fn project_process(tool: &ToolCallView) -> ToolPresentationView {
     let args = json_object(tool.args.as_deref());
+    let options = options_map(args.as_ref());
     let result = json_object(tool.result.as_deref());
-    let target = string_field(args.as_ref(), "tool_name")
-        .or_else(|| string_field(args.as_ref(), "tool_call_id"))
-        .or_else(|| string_field(result.as_ref(), "tool_call_id"));
-    let description =
-        json_field(args.as_ref(), "args").or_else(|| string_field(args.as_ref(), "reason"));
+    let verb = args
+        .as_ref()
+        .map(|map| process_verb_from_value(&Value::Object(map.clone())))
+        .unwrap_or(ProcessVerb::Unknown);
+    let positional = argv_word(args.as_ref(), 1);
+    let target = match verb {
+        ProcessVerb::Spawn => positional
+            .or_else(|| string_field(options, "tool"))
+            .or_else(|| string_field(result.as_ref(), "tool_call_id")),
+        ProcessVerb::Wait | ProcessVerb::Read | ProcessVerb::Cancel => positional
+            .or_else(|| string_field(options, "handle"))
+            .or_else(|| string_field(result.as_ref(), "tool_call_id")),
+        _ => string_field(result.as_ref(), "tool_call_id"),
+    };
+    let description = json_field(options, "arguments").or_else(|| string_field(options, "reason"));
+    let action = match verb {
+        ProcessVerb::Spawn => "spawn",
+        ProcessVerb::Wait => "wait",
+        ProcessVerb::Read => "read",
+        ProcessVerb::List => "list",
+        ProcessVerb::Cancel => "cancel",
+        ProcessVerb::Help => "help",
+        ProcessVerb::Unknown => "process",
+    };
     ToolPresentationView::Process {
-        action: action_label(name, "_process"),
+        action: action.to_string(),
         target,
         description,
         output: clean_text(tool.result.as_deref()),

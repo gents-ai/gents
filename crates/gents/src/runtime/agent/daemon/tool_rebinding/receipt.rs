@@ -70,7 +70,7 @@ pub(super) fn rebound(
         .collect::<Vec<_>>();
     for name in union([&held.targets, &adopted.targets, &withheld_names]) {
         let offered = adopted.targets.contains(&name);
-        let label = format!("agent_new agent={name}");
+        let label = format!("agent new agent={name}");
         match change(
             held.targets.contains(&name),
             offered || withheld_names.contains(&name),

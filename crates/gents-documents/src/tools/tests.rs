@@ -93,26 +93,17 @@ fn a_0_21_job_policy_with_project_roots_still_loads_and_drops_them() {
 }
 
 #[test]
-fn rc0_eth_tool_ids_are_read_and_dropped_but_other_unknown_keys_still_fail() {
-    for legacy in [json!([]), json!(["eth-mainnet"]), json!(null)] {
-        let stored = json!({
+fn unknown_integration_keys_fail_deserialization() {
+    for unknown in [
+        json!({"eth_tool_ids": ["eth-mainnet"], "plugins": []}),
+        json!({"not_a_group": true}),
+    ] {
+        let doc = json!({
             "tools_id": "coding", "node_did": "did:key:example",
-            "integrations": {"eth_tool_ids": legacy, "plugins": []}
+            "integrations": unknown
         });
-        let tools: Tools = serde_json::from_value(stored).unwrap();
-        let integrations = tools.integrations.as_ref().unwrap();
-        assert_eq!(integrations.plugins.as_deref(), Some(&[][..]));
-        let written = serde_json::to_value(&tools).unwrap();
-        assert!(
-            written["integrations"].get("eth_tool_ids").is_none(),
-            "{written}"
-        );
+        assert!(serde_json::from_value::<Tools>(doc).is_err());
     }
-    let unknown = json!({
-        "tools_id": "coding", "node_did": "did:key:example",
-        "integrations": {"not_a_group": true}
-    });
-    assert!(serde_json::from_value::<Tools>(unknown).is_err());
 }
 
 fn hiding(hidden: &[&str], script: bool) -> Tools {
@@ -168,6 +159,39 @@ fn wiring_lists_hidden_tools_as_lean_says() {
         after.list_hidden_after_wiring(&before);
         after.hidden_tool_names.iter().any(|name| name == tool)
     });
+}
+
+#[test]
+fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_choice() {
+    let before = document(json!({
+        "built_ins": {"enable_p2p_tool": true},
+        "self_config": {"enable_self_config": true},
+        "integrations": {"plugins": [{"plugin": "gents/web_crawl"}]}
+    }));
+    let mut after = document(json!({
+        "built_ins": {"enable_p2p_tool": true},
+        "self_config": {"enable_self_config": true},
+        "integrations": {"plugins": [
+            {"plugin": "gents/web_crawl"},
+            {"plugin": "gents/script", "tool_calls": true}
+        ]}
+    }));
+    after.list_hidden_after_wiring(&before);
+    assert_eq!(
+        after.hidden_tool_names,
+        vec!["web_crawl", "p2p", "provider_limits"]
+    );
+
+    let mut operator_showed_p2p = after.clone();
+    operator_showed_p2p
+        .hidden_tool_names
+        .retain(|name| name != "p2p");
+    let mut after_rewire = operator_showed_p2p.clone();
+    after_rewire.list_hidden_after_wiring(&operator_showed_p2p);
+    assert_eq!(
+        after_rewire.hidden_tool_names,
+        vec!["web_crawl", "provider_limits"]
+    );
 }
 
 #[test]

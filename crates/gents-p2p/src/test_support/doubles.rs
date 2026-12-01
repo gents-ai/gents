@@ -3,12 +3,13 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use rapidhash::RapidHashMap;
 
 use crate::directory_projection::{DirectoryEntry, DirectoryStore, SourceSnapshot};
 use crate::p2p_reconcile::diff::{DiffOp, PairingApplied, PairingDesired};
 use crate::p2p_reconcile::engine::{
     EnrollmentMaterialization, EnrollmentRouteGeneration, LoadedPairingApplied,
-    LoadedPairingDesired, PairingStateStore,
+    LoadedPairingDesired, PairingChangedDocPeers, PairingStateStore, PairingSweepSnapshot,
 };
 use crate::p2p_reconcile::enrollment_reconcile::EnrollmentProjectionReader;
 use crate::p2p_reconcile::enrollment_store::EnrollmentProjection;
@@ -63,6 +64,32 @@ impl EnrollmentProjectionReader for CurrentProjectionReader {
     }
 }
 
+pub(crate) struct CountingProjectionReader {
+    pub(crate) projection: Mutex<EnrollmentProjection>,
+    pub(crate) calls: Mutex<usize>,
+}
+
+impl CountingProjectionReader {
+    pub(crate) fn new(projection: EnrollmentProjection) -> Self {
+        Self {
+            projection: Mutex::new(projection),
+            calls: Mutex::new(0),
+        }
+    }
+
+    pub(crate) fn calls(&self) -> usize {
+        *self.calls.lock().unwrap()
+    }
+}
+
+#[async_trait]
+impl EnrollmentProjectionReader for CountingProjectionReader {
+    async fn load_authority_projection(&self) -> Result<EnrollmentProjection> {
+        *self.calls.lock().unwrap() += 1;
+        Ok(self.projection.lock().unwrap().clone())
+    }
+}
+
 pub(crate) fn mock_collection_id(name: &str) -> String {
     format!("col_{name}_id")
 }
@@ -92,6 +119,9 @@ pub(crate) struct MockAdmin {
     pub(crate) blocked_connect_release: Option<Arc<tokio::sync::Notify>>,
     pub(crate) replicator_installed: Option<Arc<tokio::sync::Notify>>,
     pub(crate) fail_add_replicator_attempts: Mutex<usize>,
+    pub(crate) active_peers_calls: Mutex<usize>,
+    pub(crate) list_replicators_calls: Mutex<usize>,
+    pub(crate) resolve_collection_name_calls: Mutex<usize>,
 }
 
 #[async_trait]
@@ -101,6 +131,7 @@ impl RemoteP2pAdmin for MockAdmin {
     }
 
     async fn active_peers(&self) -> RemoteP2pAdminResult<Vec<String>> {
+        *self.active_peers_calls.lock().unwrap() += 1;
         if let Some(started) = &self.active_peers_started {
             started.notify_one();
         }
@@ -134,6 +165,7 @@ impl RemoteP2pAdmin for MockAdmin {
     }
 
     async fn list_replicators(&self) -> RemoteP2pAdminResult<Vec<RemoteReplicator>> {
+        *self.list_replicators_calls.lock().unwrap() += 1;
         Ok(self.replicators.lock().unwrap().values().cloned().collect())
     }
 
@@ -209,6 +241,7 @@ impl RemoteP2pAdmin for MockAdmin {
     }
 
     async fn resolve_collection_name(&self, id: &str) -> RemoteP2pAdminResult<Option<String>> {
+        *self.resolve_collection_name_calls.lock().unwrap() += 1;
         Ok(id
             .strip_prefix("col_")
             .and_then(|rest| rest.strip_suffix("_id"))
@@ -366,6 +399,150 @@ impl PairingStateStore for MultiPeerStore {
 
     async fn list_peer_ids(&self) -> Result<BTreeSet<String>> {
         Ok(self.desired.keys().cloned().collect())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CountingScopedStore {
+    pub(crate) desired: Mutex<BTreeMap<String, PairingDesired>>,
+    pub(crate) applied: Mutex<BTreeMap<String, PairingApplied>>,
+    pub(crate) desired_reads: Mutex<Vec<String>>,
+    pub(crate) sweep_snapshot_calls: Mutex<usize>,
+    pub(crate) load_applied_many_calls: Mutex<usize>,
+    pub(crate) doc_peers: Mutex<RapidHashMap<String, String>>,
+    pub(crate) data_plane_doc_peers: Mutex<Option<RapidHashMap<String, String>>>,
+    pub(crate) completed_sweeps: Mutex<usize>,
+    pub(crate) sweep_completed: Option<Arc<tokio::sync::Notify>>,
+    pub(crate) persist_applied_notified: Option<Arc<tokio::sync::Notify>>,
+}
+
+#[async_trait]
+impl PairingStateStore for CountingScopedStore {
+    async fn load_desired(&self, peer_id: &str) -> Result<Option<PairingDesired>> {
+        self.desired_reads.lock().unwrap().push(peer_id.to_string());
+        Ok(self.desired.lock().unwrap().get(peer_id).cloned())
+    }
+
+    async fn load_applied(&self, peer_id: &str) -> Result<LoadedPairingApplied> {
+        Ok(LoadedPairingApplied {
+            state: self
+                .applied
+                .lock()
+                .unwrap()
+                .get(peer_id)
+                .cloned()
+                .unwrap_or_default(),
+            ..Default::default()
+        })
+    }
+
+    async fn load_applied_many(
+        &self,
+        peer_ids: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, LoadedPairingApplied>> {
+        *self.load_applied_many_calls.lock().unwrap() += 1;
+        let guard = self.applied.lock().unwrap();
+        Ok(peer_ids
+            .iter()
+            .filter_map(|peer_id| {
+                guard.get(peer_id).map(|state| {
+                    (
+                        peer_id.clone(),
+                        LoadedPairingApplied {
+                            state: state.clone(),
+                            ..Default::default()
+                        },
+                    )
+                })
+            })
+            .collect())
+    }
+
+    async fn load_sweep_snapshot(&self) -> Result<PairingSweepSnapshot> {
+        *self.sweep_snapshot_calls.lock().unwrap() += 1;
+        let peer_ids = self.list_peer_ids().await?;
+        let applied = {
+            let guard = self.applied.lock().unwrap();
+            peer_ids
+                .iter()
+                .filter_map(|peer_id| {
+                    guard.get(peer_id).map(|state| {
+                        (
+                            peer_id.clone(),
+                            LoadedPairingApplied {
+                                state: state.clone(),
+                                ..Default::default()
+                            },
+                        )
+                    })
+                })
+                .collect()
+        };
+        Ok(PairingSweepSnapshot {
+            peer_ids,
+            applied,
+            doc_peers: self.doc_peers.lock().unwrap().clone(),
+            data_plane_doc_peers: self.data_plane_doc_peers.lock().unwrap().clone(),
+        })
+    }
+
+    async fn lookup_changed_doc_peers(
+        &self,
+        peer_desired_docs: &[String],
+        data_plane_docs: &[String],
+        applied_docs: &[String],
+    ) -> Result<Option<PairingChangedDocPeers>> {
+        let doc_peers = self.doc_peers.lock().unwrap();
+        let data_plane = self.data_plane_doc_peers.lock().unwrap();
+        let mut result = PairingChangedDocPeers::default();
+        for doc_id in peer_desired_docs.iter().chain(applied_docs) {
+            if let Some(peer_id) = doc_peers.get(doc_id) {
+                result.matched.insert(doc_id.clone(), peer_id.clone());
+            }
+        }
+        if let Some(map) = data_plane.as_ref() {
+            for doc_id in data_plane_docs {
+                if let Some(peer_id) = map.get(doc_id) {
+                    result
+                        .data_plane_matched
+                        .insert(doc_id.clone(), peer_id.clone());
+                }
+            }
+        }
+        Ok(Some(result))
+    }
+
+    async fn persist_applied(&self, peer_id: &str, applied: &LoadedPairingApplied) -> Result<()> {
+        let mut states = self.applied.lock().unwrap();
+        if applied.state.is_empty() {
+            states.remove(peer_id);
+        } else {
+            states.insert(peer_id.to_string(), applied.state.clone());
+        }
+        drop(states);
+        if let Some(notify) = &self.persist_applied_notified {
+            notify.notify_one();
+        }
+        Ok(())
+    }
+
+    async fn list_peer_ids(&self) -> Result<BTreeSet<String>> {
+        let mut ids = self
+            .desired
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        ids.extend(self.applied.lock().unwrap().keys().cloned());
+        Ok(ids)
+    }
+
+    async fn end_sweep(&self) {
+        *self.completed_sweeps.lock().unwrap() += 1;
+        if let Some(notify) = &self.sweep_completed {
+            notify.notify_one();
+        }
     }
 }
 

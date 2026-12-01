@@ -864,14 +864,11 @@ mod tests {
     "user_command": "gents config workspace-root grant-reader --path <ROOT> --agent-did <CLONED>"
   },
   "make_default": false,
-  "memory": {
-    "carry_call": "memory carry from_agent=<CREATED>"
-  },
   "operation": "clone"
 }
 ## create with an unpublished profile
 Error: select a published inference profile
-Next: gents config agent create --help
+Next: gents config profile list
 ## create with an unpublished root
 Error: Tools.host.root "/pinned/unpublished" is not admitted by published WorkspaceRoot policy: nonexistent path is outside the allowed roots
 Next: gents config agent create --help

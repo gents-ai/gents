@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -15,9 +16,9 @@ use gents_shell::app::App;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
-    Answer as PromptAnswer, Change, ChangeKind, Connection, Doc, EditedChoice, FormError, FormRef,
-    FormValues, Input, Intent, Job, JobEnd, MenuAct, MenuRow, PackAct, Prompt, PromptKind, Session,
-    Skill, Update,
+    Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, FormError,
+    FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct, MenuRow,
+    PackAct, Prompt, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -61,6 +62,7 @@ pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
         tone,
         item: Some(item.to_string()),
         change: None,
+        under: None,
     }
 }
 
@@ -70,6 +72,7 @@ fn blank() -> ChatLine {
         tone: Tone::Plain,
         item: None,
         change: None,
+        under: None,
     }
 }
 
@@ -706,6 +709,17 @@ impl FakeGraphql {
         }
     }
 
+    /// Ends the chat's subscription to `collection` at its bearer's expiry, as the runtime
+    /// does, so the shell subscribes again.
+    fn chat_expired(&self, collection: &str) {
+        let document = source::chat_document(collection, OWNER);
+        let event = "event: gents-end\ndata: {\"reason\":\"expired\"}\n\n";
+        let streams = self.shared.streams.lock().unwrap();
+        for (_, stream) in streams.iter().filter(|(query, _)| *query == document) {
+            stream.send(Ok(Bytes::from(event))).unwrap();
+        }
+    }
+
     /// Holds every scripted answer until `hold(false)`, as a slow node would.
     fn hold(&self, held: bool) {
         self.shared.held.send_replace(held);
@@ -815,6 +829,7 @@ struct Launch<'a> {
     agent: Option<&'a str>,
     prompt: Option<&'a str>,
     session: Option<&'a str>,
+    unrestricted_agent: Option<&'a str>,
     cwd: Option<std::path::PathBuf>,
     tree: Option<std::path::PathBuf>,
     home: Option<std::path::PathBuf>,
@@ -837,6 +852,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         agent: launch.agent.map(str::to_string),
         prompt: launch.prompt.map(str::to_string),
         session: launch.session.map(str::to_string),
+        unrestricted_agent: launch.unrestricted_agent.map(str::to_string),
         work,
         home,
         cwd: launch.cwd,
@@ -887,8 +903,8 @@ impl Shell {
         })
     }
 
-    /// Reads `Agents`, `Ready`, the first session list, then the first jobs and background
-    /// calls.
+    /// Reads `Agents`, `Ready`, the first session list and mailbox, then the first jobs and
+    /// background calls.
     async fn ready(&self) -> Vec<Session> {
         let sessions = self.opened().await;
         let update = self.next().await;
@@ -898,7 +914,7 @@ impl Shell {
         sessions
     }
 
-    /// Reads `Agents`, `Ready` and the first session list.
+    /// Reads `Agents`, `Ready`, the first session list and the first mailbox.
     async fn opened(&self) -> Vec<Session> {
         self.opened_as(&[&did("a"), &did("b")]).await
     }
@@ -916,6 +932,8 @@ impl Shell {
         let Update::Sessions(sessions) = update else {
             panic!("{update:?}");
         };
+        let update = self.next().await;
+        assert!(matches!(update, Update::Mailbox(_)), "{update:?}");
         sessions
     }
 
@@ -1178,7 +1196,7 @@ async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() 
     assert_eq!(app.connection, Connection::Ready);
     assert_eq!(app.picker_matches("").len(), 1);
     assert_eq!(app.tabs[0].agent_id, did("a"));
-    assert_eq!(app.placeholder(), "Message a");
+    assert_eq!(app.placeholder(usize::MAX), "Message a");
 
     shell.intend(send(0, None, &did("a"), "hello"));
     let started = shell
@@ -1376,7 +1394,7 @@ async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
         })
         .await;
 
-    assert_eq!(applied.len(), 5, "{applied:?}");
+    assert_eq!(applied.len(), 6, "{applied:?}");
     assert_eq!(shell.quiet().await, None, "nothing else was queued");
     assert_eq!(app.tabs[0].agent_id, did("a"));
     assert_eq!(app.notice, None);
@@ -2093,6 +2111,59 @@ async fn a_skill_turn_sends_the_listed_skill() {
 }
 
 #[tokio::test]
+async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
+    let node = ChatNode::new().await;
+    let work = node.work();
+    let engineer = did("a");
+    let sibling = did("b");
+    let shell = open_shell_with(
+        Ok(work.clone()),
+        Launch {
+            agent: Some(&engineer),
+            unrestricted_agent: Some(&engineer),
+            ..Launch::default()
+        },
+    );
+    shell
+        .until(|update| matches!(update, Update::Agents(_)))
+        .await;
+    let is_turn = |update: &Update| matches!(update, Update::Turn { .. });
+
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("yolo-engineer".into()),
+        agent: engineer.clone(),
+        text: "run as engineer".into(),
+    });
+    shell.until(is_turn).await;
+
+    shell.intend(Intent::Send {
+        tab: 2,
+        session: Some("sibling-normal".into()),
+        agent: sibling.clone(),
+        text: "run as sibling".into(),
+    });
+    shell.until(is_turn).await;
+
+    let access = work.access();
+    for (session, expected_unrestricted) in [("yolo-engineer", true), ("sibling-normal", false)] {
+        let query = format!(
+            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ agent_did input }} }}"#
+        );
+        let rows = access.execute(&query).await.unwrap();
+        let row = &rows["data"]["AgentRequest"][0];
+        let input: gents_protocol::request_input::RequestInput = if row["input"].is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(row["input"].clone()).unwrap()
+        };
+        assert_eq!(input.unrestricted_run, expected_unrestricted, "{rows}");
+    }
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
 async fn a_failed_skills_read_leaves_no_rows_to_show_or_send() {
     let node = ChatNode::new().await;
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2556,7 +2627,7 @@ fn without_whitespace(text: &str) -> String {
 }
 
 /// The filter that opens `list_jobs`' row read.
-const JOB_LIST: &str = "AgentToolCall(filter: { job_pin: { _ne: null }";
+const JOB_LIST: &str = "AgentToolCall(filter: { has_job_pin: { _eq: true }";
 
 fn is_job_list(query: &str) -> bool {
     without_whitespace(query).contains(&without_whitespace(JOB_LIST))
@@ -2838,7 +2909,7 @@ async fn an_ended_subscription_goes_stale_until_the_next_turn() {
     assert_eq!(shell.quiet().await, None, "a live view needs no reread");
     assert_eq!(work_reads(&fake), read);
 
-    fake.end_streams(is_work);
+    fake.end_streams(|query| query == source::WATCHED);
     for _ in 0..2 {
         let update = shell.next().await;
         let (Update::Jobs { as_of, .. } | Update::Background { as_of, .. }) = &update else {
@@ -3066,10 +3137,10 @@ fn mailbox_answer(query: &str, items: &[Value]) -> Option<Value> {
     Some(json!({ "data": { "MailboxItem": rows } }))
 }
 
-fn asked(id: &str, kind: PromptKind, answer: PromptAnswer) -> Prompt {
+fn asked(id: &str, kind: &str, answer: PromptAnswer) -> Prompt {
     Prompt {
         item: id.to_string(),
-        kind,
+        kind: kind.to_string(),
         title: format!("{id} title"),
         summary: None,
         answer,
@@ -3098,6 +3169,128 @@ where
     FakeGraphql::start(ChatNode::new().await, graphql).await
 }
 
+fn is_mailbox(update: &Update) -> bool {
+    matches!(update, Update::Mailbox(_))
+}
+
+/// `prompt` as the list shows it: asked of agent `a`, filed long before today.
+fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
+    MailboxEntry {
+        prompt,
+        agent: "a".to_string(),
+        day: Day::Older,
+        opens,
+    }
+}
+
+#[tokio::test]
+async fn the_mailbox_lists_this_nodes_open_items_with_no_session_open() {
+    let node = ChatNode::new().await;
+    spawned(&node, &[("c1", "completed")]).await;
+    let mut notice = mailbox_item("i3", "s1", "finished", "ack", OWNER, 3);
+    notice["session_id"] = Value::Null;
+    let items = [
+        mailbox_item("i4", "s1", "ask", "ack", "did:key:zOther", 4),
+        notice,
+        mailbox_item("i2", "c1", "ask", "start_request", OWNER, 2),
+        mailbox_item("i1", "s1", "gate", "ack", OWNER, 1),
+    ];
+    let fake = FakeGraphql::start(node, move |query| mailbox_answer(query, &items)).await;
+    let shell = open_shell(fake.work());
+
+    let read = shell.until(is_mailbox).await;
+
+    let s1 = ItemSession {
+        root: "s1".to_string(),
+        agent: did("a"),
+        child: None,
+    };
+    let c1 = ItemSession {
+        child: Some("c1".to_string()),
+        ..s1.clone()
+    };
+    let gate = asked("i1", "gate", PromptAnswer::Ack);
+    let list = vec![
+        listed(gate.clone(), Some(s1)),
+        listed(asked("i2", "ask", PromptAnswer::Reply), Some(c1)),
+        listed(asked("i3", "finished", PromptAnswer::Ack), None),
+    ];
+    assert_eq!(read.last(), Some(&Update::Mailbox(list)));
+    open(&shell, "s1");
+    let read = shell.until(is_prompts).await;
+    assert_eq!(
+        read.last(),
+        Some(&prompts("s1", vec![gate])),
+        "the list and the prompts agree"
+    );
+}
+
+#[tokio::test]
+async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
+    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+    let (node, work, _home) = served_settings().await;
+    let shell = shell_on_served(&node, work.clone()).await;
+
+    let item = filed(
+        &node,
+        &work,
+        "i1 title",
+        MailboxKind::Finished,
+        MailboxAction::Ack,
+    )
+    .await;
+
+    let read = shell.until(is_mailbox).await;
+    let Some(Update::Mailbox(list)) = read.last() else {
+        unreachable!()
+    };
+    let shown: Vec<_> = list
+        .iter()
+        .map(|entry| {
+            let prompt = &entry.prompt;
+            (prompt.item.as_str(), prompt.kind.as_str(), &prompt.answer)
+        })
+        .collect();
+    assert_eq!(shown, [(item.as_str(), "finished", &PromptAnswer::Ack)]);
+    shell.intend(Intent::Dismiss { item: item.clone() });
+    let read = shell.until(is_mailbox).await;
+    assert_eq!(read.last(), Some(&Update::Mailbox(Vec::new())));
+    shell.close().await;
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn a_subagents_item_opens_its_parent_once_its_session_is_known() {
+    let node = ChatNode::new().await;
+    let request = spawned(&node, &[]).await;
+    let fake = FakeGraphql::start(node, |query| {
+        mailbox_answer(
+            query,
+            &[mailbox_item("i1", "c1", "ask", "start_request", OWNER, 1)],
+        )
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    let unplaced = listed(asked("i1", "ask", PromptAnswer::Reply), None);
+    let read = shell.until(is_mailbox).await;
+    assert_eq!(read.last(), Some(&Update::Mailbox(vec![unplaced.clone()])));
+
+    fake.node.child(&request, "c1", "researcher").await;
+    fake.chat_changed("AgentSession");
+
+    let placed = ItemSession {
+        root: "s1".to_string(),
+        agent: did("a"),
+        child: Some("c1".to_string()),
+    };
+    let read = shell.until(is_mailbox).await;
+    let entry = MailboxEntry {
+        opens: Some(placed),
+        ..unplaced
+    };
+    assert_eq!(read.last(), Some(&Update::Mailbox(vec![entry])));
+}
+
 #[tokio::test]
 async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
     let items = [
@@ -3115,8 +3308,8 @@ async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
 
     let read = shell.until(is_prompts).await;
     let shown = vec![
-        asked("i1", PromptKind::Ask, PromptAnswer::Reply),
-        asked("i2", PromptKind::Gate, PromptAnswer::Ack),
+        asked("i1", "ask", PromptAnswer::Reply),
+        asked("i2", "gate", PromptAnswer::Ack),
     ];
     assert_eq!(read.last(), Some(&prompts("s1", shown)));
 }
@@ -3153,7 +3346,7 @@ async fn reopening_an_open_tab_clears_a_prompt_answered_elsewhere() {
     let opened_rows =
         |update: &Update| matches!(update, Update::Running { session, .. } if session == "s1");
     shell.apply_through(&mut app, opened_rows).await;
-    fake.posted(MAILBOX_LIST, 2).await;
+    fake.posted(MAILBOX_LIST, 3).await;
 
     assert!(app.tabs[0].prompts.is_empty(), "{:?}", app.tabs[0].prompts);
 }
@@ -3207,20 +3400,13 @@ async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
         title: title.to_string(),
         ..prompt
     };
-    let gated = titled(
-        asked("i1", PromptKind::Gate, PromptAnswer::Ack),
-        &gate,
-        "i1 title",
-    );
-    let asking = asked("i2", PromptKind::Ask, PromptAnswer::Reply);
+    let gated = titled(asked("i1", "gate", PromptAnswer::Ack), &gate, "i1 title");
+    let asking = asked("i2", "ask", PromptAnswer::Reply);
     let asking = titled(asking, &question, "i2 title");
     let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
     assert_eq!(shown, [&prompts("s1", vec![gated, asking.clone()])]);
 
-    shell.intend(Intent::Dismiss {
-        session: "s1".to_string(),
-        item: gate.clone(),
-    });
+    shell.intend(Intent::Dismiss { item: gate.clone() });
 
     let read = shell.until(is_prompts).await;
     assert_eq!(read, [prompts("s1", vec![asking])], "no notice: {read:?}");
@@ -3250,16 +3436,15 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
     open(&shell, "s1");
     opening(&shell, "s1").await;
     let read = reread_and(&shell, is_prompts).await;
-    let question = vec![asked("i1", PromptKind::Ask, PromptAnswer::Reply)];
+    let question = vec![asked("i1", "ask", PromptAnswer::Reply)];
     let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
     assert_eq!(shown, [&prompts("s1", question)]);
     closed.store(true, std::sync::atomic::Ordering::SeqCst);
 
     shell.intend(Intent::Reply {
-        session: "s1".to_string(),
-        agent: "a".to_string(),
         item: "i1".to_string(),
         text: "ship it".to_string(),
+        picks: Vec::new(),
     });
 
     let closed = Update::Notice(
@@ -3285,10 +3470,9 @@ async fn a_reply_is_a_request_caused_by_its_item() {
     shell.until(is_prompts).await;
 
     shell.intend(Intent::Reply {
-        session: "s1".to_string(),
-        agent: did("engineer"),
         item: question.clone(),
         text: "ship it".to_string(),
+        picks: Vec::new(),
     });
 
     // Intents are answered in order, so the reply is in once the next is answered.
@@ -3313,6 +3497,110 @@ async fn a_reply_is_a_request_caused_by_its_item() {
     node.shutdown().await.expect("node shutdown");
 }
 
+/// A reply the runtime refuses after it was sent is told in the runtime's words.
+#[tokio::test]
+async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
+    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+    let (node, work, _home) = served_settings().await;
+    let ask = MailboxAction::StartRequest;
+    let question = filed(&node, &work, "i1 title", MailboxKind::Ask, ask).await;
+    let access = work.access();
+    let shell = shell_on_served(&node, work).await;
+    open(&shell, "s1");
+    shell.until(is_prompts).await;
+
+    shell.intend(Intent::Reply {
+        item: question.clone(),
+        text: "ship it".to_string(),
+        picks: Vec::new(),
+    });
+    // Intents are answered in order, so the reply is in once the next is answered.
+    shell.intend(Intent::Refresh);
+    shell
+        .until(|update| matches!(update, Update::Background { .. }))
+        .await;
+    let sent = format!(
+        r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
+    );
+    let read = access.execute(&sent).await.unwrap();
+    let doc = read["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let reason =
+        format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
+    let refused = format!(
+        r#"mutation {{ update_AgentRequest(docID: "{doc}", input: {{ lifecycle_state: "failed", failure_reason: "{reason}" }}) {{ _docID }} }}"#
+    );
+    // Standing in for the runtime's lifecycle, which writes as the request's agent.
+    let runtime = engineer(&node);
+    let refused = refused.as_str();
+    let written = runtime.transact_write("test.reject_admission", |txn| {
+        Box::pin(async move { txn.execute(refused).await })
+    });
+    written.await.unwrap();
+    let read = access.execute(&sent).await.unwrap();
+    assert_eq!(read["data"]["AgentRequest"][0]["lifecycle_state"], "failed");
+
+    let told = shell
+        .until(|update| matches!(update, Update::Notice(_)))
+        .await;
+    let refused = format!("your answer to \"i1 title\" failed: {reason}");
+    assert_eq!(told.last(), Some(&Update::Notice(refused)));
+    shell.close().await;
+    node.shutdown().await.expect("node shutdown");
+}
+
+/// The requests' feed replays nothing, so a reply refused while it renews is read once it is
+/// live again.
+#[tokio::test]
+async fn a_reply_refused_while_its_feed_renews_is_still_told() {
+    use gents_store::identity::NodeIdentity as _;
+    let refused: Arc<Mutex<Option<String>>> = Arc::default();
+    let failed = refused.clone();
+    let fake = with_mailbox(move |query| {
+        let replies = "{_docIDrequest_idlifecycle_statefailure_reason}";
+        if without_whitespace(query).contains(replies) {
+            let doc = failed.lock().unwrap().clone()?;
+            let row = json!({ "_docID": doc, "request_id": "r1", "lifecycle_state": "failed", "failure_reason": "denied" });
+            return Some(json!({ "data": { "AgentRequest": [row] } }));
+        }
+        let mut item = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
+        item["target_agent_did"] = json!(did("a"));
+        item["requester_did"] = json!(test_user().did());
+        mailbox_answer(query, &[item])
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    opening(&shell, "s1").await;
+    shell.intend(Intent::Reply {
+        item: "i1".to_string(),
+        text: "ship it".to_string(),
+        picks: Vec::new(),
+    });
+    // Intents are answered in order, so the reply is in once the next is answered.
+    shell.intend(Intent::Refresh);
+    shell
+        .until(|update| matches!(update, Update::Background { .. }))
+        .await;
+    let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
+    let read = fake.node.access().execute(sent).await.unwrap();
+    let doc = read["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+    *refused.lock().unwrap() = Some(doc.to_string());
+
+    fake.chat_expired("AgentRequest");
+    let requests = source::chat_document("AgentRequest", OWNER);
+    fake.posted(&requests, 2).await;
+
+    let told = shell
+        .until(|update| matches!(update, Update::Notice(_)))
+        .await;
+    let refused = "your answer to \"i1 title\" failed: denied".to_string();
+    assert_eq!(told.last(), Some(&Update::Notice(refused)));
+}
+
 /// The node replays nothing, so an ended subscription is told, and the next turn subscribes
 /// again and rereads.
 #[tokio::test]
@@ -3321,14 +3609,14 @@ async fn an_ended_mailbox_subscription_is_told_and_the_next_turn_subscribes_agai
     let shell = open_shell(fake.work());
     shell.ready().await;
     open(&shell, "s1");
-    fake.posted(MAILBOX_LIST, 1).await;
+    fake.posted(MAILBOX_LIST, 2).await;
 
     fake.end_streams(is_work);
 
     let not_live = |update: &Update| matches!(update, Update::Notice(notice) if notice.starts_with("prompts are not live"));
     shell.until(not_live).await;
     turn_changed(&fake);
-    fake.posted(MAILBOX_LIST, 2).await;
+    fake.posted(MAILBOX_LIST, 3).await;
     let watched = fake
         .queries()
         .iter()
@@ -3341,61 +3629,17 @@ fn is_menu(update: &Update) -> bool {
     matches!(update, Update::Menu { .. })
 }
 
-#[tokio::test]
-async fn reading_the_mailbox_menu_lists_every_open_item() {
-    let items = [
-        mailbox_item("i2", "s1", "ask", "ack", OWNER, 2),
-        mailbox_item("i1", "s1", "finished", "ack", OWNER, 1),
-    ];
-    let fake = with_mailbox(move |query| mailbox_answer(query, &items)).await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-
-    shell.intend(Intent::ReadMenu(MenuId::Mailbox));
-
-    let read = shell.until(is_menu).await;
-    let row = |text: &str, tone, item: &str| MenuRow {
-        text: text.to_string(),
-        tone,
-        enter: Some(MenuAct::OpenSession {
-            session: "s1".to_string(),
-        }),
-        d: Some(MenuAct::Dismiss {
-            item: item.to_string(),
-        }),
-        more: Vec::new(),
-    };
-    let rows = vec![
-        row(" ! ask: i2 title", Tone::Warn, "i2"),
-        row(" · finished: i1 title", Tone::Plain, "i1"),
-    ];
-    let listed = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(rows),
-    };
-    assert_eq!(read.last(), Some(&listed));
-}
-
 /// The installed workflows are read from the home alone.
 #[tokio::test]
 async fn a_menu_without_work_says_why() {
     let off: Result<Work, String> = Err("no runtime recorded".to_string());
     let home = tempfile::tempdir().unwrap();
 
-    let mailbox = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Mailbox).await;
+    let tasks = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Tasks).await;
     let installed = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Workflows).await;
 
-    assert_eq!(mailbox, Err("no runtime recorded".to_string()));
+    assert_eq!(tasks, Err("no runtime recorded".to_string()));
     assert_eq!(installed, Ok(Vec::new()));
-}
-
-fn dismiss_from_the_mailbox(item: &str) -> Intent {
-    Intent::Act {
-        menu: MenuId::Mailbox,
-        act: MenuAct::Dismiss {
-            item: item.to_string(),
-        },
-    }
 }
 
 /// One open item of `kind` and `action` in session `s1` of the served node, titled `title`,
@@ -3431,27 +3675,27 @@ async fn filed(
         parent_item_id: None,
         deadline_at: None,
     };
-    let root = gents_session::test_support::lineage_fixtures::fixture_signer();
-    let binding = gents_host::test_support::fixture_agent_named("engineer");
-    let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
-    let actor = ::identity::Did::new(agent.did()).unwrap();
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        actor,
-        agent.as_ref(),
-    );
-    let access = access.unwrap();
+    let access = engineer(node);
     // The runtime projects an Agent's baseline from its live document; no runtime runs here.
     let runtime = ::identity::Did::new(OWNER).unwrap();
     let runtime = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime);
     let baseline = gents_store::identity::GrantSet::AgentBaseline;
-    let agent_did = ::identity::Did::new(agent.did()).unwrap();
+    let agent_did = ::identity::Did::new(access.actor_did().unwrap()).unwrap();
     baseline.grant(&runtime, &agent_did).await.unwrap();
     let close = gents_session::session::mailbox::MAILBOX_CLOSE_COLLECTIONS;
     let item = gents_session::session::mailbox::stamp_create_with_access(
         node, &access, &context, args, close,
     );
     item.await.unwrap().doc_id
+}
+
+/// The served node's agent `engineer`, writing as the runtime writes for it.
+fn engineer(node: &Arc<defra_node::Node>) -> ConfigAccess {
+    let root = gents_session::test_support::lineage_fixtures::fixture_signer();
+    let binding = gents_host::test_support::fixture_agent_named("engineer");
+    let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
+    let actor = ::identity::Did::new(agent.did()).unwrap();
+    ConfigAccess::local_managed_agent(node.clone(), actor, agent.as_ref()).unwrap()
 }
 
 /// The shell on `node`, served as `served` serves one, once its runtime says its agent
@@ -3470,37 +3714,43 @@ async fn shell_on_served(node: &Arc<defra_node::Node>, work: Work) -> Shell {
 
 #[tokio::test]
 async fn an_act_notices_and_rereads_its_menu() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
-    let item = filed(
-        &node,
-        &work,
-        "i1 title",
-        MailboxKind::Finished,
-        MailboxAction::Ack,
-    )
-    .await;
-    let access = work.access();
     let shell = shell_on_served(&node, work).await;
 
-    shell.intend(dismiss_from_the_mailbox(&item));
+    shell.intend(Intent::Act {
+        menu: MenuId::Skills,
+        act: MenuAct::SetEnabled {
+            doc: Doc::Skill,
+            id: "review".into(),
+            label: "Review".into(),
+            enabled: false,
+        },
+    });
 
-    let reread = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(Vec::new()),
+    let told = shell.until(is_menu).await;
+    let [Update::Notice(notice), Update::Menu {
+        menu: MenuId::Skills,
+        rows: Ok(rows),
+    }] = &told[..]
+    else {
+        panic!("{told:?}");
     };
+    assert_eq!(notice, "Review is off");
+    let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
     assert_eq!(
-        shell.until(is_menu).await,
-        [Update::Notice("dismissed".to_string()), reread]
+        texts,
+        [
+            " + New skill",
+            " ● lint   0 tools",
+            " ○ Review   2 tools · disabled"
+        ]
     );
-    let stored = gents_session::operations::mailbox::get(&access, &item).await;
-    assert_eq!(stored.unwrap().status, "dismissed");
     shell.close().await;
     node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
-async fn a_refused_act_notices_why_and_rereads() {
+async fn a_refused_dismiss_notices_the_owners_words_and_writes_nothing() {
     let fake = with_mailbox(|query| {
         let mut question = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
         question["payload"] = json!(r#"{"version":2}"#);
@@ -3510,29 +3760,15 @@ async fn a_refused_act_notices_why_and_rereads() {
     let shell = open_shell(fake.work());
     shell.ready().await;
 
-    shell.intend(dismiss_from_the_mailbox("i1"));
+    shell.intend(Intent::Dismiss { item: "i1".into() });
 
-    let read = shell.until(is_menu).await;
-    let [Update::Notice(why), reread] = &read[..] else {
-        panic!("{read:?}");
+    let is_notice = |update: &Update| matches!(update, Update::Notice(_));
+    let told = shell.until(is_notice).await;
+    let Some(Update::Notice(why)) = told.last() else {
+        unreachable!()
     };
-    assert!(why.starts_with("could not dismiss it: "), "{why}");
-    let still_open = MenuRow {
-        text: " ! ask: i1 title".to_string(),
-        tone: Tone::Warn,
-        enter: Some(MenuAct::OpenSession {
-            session: "s1".to_string(),
-        }),
-        d: Some(MenuAct::Dismiss {
-            item: "i1".to_string(),
-        }),
-        more: Vec::new(),
-    };
-    let listed = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(vec![still_open]),
-    };
-    assert_eq!(reread, &listed);
+    let owners = "reply to this question through its original item";
+    assert!(why.starts_with(owners), "{why}");
     let wrote = fake
         .queries()
         .iter()

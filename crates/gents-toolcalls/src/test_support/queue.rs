@@ -212,6 +212,15 @@ impl CanonicalBackgroundFixture {
         &mut self,
         notification_content: &str,
     ) -> anyhow::Result<ToolNotificationPublication> {
+        self.prepare_notification_at(notification_content, self.claimed_at)
+            .await
+    }
+
+    pub async fn prepare_notification_at(
+        &mut self,
+        notification_content: &str,
+        wall_observation: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<ToolNotificationPublication> {
         let turn = self.next_turn;
         self.next_turn += 1;
         self.writer
@@ -231,8 +240,8 @@ impl CanonicalBackgroundFixture {
                 id: native_id.clone(),
                 call_id: Some(format!("fixture-provider-call-{turn}")),
                 function: ToolFunction::new(
-                    gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into(),
-                    serde_json::json!({"tool_name": "fixture", "args": {}}),
+                    gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
+                    serde_json::json!({"argv": ["spawn", "fixture"], "options": {"arguments": {}}}),
                 ),
                 signature: None,
                 additional_params: None,
@@ -271,6 +280,26 @@ impl CanonicalBackgroundFixture {
         let binding = tool
             .tool_output_binding()
             .context("accepted fixture tool has output binding")?;
+        if wall_observation > deadline {
+            use crate::call::lifecycle::delivery::{
+                append_tool_output_at, ToolOutputAppendRejection,
+            };
+            let refusal = append_tool_output_at(
+                &binding,
+                notification_content,
+                self.claimed_at,
+                wall_observation,
+            )
+            .await
+            .expect_err("an observation past the accepted deadline");
+            assert!(
+                matches!(
+                    ToolOutputAppendRejection::in_failure(&refusal),
+                    Some(ToolOutputAppendRejection::DeadlineExceeded)
+                ),
+                "{refusal:#}"
+            );
+        }
         // The append checks its observation time against the accepted deadline,
         // which the claim set from the wall clock. Observing it at the claim
         // instant keeps fixture setup time out of the deadline the test

@@ -1,7 +1,7 @@
 use super::*;
 use agent::admit;
 use gents_documents::{validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyPlan};
-use gents_documents::{Agent, AgentContext, BashTools, BuiltInTools, FileTools, HostTools, Tools};
+use gents_documents::{Agent, AgentContext, BashTools, FileTools, HostTools, Tools};
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::operations::agent::{
     AgentCreateInput, AgentMemoryShare, AgentOmittedCapability, AgentOperationError,
@@ -19,7 +19,7 @@ use super::agent_clone::{
 };
 #[cfg(any(test, feature = "test-fixtures"))]
 use super::agent_entry::agent_apply;
-use super::agent_params::{create_params, put_params, requested_operation};
+use super::agent_params::{create_params, put_params};
 
 pub(crate) use super::agent_entry::{
     model_agent_apply, model_agent_create, model_agent_create_preview, model_agent_outcome,
@@ -27,7 +27,7 @@ pub(crate) use super::agent_entry::{
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use super::agent_entry::{model_agent_mutate, model_agent_preview};
 pub use super::agent_params::receipt_text;
-pub(crate) use super::agent_params::recovery_for;
+pub(crate) use super::agent_params::{recovery_for, requested_operation};
 
 /// A materializer failure: the operation's own refusal, or another owner's
 /// failure on its way through. Keeping the two apart lets each front end
@@ -423,10 +423,7 @@ pub(super) async fn agent_apply_in_txn(
     let mut prompt_warning = None;
     let mut experience_changes = Vec::new();
     let mut memory = None;
-    let clone_source = match &op {
-        agent::AgentOperation::Create(input) => input.clone_from.clone(),
-        _ => None,
-    };
+    let mut clone_memory_source = None;
     match &op {
         agent::AgentOperation::Create(input) if args.context_id.is_present() => {
             admit(
@@ -495,6 +492,15 @@ pub(super) async fn agent_apply_in_txn(
                 None => None,
             };
             let is_clone = operation == "clone";
+            if is_clone
+                && tools
+                    .as_ref()
+                    .and_then(|tools| tools.built_ins.as_ref())
+                    .and_then(|built_ins| built_ins.enable_memory_tool)
+                    .unwrap_or(false)
+            {
+                clone_memory_source = input.clone_from.clone();
+            }
             let source_overrides = tools
                 .as_ref()
                 .filter(|_| is_clone)
@@ -536,10 +542,6 @@ pub(super) async fn agent_apply_in_txn(
                         }),
                         ..Default::default()
                     }),
-                    built_ins: Some(BuiltInTools {
-                        enable_context_budget: Some(true),
-                        ..Default::default()
-                    }),
                     ..Default::default()
                 });
             }
@@ -553,101 +555,96 @@ pub(super) async fn agent_apply_in_txn(
             if args.enable_lsp.is_some() || args.network_mode.is_some() {
                 tools.get_or_insert_with(Tools::default);
             }
-            if let Some(mut tools) = tools {
-                tools.tools_id = format!("{id}:tools");
-                admit(
-                    !refs.documents().any(|((c, key), _)| {
-                        *c == gents_store::collection::Collection::Tools && key == &tools.tools_id
-                    }),
-                    AgentOperationError::GeneratedToolsIdExists,
-                )?;
-                tools.node_did = owner.to_owned();
-                let policy = crate::surface::load_workspace_root_policy_in_txn(
-                    txn,
-                    ceiling.root.as_deref(),
-                    owner,
-                )
-                .await?;
-                let stored_root = if args.root.is_present() {
-                    None
-                } else {
-                    tools.host.as_ref().and_then(|host| host.root.clone())
-                };
-                crate::surface::canonicalize_tools_root(
-                    &mut tools,
-                    &policy,
-                    stored_root.as_deref(),
-                )?;
-                apply_tool_grant_selection(&mut tools, args.enable_lsp, args.network_mode);
-                if let Some(source) = source_overrides {
-                    let requested = [
-                        args.root.is_present(),
-                        args.network_mode.is_some(),
-                        args.enable_lsp.is_some(),
-                    ];
-                    for (((name, before), (_, after)), requested) in source
-                        .into_iter()
-                        .zip(clone_override_values(&tools))
-                        .zip(requested)
-                    {
-                        if override_reported(requested, before != after) {
-                            overridden_on_request.push(format!(
-                                "{name}: overridden on request (source value: {before})"
-                            ));
-                        }
+            let mut tools = tools.unwrap_or_default();
+            tools.tools_id = format!("{id}:tools");
+            admit(
+                !refs.documents().any(|((c, key), _)| {
+                    *c == gents_store::collection::Collection::Tools && key == &tools.tools_id
+                }),
+                AgentOperationError::GeneratedToolsIdExists,
+            )?;
+            tools.node_did = owner.to_owned();
+            let policy = crate::surface::load_workspace_root_policy_in_txn(
+                txn,
+                ceiling.root.as_deref(),
+                owner,
+            )
+            .await?;
+            let stored_root = if args.root.is_present() {
+                None
+            } else {
+                tools.host.as_ref().and_then(|host| host.root.clone())
+            };
+            crate::surface::canonicalize_tools_root(&mut tools, &policy, stored_root.as_deref())?;
+            apply_tool_grant_selection(&mut tools, args.enable_lsp, args.network_mode);
+            if let Some(source) = source_overrides {
+                let requested = [
+                    args.root.is_present(),
+                    args.network_mode.is_some(),
+                    args.enable_lsp.is_some(),
+                ];
+                for (((name, before), (_, after)), requested) in source
+                    .into_iter()
+                    .zip(clone_override_values(&tools))
+                    .zip(requested)
+                {
+                    if override_reported(requested, before != after) {
+                        overridden_on_request.push(format!(
+                            "{name}: overridden on request (source value: {before})"
+                        ));
                     }
                 }
-                if let (true, Some(dropped)) = (report.self_config_not_copied, dropped_self_config)
-                {
-                    not_copied.push(AgentOmittedCapability::new(
-                        "self_config",
-                        &json!({"tools_id": tools.tools_id, "node_did": owner, "self_config": dropped}),
-                        home,
-                    ));
-                }
-                if report.prompt_warning {
-                    prompt_warning = Some("The cloned prompt names config, but the clone does not have self_config. To grant it, run not_copied[0].grant_command against the intended node.".to_owned());
-                }
-                // A new Agent DID holds no WorkspaceRoot relationship yet.
-                let published =
-                    match crate::surface::tools_root_reader_in_txn(txn, owner, &policy, &tools)
-                        .await?
-                    {
-                        crate::surface::ToolRootReader::NotNeeded => None,
-                        crate::surface::ToolRootReader::Published(root) => Some(Some(root)),
-                        crate::surface::ToolRootReader::Unpublished(_) => Some(None),
-                    };
-                if let Some(published) = published {
-                    root_access = Some(crate::surface::reader_grant_step(
-                        &id,
-                        published.as_deref(),
-                        home,
-                        true,
-                    ));
-                }
-                validate_tool_network_selection(args.network_mode)?;
-                context.tools_id = Some(tools.tools_id.clone());
-                if let Some(held) = caller.held {
-                    let candidate = serde_json::to_value(&tools)?;
-                    ops::guard_tools_keep_grants(
-                        held,
-                        None,
-                        candidate
-                            .as_object()
-                            .ok_or(AgentOperationError::ObjectRequired("Tools"))?,
-                    )
-                    .map_err(|source| {
-                        AgentOperationError::CloneSourceGrantNotHeld {
-                            from: input.clone_from.clone().unwrap_or_default(),
-                            source: source.into(),
-                        }
-                    })?;
-                }
-                documents.push(replacement(
-                    gents_store::collection::Collection::Tools,
-                    tools,
-                )?);
             }
+            if let (true, Some(dropped)) = (report.self_config_not_copied, dropped_self_config) {
+                not_copied.push(AgentOmittedCapability::new(
+                    "self_config",
+                    &json!({"tools_id": tools.tools_id, "node_did": owner, "self_config": dropped}),
+                    home,
+                ));
+            }
+            if report.prompt_warning {
+                prompt_warning = Some("The cloned prompt names config, but the clone does not have self_config. To grant it, run not_copied[0].grant_command against the intended node.".to_owned());
+            }
+            // A new Agent DID holds no WorkspaceRoot relationship yet.
+            let published = match crate::surface::tools_root_reader_in_txn(
+                txn, owner, &policy, &tools,
+            )
+            .await?
+            {
+                crate::surface::ToolRootReader::NotNeeded => None,
+                crate::surface::ToolRootReader::Published(root) => Some(Some(root)),
+                crate::surface::ToolRootReader::Unpublished(_) => Some(None),
+            };
+            if let Some(published) = published {
+                root_access = Some(crate::surface::reader_grant_step(
+                    &id,
+                    published.as_deref(),
+                    home,
+                    true,
+                ));
+            }
+            validate_tool_network_selection(args.network_mode)?;
+            context.tools_id = Some(tools.tools_id.clone());
+            if let Some(held) = caller.held {
+                let candidate = serde_json::to_value(&tools)?;
+                ops::guard_tools_keep_grants(
+                    held,
+                    None,
+                    candidate
+                        .as_object()
+                        .ok_or(AgentOperationError::ObjectRequired("Tools"))?,
+                )
+                .map_err(|source| {
+                    AgentOperationError::CloneSourceGrantNotHeld {
+                        from: input.clone_from.clone().unwrap_or_default(),
+                        source: source.into(),
+                    }
+                })?;
+            }
+            documents.push(replacement(
+                gents_store::collection::Collection::Tools,
+                tools,
+            )?);
             doc = serde_json::from_value(
                 json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags}),
             )?;
@@ -799,7 +796,7 @@ pub(super) async fn agent_apply_in_txn(
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
-        if let Some(source) = clone_source.as_deref() {
+        if let Some(source) = clone_memory_source.as_deref() {
             stage_memory_share(txn, owner, &id, source).await?;
             memory = Some(AgentMemoryShare {
                 carry_call: format!("memory carry from_agent={source}"),

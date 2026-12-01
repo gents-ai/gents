@@ -21,7 +21,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                         name: format!("recovery-closeout-{name}"),
                         real_identity: true,
                         await_mode: AwaitMode::Background,
-                        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+                        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
                         start_running: true,
                         composition: crate::lifecycle_hooks::composition(),
                         ..Default::default()

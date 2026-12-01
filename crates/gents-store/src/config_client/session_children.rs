@@ -10,9 +10,8 @@ use crate::graphql::escape_graphql_string;
 pub use ownership::without_child_relationship_repair;
 pub mod ownership;
 pub use ownership::{
-    publish_agent_session_child_relationships_with_access,
-    publish_output_segment_relationships_with_access,
-    recover_agent_session_child_relationships_with_access,
+    publish_session_children_with_access, recover_agent_session_child_relationships_with_access,
+    SessionChildCollection, SessionChildTarget,
 };
 
 /// Capture the physical session while creating a child so its creator can

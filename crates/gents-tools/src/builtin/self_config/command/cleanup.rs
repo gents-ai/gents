@@ -127,7 +127,7 @@ impl ConfigCommandTool {
                 }
             }
         } else {
-            delete::delete(
+            let receipt = delete::delete(
                 &access,
                 "self_config.cleanup_remove",
                 &owner,
@@ -137,7 +137,35 @@ impl ConfigCommandTool {
                 &policy,
             )
             .await
-            .map_err(|error| delete_failure(error, &targets))?
+            .map_err(|error| delete_failure(error, &targets))?;
+            if let Some(store) = self.plugins.store_writer() {
+                let plugin_source_ids: Vec<String> = targets
+                    .iter()
+                    .filter(|(_, target, _)| *target == SelfConfigTarget::PluginSource)
+                    .map(|(_, _, id)| id.clone())
+                    .collect();
+                if !plugin_source_ids.is_empty() {
+                    let home = store.home().to_owned();
+                    tokio::task::spawn_blocking(move || {
+                        for id in plugin_source_ids {
+                            if let Err(error) =
+                                gents_pack::pack::authoring::remove_plugin_source_build_root(
+                                    &home, &id,
+                                )
+                            {
+                                tracing::warn!(
+                                    plugin = %id,
+                                    error = %format!("{error:#}"),
+                                    "PluginSource deleted, but removing its build directory failed"
+                                );
+                            }
+                        }
+                    })
+                    .await
+                    .context("cleaning up deleted plugin source build directories")?;
+                }
+            }
+            receipt
         };
         let receipt_targets = receipt
             .targets

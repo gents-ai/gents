@@ -263,8 +263,15 @@ where
             request_token.clone(),
             shutdown.clone(),
         );
+        let unrestricted_run = request.input.unrestricted_run;
+        let approval_home = gents_tools::plugin::approval::workspace::approval_gate_active(
+            self.approval_home.is_some(),
+            unrestricted_run,
+        )
+        .then_some(self.approval_home.as_deref())
+        .flatten();
         let approval_context = gents_tools::plugin::approval::workspace::for_request(
-            self.approval_home.as_deref(),
+            approval_home,
             &request.node_did,
             request.requester_did.as_deref(),
             &agent_did,
@@ -298,6 +305,7 @@ where
                 workspace: Default::default(),
                 interactive: request.execution_origin.as_deref() == Some("interactive"),
                 approval: approval_context,
+                unrestricted_run,
             },
         );
         let enclosing = match &rebinding {
@@ -514,6 +522,15 @@ pub(super) mod tests {
         assert!(
             reason.contains("built-in default"),
             "must name the default provenance: {reason}"
+        );
+        assert!(
+            !reason.contains("AgentBuilder"),
+            "must not leak Rust internals: {reason}"
+        );
+        assert!(
+            reason.contains("InferenceExecution")
+                && reason.contains(r#"config ["help","execution"]"#),
+            "must point to InferenceExecution via config: {reason}"
         );
     }
 

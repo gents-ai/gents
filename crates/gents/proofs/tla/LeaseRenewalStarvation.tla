@@ -2,6 +2,7 @@
 \* lean: none
 \* crates: gents-session, gents-loop
 \* models: RequestExecutionLease.renewalDue
+\* traces: violates
 \* One request's execution lease, its owner and its renewal task on the
 \* owner's runtime, beside the wall clock (#3704).
 \*
@@ -16,11 +17,11 @@
 \* `Publish` stands for both. Output never renews the lease (Lean
 \* `append_output_is_identity_and_never_renews`).
 \*
-\* The renewal task polls every quarter lease (`renewal_poll_interval`, with
-\* missed ticks skipped). A poll renews once half a lease or less remains
-\* (`authorize_renewal`, Lean `renewalDue`) and ends the task as lost when it
-\* finds the deadline passed (`renew_in_transaction`). Once the deadline has
-\* passed, recovery may install a fresh generation (Lean
+\* The renewal task sleeps until `renewalDue` (`deadline - RenewalInterval`,
+\* with `RenewalInterval = Lease \div 2`). A wake renews once half a lease or
+\* less remains (`authorize_renewal`, Lean `renewalDue`) and ends the task as
+\* lost when it finds the deadline passed (`renew_in_transaction`). Once the
+\* deadline has passed, recovery may install a fresh generation (Lean
 \* `expired_recovery_enabled`).
 \*
 \* The owner also runs one synchronous step of its own: work that does not
@@ -93,7 +94,6 @@ ASSUME /\ Lease \in Nat \ {0}
        /\ SyncOffRuntime \in BOOLEAN
        /\ FenceDeadline \in BOOLEAN
 
-PollEvery == Lease \div 4
 RenewalInterval == Lease \div 2
 
 VARIABLES
@@ -104,13 +104,12 @@ VARIABLES
   syncTicks, \* ticks the running synchronous step has taken
   gen,       \* owning generation: 0 unclaimed, 1 the owner, 2 a recovery
   deadline,  \* execution_lease_expires_at
-  claimedAt, \* when the renewal ticker started
-  nextPoll,  \* next renewal poll
+  nextPoll,  \* next scheduled renewal wake (`renewalDue`)
   renewing,  \* the renewal task has not ended as lost
   outcome,   \* publication: "none" | "accepted" | "rejected"
   live       \* ghost: the lease was the owner's and live at the acceptance
 
-vars == <<now, pc, ret, synced, syncTicks, gen, deadline, claimedAt, nextPoll,
+vars == <<now, pc, ret, synced, syncTicks, gen, deadline, nextPoll,
           renewing, outcome, live>>
 
 TypeOK ==
@@ -121,8 +120,7 @@ TypeOK ==
   /\ syncTicks \in 0..MaxSync
   /\ gen \in 0..2
   /\ deadline \in 0..(Horizon + Lease)
-  /\ claimedAt \in 0..Horizon
-  /\ nextPoll \in 0..(Horizon + PollEvery)
+  /\ nextPoll \in 0..(Horizon + RenewalInterval)
   /\ renewing \in BOOLEAN
   /\ outcome \in {"none", "accepted", "rejected"}
   /\ live \in BOOLEAN
@@ -135,7 +133,6 @@ Init ==
   /\ syncTicks = 0
   /\ gen = 0
   /\ deadline = 0
-  /\ claimedAt = 0
   /\ nextPoll = 0
   /\ renewing = FALSE
   /\ outcome = "none"
@@ -148,15 +145,14 @@ PollDue == renewing /\ now >= nextPoll
 
 LeaseLive == gen = 1 /\ now < deadline
 
-\* `claim_at`: the lease and its renewal ticker start together.
+\* `claim_at`: the lease and its renewal task start together, sleeping until `renewalDue`.
 Claim ==
   /\ pc = "init"
   /\ SyncInsideLease \/ synced
   /\ pc' = "claimed"
   /\ gen' = 1
   /\ deadline' = now + Lease
-  /\ claimedAt' = now
-  /\ nextPoll' = now + PollEvery
+  /\ nextPoll' = deadline' - RenewalInterval
   /\ renewing' = TRUE
   /\ UNCHANGED <<now, ret, synced, syncTicks, outcome, live>>
 
@@ -166,14 +162,14 @@ SyncStart ==
   /\ ret' = pc
   /\ pc' = "syncing"
   /\ syncTicks' = 0
-  /\ UNCHANGED <<now, synced, gen, deadline, claimedAt, nextPoll, renewing,
+  /\ UNCHANGED <<now, synced, gen, deadline, nextPoll, renewing,
                  outcome, live>>
 
 SyncEnd ==
   /\ pc = "syncing"
   /\ pc' = ret
   /\ synced' = TRUE
-  /\ UNCHANGED <<now, ret, syncTicks, gen, deadline, claimedAt, nextPoll,
+  /\ UNCHANGED <<now, ret, syncTicks, gen, deadline, nextPoll,
                  renewing, outcome, live>>
 
 \* `publish_provider_turn_with_time`: the generation always fences, the
@@ -186,15 +182,12 @@ Publish ==
                   THEN "accepted"
                   ELSE "rejected"
   /\ live' = LeaseLive
-  /\ UNCHANGED <<now, ret, synced, syncTicks, gen, deadline, claimedAt,
+  /\ UNCHANGED <<now, ret, synced, syncTicks, gen, deadline,
                  nextPoll, renewing>>
-
-\* The ticker skips missed ticks and stays aligned to its start.
-NextAligned == claimedAt + (((now - claimedAt) \div PollEvery) + 1) * PollEvery
 
 \* `renew_in_transaction`: lost on a passed deadline or a foreign
 \* generation, skipped before the renewal is due, otherwise the deadline
-\* moves a full lease ahead of the clock.
+\* moves a full lease ahead of the clock and sleeps until the next `renewalDue`.
 Poll ==
   /\ PollDue
   /\ WorkerFree
@@ -204,16 +197,16 @@ Poll ==
        ELSE /\ deadline' = IF now + RenewalInterval >= deadline
                              THEN now + Lease
                              ELSE deadline
-            /\ nextPoll' = NextAligned
+            /\ nextPoll' = deadline' - RenewalInterval
             /\ UNCHANGED renewing
-  /\ UNCHANGED <<now, pc, ret, synced, syncTicks, gen, claimedAt, outcome, live>>
+  /\ UNCHANGED <<now, pc, ret, synced, syncTicks, gen, outcome, live>>
 
 \* Recovery of an expired lease installs a fresh generation.
 Recover ==
   /\ gen = 1
   /\ now >= deadline
   /\ gen' = 2
-  /\ UNCHANGED <<now, pc, ret, synced, syncTicks, deadline, claimedAt,
+  /\ UNCHANGED <<now, pc, ret, synced, syncTicks, deadline,
                  nextPoll, renewing, outcome, live>>
 
 \* The clock does not pass a due poll that a free worker can run, and the
@@ -224,7 +217,7 @@ Tick ==
   /\ pc = "syncing" => syncTicks < MaxSync
   /\ now' = now + 1
   /\ syncTicks' = IF pc = "syncing" THEN syncTicks + 1 ELSE syncTicks
-  /\ UNCHANGED <<pc, ret, synced, gen, deadline, claimedAt, nextPoll,
+  /\ UNCHANGED <<pc, ret, synced, gen, deadline, nextPoll,
                  renewing, outcome, live>>
 
 Next ==

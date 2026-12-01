@@ -1,9 +1,7 @@
 use anyhow::Result;
 use gents_protocol::tool_names::{
-    AGENT_INTERRUPT_TOOL_NAME, AGENT_LIST_TOOL_NAME, AGENT_MESSAGE_TOOL_NAME, AGENT_NEW_TOOL_NAME,
-    CANCEL_PROCESS_TOOL_NAME, CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME,
-    LIST_PROCESSES_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES, READ_PROCESS_TOOL_NAME,
-    SESSION_HISTORY_TOOL_NAME, SPAWN_PROCESS_TOOL_NAME, WAIT_PROCESS_TOOL_NAME,
+    AGENT_TOOL_NAMES, CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME,
+    META_TOOL_NAMES, PROCESS_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
 };
 
 /// `name` is trimmed at deserialization; the field name is interpolated verbatim
@@ -176,6 +174,11 @@ pub struct WriteToolDecl {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub output_obligation: Option<WriteToolOutputObligation>,
+    /// Upsert keys: a write updates the document whose key fields equal the
+    /// input's, or creates one when none does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub key_fields: Option<Vec<String>>,
 }
 
 #[derive(
@@ -288,6 +291,8 @@ impl<'de> serde::Deserialize<'de> for WriteToolDecl {
             fields: Vec<WriteToolField>,
             #[serde(default)]
             output_obligation: Option<WriteToolOutputObligation>,
+            #[serde(default)]
+            key_fields: Option<Vec<String>>,
         }
         let raw = Raw::deserialize(deserializer)?;
         Ok(WriteToolDecl {
@@ -297,6 +302,9 @@ impl<'de> serde::Deserialize<'de> for WriteToolDecl {
             description: raw.description,
             fields: raw.fields,
             output_obligation: raw.output_obligation,
+            key_fields: raw
+                .key_fields
+                .map(|keys| keys.iter().map(|key| key.trim().to_string()).collect()),
         })
     }
 }
@@ -320,6 +328,12 @@ impl WriteToolDecl {
             gents_store::graphql::validate_graphql_name(&field.name).map_err(|error| {
                 anyhow::anyhow!("invalid field[{index}] name {:?}: {error}", field.name)
             })?;
+            if field.name.trim() == crate::SIGNER_FIELD {
+                anyhow::bail!(
+                    "field[{index}] {} is read from the document's signature and cannot be written",
+                    crate::SIGNER_FIELD
+                );
+            }
             if field.fill.is_some() && field.required {
                 anyhow::bail!(
                     "field[{index}] {:?} is runtime-filled and cannot be required",
@@ -329,6 +343,19 @@ impl WriteToolDecl {
             if field.name == "requester_did" && field.fill.is_none() {
                 anyhow::bail!(
                     "field[{index}] requester_did is node identity and must be runtime-filled"
+                );
+            }
+        }
+        if let Some(keys) = &self.key_fields {
+            anyhow::ensure!(!keys.is_empty(), "key_fields must name at least one field");
+            for (index, key) in keys.iter().enumerate() {
+                anyhow::ensure!(
+                    self.fields.iter().any(|field| field.name == *key),
+                    "key_fields[{index}] {key:?} is not one of the declared fields"
+                );
+                anyhow::ensure!(
+                    !keys[..index].contains(key),
+                    "key_fields[{index}] {key:?} is named twice"
                 );
             }
         }
@@ -432,17 +459,6 @@ pub(crate) fn validate_write_tool_declarations(
 pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
     let name = name.trim();
 
-    const AGENT_TOOL_NAMES: &[&str] = &[
-        AGENT_NEW_TOOL_NAME,
-        AGENT_MESSAGE_TOOL_NAME,
-        AGENT_INTERRUPT_TOOL_NAME,
-        AGENT_LIST_TOOL_NAME,
-        SPAWN_PROCESS_TOOL_NAME,
-        WAIT_PROCESS_TOOL_NAME,
-        LIST_PROCESSES_TOOL_NAME,
-        READ_PROCESS_TOOL_NAME,
-        CANCEL_PROCESS_TOOL_NAME,
-    ];
     const SINGLETON_TOOL_NAMES: &[&str] = &[
         DEFRA_QUERY_TOOL_NAME,
         gents_protocol::plugin::WRITE_TOOL_NAME,
@@ -450,15 +466,14 @@ pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
         SESSION_HISTORY_TOOL_NAME,
         MEMORY_TOOL_NAME,
         gents_protocol::tool_names::SCHEMA_TOOL_NAME,
-        gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
     ];
 
     gents_protocol::tool_names::NATIVE_TOOL_NAMES.contains(&name)
         || name == gents_protocol::tool_names::LSP_TOOL_NAME
         || META_TOOL_NAMES.contains(&name)
         || AGENT_TOOL_NAMES.contains(&name)
+        || PROCESS_TOOL_NAMES.contains(&name)
         || SINGLETON_TOOL_NAMES.contains(&name)
         || gents_protocol::tool_names::SELF_CONFIG_TOOL_NAMES.contains(&name)
 }

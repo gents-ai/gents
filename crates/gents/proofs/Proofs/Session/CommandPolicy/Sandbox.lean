@@ -61,24 +61,17 @@ theorem unrestricted_preserves_execution_root (configured full within : Bool) :
 def selectSandbox
     (support : RuntimeSupport)
     (mode : ExecutionMode) : SandboxDecision :=
-  match mode with
-  | .readOnly =>
-      if support.workspaceWriteSandboxEnforced then
-        .selected .macosSeatbeltReadOnly
-      else
-        .selected .policyReadOnly
-  | .unrestricted => .selected .unsandboxedUnrestricted
-  | .workspaceWrite =>
-      if support.workspaceWriteSandboxEnforced then
-        .selected .macosSeatbelt
-      else
-        .denied .workspaceWriteSandboxUnavailable
-
-  | .artifactWrite =>
-      if support.workspaceWriteSandboxEnforced then
-        .selected .macosSeatbelt
-      else
-        .denied .artifactWriteSandboxUnavailable
+  match mode, support.sandboxBackend with
+  | .readOnly, .macosSeatbelt => .selected .macosSeatbeltReadOnly
+  | .readOnly, .linuxLandlock => .selected .linuxLandlockReadOnly
+  | .readOnly, .none => .selected .policyReadOnly
+  | .unrestricted, _ => .selected .unsandboxedUnrestricted
+  | .workspaceWrite, .macosSeatbelt => .selected .macosSeatbelt
+  | .workspaceWrite, .linuxLandlock => .selected .linuxLandlock
+  | .workspaceWrite, .none => .denied .workspaceWriteSandboxUnavailable
+  | .artifactWrite, .macosSeatbelt => .selected .macosSeatbelt
+  | .artifactWrite, .linuxLandlock => .selected .linuxLandlock
+  | .artifactWrite, .none => .denied .artifactWriteSandboxUnavailable
 
 /-- A read-only command reads the workspace and the host; reaching the network
 is a read only for the commands whose purpose it is: `curl` fetches a URL and
@@ -107,8 +100,10 @@ open for writing is `/dev/null`; it may inspect every process, which `lsof` and
 other diagnostics need, but signal only its own. -/
 def seatbeltProfile (sandbox : SandboxKind) (network : Bool) : Option SeatbeltProfile :=
   match sandbox with
-  | .macosSeatbelt => some { writes := .writableRoot, network, processInfo := .sameSandbox }
-  | .macosSeatbeltReadOnly => some { writes := .nothing, network, processInfo := .all }
+  | .macosSeatbelt | .linuxLandlock =>
+      some { writes := .writableRoot, network, processInfo := .sameSandbox }
+  | .macosSeatbeltReadOnly | .linuxLandlockReadOnly =>
+      some { writes := .nothing, network, processInfo := .all }
   | .policyReadOnly | .unsandboxedUnrestricted => none
 
 /-- The kernel profile a command runs under: the selected sandbox's profile with
@@ -136,5 +131,37 @@ theorem contained_commands_protect_credentials
   | readOnly => decide
   | workspaceWrite => decide
   | artifactWrite => decide
+
+/-- Effective command execution mode when a request runs under
+`unrestrictedRun` (`gents --yolo`).
+
+Decision (gents#3629): `--yolo` reuses the Engineer itself and disables
+command sandboxing for that run without mutating its persisted `Tools`
+document. Write-capable sandboxed commands (`workspaceWrite`) run
+`unrestricted` (unsandboxed); `readOnly` and `artifactWrite` retain their own
+modes so `--yolo` never widens a read-only tool or breaks an artifact grant. -/
+def effectiveModeForRun (mode : ExecutionMode) (unrestrictedRun : Bool) : ExecutionMode :=
+  match mode, unrestrictedRun with
+  | .workspaceWrite, true => .unrestricted
+  | mode, _ => mode
+
+theorem normal_run_keeps_configured_mode (mode : ExecutionMode) :
+    effectiveModeForRun mode false = mode := by
+  cases mode <;> rfl
+
+theorem unrestricted_run_lifts_workspace_write_sandbox :
+    effectiveModeForRun .workspaceWrite true = .unrestricted := rfl
+
+theorem unrestricted_run_preserves_read_only :
+    effectiveModeForRun .readOnly true = .readOnly := rfl
+
+theorem unrestricted_run_preserves_artifact_write :
+    effectiveModeForRun .artifactWrite true = .artifactWrite := rfl
+
+theorem unrestricted_run_selects_unsandboxed_for_workspace_write (support : RuntimeSupport) :
+    selectSandbox support (effectiveModeForRun .workspaceWrite true) =
+      .selected .unsandboxedUnrestricted := by
+  cases support with
+  | mk backend => cases backend <;> rfl
 
 end CommandPolicy

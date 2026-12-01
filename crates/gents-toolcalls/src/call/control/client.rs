@@ -507,7 +507,7 @@ async fn claim_inner(
                     let receipt = signed_receipt(intent, gents_protocol::process_control::ToolControlReceiptOutcome::Rejected, &signer).await?;
                     txn.execute_with_variables(
                         "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "receipt_json": receipt}}),
+                        &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "receipt_json": receipt, "settled": true}}),
                     ).await?;
                     txn.execute_with_variables(
                         &format!(r#"mutation($input: AgentToolControlMutationInputArg!) {{ update_AgentToolControl(docID: "{}", input: $input) {{ _docID }} }}"#, escape_graphql_string(doc_id)),
@@ -525,7 +525,7 @@ async fn claim_inner(
                 }
                 let created = txn.execute_with_variables(
                     "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str()}}),
+                    &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "settled": false}}),
                 ).await?;
                 {
                     use gents_protocol::document_query::{fields::agent_tool_control as fields, Input, Update};
@@ -782,7 +782,7 @@ pub async fn execute_claimed(
                 if let Some(existing) = row["receipt_json"].as_str() { return Ok(existing.to_owned()); }
                 txn.execute_with_variables(
                     &format!(r#"mutation($input: AgentToolControlClaimMutationInputArg!) {{ update_AgentToolControlClaim(docID: "{}", input: $input) {{ _docID }} }}"#, escape_graphql_string(&intent.claim_doc_id)),
-                    &serde_json::json!({"input": {"receipt_json": signed}}),
+                    &serde_json::json!({"input": {"receipt_json": signed, "settled": true}}),
                 ).await?;
                 Ok::<_, anyhow::Error>(signed.clone())
             })
@@ -843,7 +843,7 @@ pub async fn run(
                 };
                 Query::select(Selection::doc_id())
                     .filter(Filter::eq(fields::AGENT_DID, agent.as_str()))
-                    .filter(Filter::is_null(fields::RECEIPT_JSON))
+                    .filter(Filter::eq(fields::SETTLED, false))
                     .render()
             };
             match access.read(&claims_query).await {

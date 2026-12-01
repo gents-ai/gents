@@ -26,7 +26,9 @@ pub mod registry;
 pub mod templates;
 pub mod trait_def;
 
-pub use collection_resolution::{resolve_embedded_collection_id, resolve_embedded_collection_name};
+pub use collection_resolution::{
+    resolve_embedded_collection_id, resolve_embedded_collection_name, CollectionNameCache,
+};
 pub use diff::{
     compute_owned_pairing_diff, compute_pairing_diff, owned_pairing_live_matches, DiffOp,
     PairingActual, PairingApplied, PairingDesired,
@@ -86,7 +88,8 @@ pub(crate) fn publisher_field(node: &defra_node::Node) -> anyhow::Result<String>
 fn publisher_field_for_id(id: Option<&str>) -> String {
     id.map(|id| {
         format!(
-            "publisher_node_id: \"{}\",",
+            "{}: \"{}\",",
+            gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD,
             gents_store::graphql::escape_graphql_string(id)
         )
     })

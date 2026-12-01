@@ -29,9 +29,9 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             &access,
             &agent,
             user.did(),
-            &parent_doc,
-            &parent_id,
-            "get_goal",
+            (&parent_doc, &parent_id),
+            "goal",
+            "get",
             db.node_identity.did(),
         )
         .await;
@@ -39,9 +39,9 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             &access,
             &agent,
             user.did(),
-            &parent_doc,
-            &parent_id,
-            "update_goal",
+            (&parent_doc, &parent_id),
+            "goal",
+            "update",
             db.node_identity.did(),
         )
         .await;
@@ -131,7 +131,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
 
 #[tokio::test]
 async fn unrelated_or_foreign_tool_failures_do_not_consume_goal_control_retries() {
-    for (tool, foreign) in [("bash", false), ("get_goal", true)] {
+    for (tool, foreign) in [("bash", false), ("goal", true)] {
         let db = trial_store("goal-control-failure-scope").await;
         let (user, agent, access) = goal_recovery_actors(&db, "ordinary-parent", "completed").await;
         let parent = access
@@ -167,9 +167,9 @@ async fn unrelated_or_foreign_tool_failures_do_not_consume_goal_control_retries(
             &access,
             &agent,
             user.did(),
-            &parent,
-            "ordinary-parent",
+            (&parent, "ordinary-parent"),
             tool,
+            "1",
             scope,
         )
         .await;
@@ -189,9 +189,9 @@ async fn failed_control_as(
     access: &ConfigAccess,
     agent: &Arc<dyn NodeIdentity>,
     requester: &str,
-    parent: &str,
-    request_id: &str,
+    (parent, request_id): (&str, &str),
     tool: &str,
+    call_suffix: &str,
     scope: &str,
 ) {
     let request = access
@@ -204,7 +204,7 @@ async fn failed_control_as(
     let session = request["data"]["AgentRequest"][0]["session_doc_id"]
         .as_str()
         .unwrap();
-    let key = format!("{request_id}-{tool}-{scope}");
+    let key = format!("{request_id}-{tool}-{call_suffix}-{scope}");
     let doc = access.transact_write("test.goal.failed_control", |txn| {
         let key = &key;
         Box::pin(async move {

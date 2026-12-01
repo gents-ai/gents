@@ -567,6 +567,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         tone: Tone::You,
         item: None,
         change: None,
+        under: None,
     }];
     let rows: Vec<String> = tab
         .wrapped_rows(40)
@@ -2190,7 +2191,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(10));
+    assert_eq!(app.slash, Some(11));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2333,7 +2334,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 11);
+    assert_eq!(app.slash_matches().len(), 12);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -2572,6 +2573,7 @@ fn said(text: &str, tone: Tone, item: &str) -> ChatLine {
         tone,
         item: Some(item.to_string()),
         change: None,
+        under: None,
     }
 }
 
@@ -2852,6 +2854,7 @@ fn wrapped_rows_follow_a_changed_line_and_width() {
         tone: Tone::Plain,
         item: None,
         change: None,
+        under: None,
     }];
     let rows = |tab: &Tab, width| -> Vec<String> {
         tab.wrapped_rows(width)
@@ -3227,7 +3230,7 @@ fn opening_the_list_reads_the_agents_skills() {
 fn skills_list_after_the_commands() {
     let (mut app, _intents) = connected();
     type_slash(&mut app, "/");
-    for _ in 0..11 {
+    for _ in 0..12 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -3243,7 +3246,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 12);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 

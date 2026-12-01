@@ -143,7 +143,12 @@ pub async fn refuse_other_version_schema(
     })?;
     let node = builder.build().await.map_err(opened)?;
     let validated = crate::schema::catalog::validate_existing_schema(&node, ids).await;
-    node.shutdown().await.map_err(opened)?;
+    let shutdown = node.shutdown().await;
+    drop(node);
+    if let Err(error) = super::home::wait_for_engine_release(data_path).await {
+        tracing::warn!(%error, data_dir = %data_path.display(), "waiting for the storage engine to release the data directory failed");
+    }
+    shutdown.map_err(opened)?;
     validated.map_err(|source| match incompatible_store(&source, data_path) {
         Some(store) => StorageBackendError::Incompatible(store),
         None => StorageBackendError::InspectionSchema {
@@ -570,8 +575,7 @@ mod tests {
         let data = temp.path().join("data");
         let node = plaintext_node(&data).await;
         // CompactionConfig as v0.19.0 and v1.0.0-rc1 declared it.
-        node.add_collection(
-            r#"type CompactionConfig @branchable { compaction_id: String agent_did: String @index }"#,
+        node.add_collection(r#"type CompactionConfig @branchable { compaction_id: String agent_did: String @index }"#,
         )
         .await
         .unwrap();

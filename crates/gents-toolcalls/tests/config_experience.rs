@@ -43,6 +43,7 @@ fn config_tool_config(
 ) -> gents_tools::surface::SelfConfigToolConfig {
     let mut grants = config(categories);
     grants.agent_did = fixture.agent_did().to_owned();
+    grants.memory_enabled = true;
     grants
 }
 

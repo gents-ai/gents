@@ -290,6 +290,66 @@ impl ApplicationPolicy {
         }
         out
     }
+
+    /// Deterministic Vera `PolicyNonce` derived from canonical policy YAML.
+    pub fn deterministic_policy_nonce(yaml: &str) -> acp::PolicyNonce {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(b"gents pack policy nonce v1\0");
+        hasher.update(yaml.as_bytes());
+        let bytes: [u8; 32] = hasher.finalize().into();
+        acp::PolicyNonce(bytes)
+    }
+
+    /// Deterministic local-ACP policy ID at counter 0 for this admitted policy.
+    pub fn deterministic_policy_id(&self) -> Result<String, PolicyIdError> {
+        let yaml = self.yaml();
+        Self::deterministic_local_policy_id_from_yaml(&yaml)
+    }
+
+    /// Deterministic local-ACP policy ID at counter 0 from canonical policy YAML.
+    pub fn deterministic_local_policy_id_from_yaml(yaml: &str) -> Result<String, PolicyIdError> {
+        let parsed = acp::policy_yaml::parse_policy_yaml(yaml).map_err(PolicyIdError::ParseYaml)?;
+        acp::policy_yaml::validate_policy_expressions(&parsed)
+            .map_err(PolicyIdError::ValidateExpression)?;
+        Ok(acp::policy_yaml::generate_policy_id(&parsed, 0))
+    }
+
+    /// Deterministic Vera policy ID for this admitted policy when created by `creator_did`.
+    pub fn deterministic_vera_policy_id(&self, creator_did: &str) -> Result<String, PolicyIdError> {
+        let yaml = self.yaml();
+        let nonce = Self::deterministic_policy_nonce(&yaml);
+        vera::vera_rs::predict_policy_id(&yaml, nonce, creator_did)
+            .map_err(|err| PolicyIdError::PredictVeraId(err.to_string()))
+    }
+
+    /// Deterministic policy ID for this admitted policy on `provider`.
+    pub fn deterministic_policy_id_for(
+        &self,
+        provider: crate::local::document_acp::DocumentAcp,
+        creator_did: Option<&str>,
+    ) -> Result<String, PolicyIdError> {
+        match provider {
+            crate::local::document_acp::DocumentAcp::Local => self.deterministic_policy_id(),
+            crate::local::document_acp::DocumentAcp::Vera => {
+                let creator = creator_did.ok_or(PolicyIdError::VeraCreatorRequired)?;
+                self.deterministic_vera_policy_id(creator)
+            }
+        }
+    }
+}
+
+/// Errors deriving a deterministic policy ID for an admitted `ApplicationPolicy`.
+#[derive(Debug, thiserror::Error)]
+pub enum PolicyIdError {
+    #[error("invalid application policy YAML: {0}")]
+    ParseYaml(String),
+    #[error("invalid application policy expression: {0}")]
+    ValidateExpression(String),
+    #[error("predicting Vera policy ID requires the home node's DID")]
+    VeraCreatorRequired,
+    #[error("Vera policy ID prediction failed: {0}")]
+    PredictVeraId(String),
 }
 
 #[cfg(test)]

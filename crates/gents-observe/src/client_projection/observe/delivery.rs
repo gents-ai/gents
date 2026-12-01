@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
 use anyhow::{Context, Result};
@@ -16,51 +16,173 @@ pub(super) enum Change {
     ToolCall,
     Collection,
     SessionScope,
+    RequestDocs,
     Node,
 }
 
 impl Change {
-    fn of(collection: &str, root: Option<CollectionRoot>, scoped: bool) -> Self {
+    fn of(collection: &str, root: Option<CollectionRoot>, target: Option<&ScopedTarget>) -> Self {
         match collection {
             "AgentToolControl" | "AgentToolControlClaim" => Self::ToolControl,
             gents_protocol::schemas::AGENT_TOOL_CALL_NAME => Self::ToolCall,
             _ if is_transcript_content_collection(collection) => Self::Transcript,
+            gents_protocol::schemas::AGENT_REQUEST_NAME => match target {
+                Some(ScopedTarget::SessionScopes(_)) => Self::SessionScope,
+                Some(ScopedTarget::RequestDocs(_)) => Self::RequestDocs,
+                _ => Self::Node,
+            },
+            gents_protocol::schemas::AGENT_SESSION_NAME => match target {
+                Some(ScopedTarget::SessionScopes(_)) => Self::SessionScope,
+                _ => Self::Node,
+            },
+            gents_protocol::schemas::GOAL_NAME => match target {
+                Some(ScopedTarget::GoalDocs(_) | ScopedTarget::GoalSessions(_)) => {
+                    Self::RequestDocs
+                }
+                _ if root.is_some() => Self::Collection,
+                _ => Self::Node,
+            },
             _ if root.is_some() => Self::Collection,
-            gents_protocol::schemas::AGENT_REQUEST_NAME
-            | gents_protocol::schemas::AGENT_SESSION_NAME
-                if scoped =>
-            {
-                Self::SessionScope
-            }
             _ => Self::Node,
         }
     }
 }
 
-/// The session scopes the sessions or requests `rows` name, when every one
-/// of them is an `ObserverResync.Change.sessionScope` change: not deleted,
-/// caused by no trigger, and naming its session.
-fn session_scopes(node_did: &str, rows: &[serde_json::Value]) -> Option<BTreeSet<SessionScope>> {
-    let text = |row: &serde_json::Value, field: &str| match row.get(field) {
+enum ScopedTarget {
+    SessionScopes(BTreeSet<SessionScope>),
+    RequestDocs(BTreeMap<String, SessionScope>),
+    GoalDocs(BTreeMap<String, String>),
+    GoalSessions(BTreeSet<String>),
+}
+
+impl ScopedTarget {
+    fn session_scopes(&self, node_did: &str) -> BTreeSet<SessionScope> {
+        match self {
+            Self::SessionScopes(scopes) => scopes.clone(),
+            Self::RequestDocs(docs) => docs.values().cloned().collect(),
+            Self::GoalDocs(docs) => docs
+                .values()
+                .map(|session_id| SessionScope {
+                    node_did: node_did.to_owned(),
+                    session_id: session_id.clone(),
+                    requester_did: None,
+                })
+                .collect(),
+            Self::GoalSessions(sessions) => sessions
+                .iter()
+                .map(|session_id| SessionScope {
+                    node_did: node_did.to_owned(),
+                    session_id: session_id.clone(),
+                    requester_did: None,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn nonempty_text(row: &serde_json::Value, field: &str) -> Option<String> {
+    match row.get(field) {
         Some(serde_json::Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
         _ => None,
-    };
-    rows.iter()
-        .map(|row| {
-            let deleted = row.get("_deleted").and_then(serde_json::Value::as_bool);
-            let triggered = row
-                .get("caused_by_trigger_id")
-                .is_some_and(|trigger| !trigger.is_null());
-            if deleted != Some(false) || triggered {
-                return None;
+    }
+}
+
+fn scoped_target(
+    node_did: &str,
+    collection: &str,
+    rows: &[serde_json::Value],
+) -> Option<ScopedTarget> {
+    if rows.is_empty() {
+        return None;
+    }
+    match collection {
+        gents_protocol::schemas::AGENT_SESSION_NAME => {
+            let scopes = rows
+                .iter()
+                .map(|row| {
+                    let deleted = row.get("_deleted").and_then(serde_json::Value::as_bool);
+                    if deleted != Some(false) {
+                        return None;
+                    }
+                    Some(SessionScope {
+                        node_did: node_did.to_owned(),
+                        session_id: nonempty_text(row, "session_id")?,
+                        requester_did: nonempty_text(row, "requester_did"),
+                    })
+                })
+                .collect::<Option<BTreeSet<_>>>()?;
+            (!scopes.is_empty()).then_some(ScopedTarget::SessionScopes(scopes))
+        }
+        gents_protocol::schemas::AGENT_REQUEST_NAME => {
+            let any_triggered = rows.iter().any(|row| {
+                row.get("caused_by_trigger_id")
+                    .is_some_and(|trigger| !trigger.is_null())
+            });
+            if any_triggered {
+                let docs = rows
+                    .iter()
+                    .map(|row| {
+                        let deleted = row.get("_deleted").and_then(serde_json::Value::as_bool);
+                        if deleted != Some(false) {
+                            return None;
+                        }
+                        let doc_id = nonempty_text(row, "_docID")?;
+                        let scope = SessionScope {
+                            node_did: node_did.to_owned(),
+                            session_id: nonempty_text(row, "session_id")?,
+                            requester_did: nonempty_text(row, "requester_did"),
+                        };
+                        Some((doc_id, scope))
+                    })
+                    .collect::<Option<BTreeMap<_, _>>>()?;
+                (!docs.is_empty()).then_some(ScopedTarget::RequestDocs(docs))
+            } else {
+                let scopes = rows
+                    .iter()
+                    .map(|row| {
+                        let deleted = row.get("_deleted").and_then(serde_json::Value::as_bool);
+                        if deleted != Some(false) {
+                            return None;
+                        }
+                        Some(SessionScope {
+                            node_did: node_did.to_owned(),
+                            session_id: nonempty_text(row, "session_id")?,
+                            requester_did: nonempty_text(row, "requester_did"),
+                        })
+                    })
+                    .collect::<Option<BTreeSet<_>>>()?;
+                (!scopes.is_empty()).then_some(ScopedTarget::SessionScopes(scopes))
             }
-            Some(SessionScope {
-                node_did: node_did.to_owned(),
-                session_id: text(row, "session_id")?,
-                requester_did: text(row, "requester_did"),
-            })
-        })
-        .collect()
+        }
+        gents_protocol::schemas::GOAL_NAME => {
+            let all_live = rows
+                .iter()
+                .all(|row| row.get("_deleted").and_then(serde_json::Value::as_bool) == Some(false));
+            if all_live {
+                let docs = rows
+                    .iter()
+                    .map(|row| {
+                        let doc_id = nonempty_text(row, "_docID")?;
+                        let session_id = nonempty_text(row, "session_id")?;
+                        Some((doc_id, session_id))
+                    })
+                    .collect::<Option<BTreeMap<_, _>>>()?;
+                return (!docs.is_empty()).then_some(ScopedTarget::GoalDocs(docs));
+            }
+            let all_deleted = rows
+                .iter()
+                .all(|row| row.get("_deleted").and_then(serde_json::Value::as_bool) == Some(true));
+            if all_deleted {
+                let sessions = rows
+                    .iter()
+                    .map(|row| nonempty_text(row, "session_id"))
+                    .collect::<Option<BTreeSet<_>>>()?;
+                return (!sessions.is_empty()).then_some(ScopedTarget::GoalSessions(sessions));
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 /// `ObserverResync.Delivery`.
@@ -71,6 +193,7 @@ pub(super) enum Delivery {
     InvalidateProvenance,
     ReloadCollection,
     ReloadSessionScope,
+    ReloadRequestDocs,
     Resync,
 }
 
@@ -81,6 +204,7 @@ pub(super) fn route(change: Change) -> Delivery {
         Change::ToolCall => Delivery::InvalidateProvenance,
         Change::Collection => Delivery::ReloadCollection,
         Change::SessionScope => Delivery::ReloadSessionScope,
+        Change::RequestDocs => Delivery::ReloadRequestDocs,
         Change::Node => Delivery::Resync,
     }
 }
@@ -113,14 +237,8 @@ pub(super) fn deliver(
         .events_received
         .fetch_add(rows.len() as u64, Ordering::Relaxed);
     let root = CollectionRoot::of(collection);
-    let scopes = matches!(
-        collection,
-        gents_protocol::schemas::AGENT_REQUEST_NAME | gents_protocol::schemas::AGENT_SESSION_NAME
-    )
-    .then(|| session_scopes(store.node_did(), rows))
-    .flatten()
-    .filter(|scopes| !scopes.is_empty());
-    let change = Change::of(collection, root, scopes.is_some());
+    let target = scoped_target(store.node_did(), collection, rows);
+    let change = Change::of(collection, root, target.as_ref());
     match route(change) {
         Delivery::InvalidateTranscript => {
             store.invalidate_projection(false);
@@ -137,16 +255,29 @@ pub(super) fn deliver(
                 .fetch_add(1, Ordering::Relaxed);
         }
         Delivery::ReloadCollection => {
-            store.observe_request_event();
-            store.request_collection_reload(
-                root.context("a collection change names its snapshot root")?,
-            );
+            let root = root.context("a collection change names its snapshot root")?;
+            store.observe_collection_event(root);
+            store.request_collection_reload(root);
         }
         Delivery::ReloadSessionScope => {
-            store.observe_request_event();
-            store.request_session_reload(
-                scopes.context("a session scope change names its session scope")?,
-            );
+            let Some(ScopedTarget::SessionScopes(scopes)) = target else {
+                anyhow::bail!("a session scope change names its session scope");
+            };
+            store.observe_scope_event(&scopes);
+            store.request_session_reload(scopes);
+        }
+        Delivery::ReloadRequestDocs => {
+            let target = target.context("a doc patch change names its target documents")?;
+            let scopes = target.session_scopes(store.node_did());
+            store.observe_scope_event(&scopes);
+            match target {
+                ScopedTarget::RequestDocs(docs) => store.request_request_doc_reload(docs),
+                ScopedTarget::GoalDocs(docs) => store.request_goal_doc_reload(docs),
+                ScopedTarget::GoalSessions(sessions) => store.request_goal_session_reload(sessions),
+                ScopedTarget::SessionScopes(_) => {
+                    anyhow::bail!("unexpected session scope target in request doc reload")
+                }
+            }
         }
         Delivery::Resync => {
             store.observe_request_event();

@@ -230,7 +230,7 @@ def invocationLinkValid (world : World) (tool parent : OwnedTool) : Bool :=
     match tool.provenance with
     | .acceptedIntent => false
     | .spawnedBackground _ => tool.context.awaitMode == .background &&
-        invocationName? world parent == some "spawn_process"
+        invocationName? world parent == some "process"
     | .pluginEffect _ ordinal => ordinal > 0 && ordinal ≤ ToolPolicy.PluginCalls.maxEffects
 
 /-- A derived invocation inherits its exact accepted root through recorded tool
@@ -418,7 +418,7 @@ def spawnedAdmissionValid (world : World) (generation : Generation)
     match ownedToolByDocument? world admission.parentToolDoc with
     | some parent => parent.context.state == .running &&
         acceptedHeaderBindsToolGeneration world parent generation &&
-        invocationName? world parent == some "spawn_process"
+        invocationName? world parent == some "process"
     | none => false
 
 def installSpawnedTool (world : World) (admission : SpawnedToolAdmission) :

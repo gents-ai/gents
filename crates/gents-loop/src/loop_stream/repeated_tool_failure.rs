@@ -153,10 +153,11 @@ impl RepeatedToolProgress {
             class: FailureClass::PolicyDenied,
             denial: None,
             text: format!(
-                "repeated_tool_call_not_run: {tool} was called with these exact arguments {failures} \
-                 times in a row and failed each time with the same error, so this call was not run. \
-                 Change the arguments or take a different approach; calling it again unchanged ends \
-                 this request. Last error: {error}",
+                "repeated_tool_call_not_run: {tool} failed identically {failures} times in a row \
+                 with these exact arguments, so this call was not run. Stop repeating the failing \
+                 call: inspect the underlying error below, check the tool's help/schema if \
+                 arguments or syntax are wrong, and change your arguments or approach (calling it \
+                 again unchanged ends this request). Last error: {error}",
                 tool = streak.tool,
                 failures = streak.count,
                 error = streak.excerpt,

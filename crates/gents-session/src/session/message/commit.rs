@@ -59,7 +59,9 @@ pub trait SessionMessageCall: Sized + Send + Sync {
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
         binding: &Self::ReceiptBinding,
         receipt: &str,
-    ) -> impl std::future::Future<Output = Result<bool>> + Send;
+    ) -> impl std::future::Future<
+        Output = Result<Vec<gents_store::config_client::session_children::SessionChildTarget>>,
+    > + Send;
 
     /// The rendered result text of the call row, or `None` before it has one.
     fn load_result_text(
@@ -456,7 +458,7 @@ where
         PlannedWrite::Request { .. } => "session_message.commit_request",
         PlannedWrite::Goal { .. } => "session_message.commit_goal",
     };
-    let (receipt, started_at) =
+    let (receipt, started_at, children) =
         lifecycle.access()?.transact_write_with_finality(
             label,
             move |txn| {
@@ -469,7 +471,7 @@ where
                         (stage_planned_write_in_txn(txn, goals, cause, plan).await?, None)
                     };
                     let receipt = receipt_for(&enqueued);
-                    C::publish_background_receipt_in_txn(
+                    let children = C::publish_background_receipt_in_txn(
                         txn,
                         binding,
                         &serde_json::to_string(&receipt).map_err(anyhow::Error::from)?,
@@ -487,7 +489,7 @@ where
                         )
                         .await?;
                     }
-                    Ok::<_, CommitError>((receipt, started_at))
+                    Ok::<_, CommitError>((receipt, started_at, children))
                 })
             },
         )
@@ -505,11 +507,12 @@ where
             }
         })?;
     lifecycle.mark_started(started_at);
-    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         &lifecycle.access()?,
         lifecycle.node_did(),
         lifecycle.actor(),
         lifecycle.session_id(),
+        &children,
     )
     .await?;
     Ok(receipt)

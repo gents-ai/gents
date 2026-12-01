@@ -9,7 +9,6 @@ mod agent_params;
 mod agent_queries;
 pub use agent_admission::holds_agent_catalog;
 use agent_admission::load_agent_catalog;
-pub use agent_clone::grant_own_self_configuration;
 pub use agent_entry::{apply_agent_in_txn, observe_admission, ObservedAdmission};
 pub use agent_management::{apply_agent, configure_agent, create_agent, preview_agent};
 use agent_queries::{agent_inspect, agent_list, guard_agent_profile_choice};

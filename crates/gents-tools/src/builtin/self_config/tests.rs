@@ -656,15 +656,11 @@ fn help_contracts_conform_to_canonical_types_and_enum_vocabulary() {
         canonical_struct_fields::<DatastoreTools>().unwrap(),
         "datastore",
     );
-    // `eth_tool_ids` is accepted on read from v1.0.0-rc0 documents and
-    // dropped; help must not offer it, so it is not part of the canonical set.
-    let integration_fields = canonical_struct_fields::<IntegrationTools>()
-        .unwrap()
-        .iter()
-        .copied()
-        .filter(|field| *field != "eth_tool_ids")
-        .collect::<Vec<_>>();
-    assert_fields(&shapes["integrations"], &integration_fields, "integrations");
+    assert_fields(
+        &shapes["integrations"],
+        canonical_struct_fields::<IntegrationTools>().unwrap(),
+        "integrations",
+    );
     assert_fields(
         &shapes["integrations"]["lsp"],
         canonical_struct_fields::<LspTools>().unwrap(),
@@ -817,4 +813,307 @@ async fn build_registers_gated_family() {
         assert!(definition.description.contains(core), "missing {core}");
     }
     assert_eq!(definition.parameters["required"], json!(["argv"]));
+    let options_desc = definition.parameters["properties"]["options"]["description"]
+        .as_str()
+        .expect("options description");
+    assert!(
+        options_desc.contains("options.profile"),
+        "options description should highlight options.profile: {options_desc}"
+    );
+}
+
+#[tokio::test]
+async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_and_agent_create_set()
+{
+    let db = gents_store::test_support::TestStore::start(
+        "self-config-ergonomics-unit",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let mut cfg = config(&["node", "agent", "tools", "profile"]);
+    cfg.enable_pack_install = true;
+    let tools = build_self_config_tools(
+        std::sync::Arc::default(),
+        db.node.clone(),
+        "did:key:zSelfConfigTest".to_string(),
+        None,
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    );
+    let tool = tools[0].as_ref();
+    let call = |args: Value| async move {
+        tool.call(
+            args.to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+    };
+    let parse_err = |err: String| -> Value {
+        serde_json::from_str(err.strip_prefix("tool call error: ").unwrap_or(&err))
+            .unwrap_or_else(|e| panic!("{e}: {err}"))
+    };
+
+    let tools_help = call(json!({"argv": ["help", "tools"]}))
+        .await
+        .expect("help tools");
+    assert!(
+        tools_help.contains("WorkspaceRoot")
+            && tools_help.contains("set.host.root")
+            && tools_help.contains("tools get"),
+        "{tools_help}"
+    );
+
+    for standalone in ["write", "query", "schema", "script"] {
+        let err = parse_err(
+            call(json!({"argv": ["help", standalone]}))
+                .await
+                .unwrap_err()
+                .to_string(),
+        );
+        let msg = err["error"].as_str().unwrap();
+        assert!(
+            msg.contains("standalone tool")
+                && msg.contains(standalone)
+                && msg.contains(r#"{"argv":["help"]}"#),
+            "{standalone}: {err}"
+        );
+        assert_eq!(
+            err["recovery"]["next_call"],
+            json!({"tool": standalone, "args": {"argv": ["help"]}}),
+            "{standalone}: {err}"
+        );
+    }
+
+    let export_err = parse_err(
+        call(json!({"argv": ["pack", "export"], "target_id": "my_pack"}))
+            .await
+            .unwrap_err()
+            .to_string(),
+    );
+    let export_msg = export_err["error"].as_str().unwrap();
+    assert!(
+        export_msg.contains("target_id is not accepted by \"pack export\"")
+            && export_msg.contains("options.dir")
+            && export_msg.contains("options.version"),
+        "{export_err}"
+    );
+    assert_eq!(
+        export_err["recovery"]["next_call"],
+        json!({"argv": ["pack", "export", "--help"]}),
+        "{export_err}"
+    );
+    let export_help = call(export_err["recovery"]["next_call"].clone())
+        .await
+        .expect("pack export --help replays cleanly");
+    assert!(
+        export_help.contains("pack export NAME") && export_help.contains("dir"),
+        "{export_help}"
+    );
+
+    let set_profile_err = parse_err(
+        call(json!({
+            "argv": ["agent", "create"],
+            "set": {"profile": "main"},
+            "options": {"display-name": "Helper", "system-prompt": "Help."}
+        }))
+        .await
+        .unwrap_err()
+        .to_string(),
+    );
+    assert_eq!(
+        set_profile_err["recovery"]["next_call"],
+        json!({
+            "argv": ["agent", "create"],
+            "options": {
+                "display-name": "Helper",
+                "profile": "main",
+                "system-prompt": "Help."
+            }
+        }),
+        "{set_profile_err}"
+    );
+
+    let set_no_profile_err = parse_err(
+        call(json!({
+            "argv": ["agent", "create"],
+            "set": {"display_name": "Helper", "system_prompt": "Help."}
+        }))
+        .await
+        .unwrap_err()
+        .to_string(),
+    );
+    assert_eq!(
+        set_no_profile_err["recovery"]["next_call"],
+        json!({"argv": ["profile", "list"]}),
+        "{set_no_profile_err}"
+    );
+}
+
+#[test]
+fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
+    assert!(
+        EFFECT_TIMING_NOTE.contains("next tool call in this same response")
+            && EFFECT_TIMING_NOTE.contains("do not end your reply")
+            && !EFFECT_TIMING_NOTE.contains("from your next turn"),
+        "{EFFECT_TIMING_NOTE}"
+    );
+    let rebound = crate::tools_rebinding::ToolsRebinding::Rebound {
+        added: vec!["write".into()],
+        removed: Vec::new(),
+        waiting: Vec::new(),
+    };
+    let in_effect = super::rebinding::effect(&rebound).expect("rebound effect");
+    assert!(
+        in_effect.contains("next tool call in this same response")
+            && in_effect.contains("do not end your reply")
+            && !in_effect.contains("your next turn"),
+        "{in_effect}"
+    );
+    let waiting = crate::tools_rebinding::ToolsRebinding::Rebound {
+        added: Vec::new(),
+        removed: Vec::new(),
+        waiting: vec![crate::tools_rebinding::WaitingItem {
+            name: "agent".into(),
+            reason: "agent disabled".into(),
+        }],
+    };
+    let waiting_effect = super::rebinding::effect(&waiting).expect("waiting effect");
+    assert!(
+        waiting_effect.contains("next tool call in this same response")
+            && waiting_effect.contains("do not end your reply")
+            && !waiting_effect.contains("your next turn"),
+        "{waiting_effect}"
+    );
+}
+
+#[tokio::test]
+async fn config_lists_emit_acp_scope_note_only_when_empty() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-acp-scope-note").await;
+    let mut cfg = config(&[
+        "node",
+        "agent",
+        "tools",
+        "profile",
+        "backend",
+        "automation",
+        "mcp_service",
+        "policy",
+    ]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let call_list = |resource: &'static str| async move {
+        let raw = tool
+            .call(
+                json!({"argv": [resource, "list"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{resource} list failed: {error}"));
+        serde_json::from_str::<Value>(&raw)
+            .unwrap_or_else(|error| panic!("{resource} list invalid json ({error}): {raw}"))
+    };
+
+    for empty_resource in [
+        "task",
+        "trigger",
+        "schedule",
+        "event-source",
+        "execution",
+        "mcp-service",
+        "skill",
+    ] {
+        let output = call_list(empty_resource).await;
+        assert_eq!(output["page"]["total"], 0, "{empty_resource}: {output}");
+        assert_eq!(
+            output["items"].as_array().map(Vec::len),
+            Some(0),
+            "{empty_resource}: {output}"
+        );
+        let scope_note = output["scope_note"].as_str().unwrap_or_else(|| {
+            panic!("{empty_resource} empty list must emit scope_note: {output}")
+        });
+        assert_eq!(scope_note, command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE);
+        assert!(
+            scope_note.contains("ACP")
+                && scope_note.contains("DID")
+                && scope_note.contains(r#"config ["help","policy"]"#)
+                && !scope_note.contains("CLI")
+                && !scope_note.contains("gents "),
+            "{empty_resource} unexpected scope_note: {scope_note}"
+        );
+    }
+
+    for populated_resource in ["agent", "profile", "context"] {
+        let output = call_list(populated_resource).await;
+        assert!(
+            output["page"]["total"].as_u64().unwrap_or(0) > 0,
+            "{populated_resource} should be populated: {output}"
+        );
+        assert!(
+            output.get("scope_note").is_none(),
+            "{populated_resource} non-empty list must omit scope_note: {output}"
+        );
+    }
+
+    // A managed agent with collection-read NAC permission but no ACP read grant
+    // on User-owned agents sees an empty agent list accompanied by scope_note.
+    let guest_binding =
+        gents_store::identity::provision_agent_identity(agent_home.node_identity.as_ref())
+            .expect("provision guest binding");
+    let guest = gents_store::identity::resolve_agent_identity(
+        agent_home.node_identity.as_ref(),
+        &guest_binding,
+    )
+    .expect("resolve guest managed agent identity");
+    let guest_did = identity::Did::new(guest.did()).expect("guest did");
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::CollectionGet,
+    ] {
+        agent_home
+            .user_access
+            .grant_node_permission(&guest_did, permission)
+            .await
+            .expect("grant guest read permission");
+    }
+    let mut guest_cfg = config(&["node", "agent"]);
+    guest_cfg.agent_did = guest.did().to_owned();
+    let guest_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        guest,
+        agent_home.node_identity.clone(),
+        &guest_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build guest self-config tool");
+    let guest_agents_raw = guest_tools[0]
+        .call(
+            json!({"argv": ["agent", "list"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("guest agent list");
+    let guest_agents: Value = serde_json::from_str(&guest_agents_raw).expect("guest agents json");
+    assert_eq!(guest_agents["page"]["total"], 0, "{guest_agents}");
+    assert_eq!(
+        guest_agents["scope_note"].as_str(),
+        Some(command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE),
+        "{guest_agents}"
+    );
 }

@@ -513,3 +513,60 @@ async fn deleted_refused_document_releases_its_trigger() {
     assert_eq!(delivery.drain(Duration::from_secs(2), |_| None).await, 0);
     assert!(delivery.pending_documents().await.is_empty());
 }
+
+#[tokio::test]
+async fn reconcile_subscriptions_reads_existing_acp_cursor_without_actor_error() {
+    let db = ping_node(
+        "type OutcomePing { message: String handoff_id: String }",
+        false,
+    )
+    .await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    let snapshot = ping_snapshot(&node, 1, false).await;
+    let agent_access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+
+    let before = crate::triggers::engine::event_source::ensure_trigger_arrival_cursor(
+        &agent_access,
+        owner,
+        "ping-trigger",
+        "OutcomePing",
+    )
+    .await
+    .expect("pre-seeded ACP cursor must be readable by authenticated agent");
+
+    let (_tx, rx) = watch::channel(snapshot.clone());
+    let mut source = EventSource::new(rx, node.clone(), CancellationToken::new());
+    source.reconcile_subscriptions(&snapshot).await;
+
+    let after = crate::triggers::engine::event_source::ensure_trigger_arrival_cursor(
+        &agent_access,
+        owner,
+        "ping-trigger",
+        "OutcomePing",
+    )
+    .await
+    .expect("reconcile_subscriptions must keep existing ACP cursor readable");
+    assert_eq!(after.cursor.after, before.cursor.after);
+    assert_eq!(after.cursor.source_collection, "OutcomePing");
+
+    let response = gents_store::config_client::ConfigAccess::local(node.clone())
+        .write(
+            "test.acp_cursor_reconcile",
+            r#"mutation { create_OutcomePing(input: {message: "acp-ready"}) {_docID} }"#,
+        )
+        .await
+        .unwrap();
+    let doc_id = gents_store::graphql::created_doc_id(&response, "OutcomePing").unwrap();
+    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .expect("next_fire timed out waiting for OutcomePing")
+        .expect("next_fire returned None");
+    assert_eq!(intent.trigger_id.as_deref(), Some("ping-trigger"));
+    assert_eq!(
+        intent.event_vars["source_doc_id"].as_str(),
+        Some(doc_id.as_str())
+    );
+
+    node.shutdown().await.unwrap();
+}

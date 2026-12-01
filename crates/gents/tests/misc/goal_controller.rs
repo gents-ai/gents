@@ -162,6 +162,7 @@ async fn source_for_agent(
     agents.insert(agent_identity.did().to_owned(), Arc::new(agent));
     let snapshot = Arc::new(ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
+        placement_bodies: Default::default(),
         generation: 1,
         node: Some(node),
         local_did: db.node_identity.did().to_owned(),
@@ -238,17 +239,19 @@ async fn boot_goal_background_handoff_with_plans(
             accepted_chunks: vec![
                 gents_inference::test_support::scripted_backend::StreamChunk::tool_call(
                     "goal-background-spawn",
-                    "spawn_process",
+                    "process",
                     serde_json::json!({
-                        "tool_name": "bash",
-                        "args": {
-                            "command": "sh",
-                            "args": [
-                                "-c",
-                                r#"read release < "$1" && [ "$release" = r ] && printf '%s' 'late result required for final wrapup'"#,
-                                "goal-background-probe",
-                                release_gate.to_string_lossy()
-                            ]
+                        "argv": ["spawn", "bash"],
+                        "options": {
+                            "arguments": {
+                                "command": "sh",
+                                "args": [
+                                    "-c",
+                                    r#"read release < "$1" && [ "$release" = r ] && printf '%s' 'late result required for final wrapup'"#,
+                                    "goal-background-probe",
+                                    release_gate.to_string_lossy()
+                                ]
+                            }
                         }
                     })
                     .to_string(),
@@ -787,6 +790,7 @@ async fn publish_owned_terminal_activity(
                 payload: StreamPayload::Text,
             }),
         }],
+        stream_bytes_after: None,
         payload: content.into(),
         close: Some(SourceClose::Closed {
             outcome: OutputOutcome::Complete,

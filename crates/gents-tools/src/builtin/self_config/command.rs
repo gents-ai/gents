@@ -21,14 +21,14 @@ mod crud;
 mod datastore;
 mod discovery;
 mod grants;
-mod guidance;
+pub(super) mod guidance;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod help;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 pub(super) mod help;
 mod inference;
 mod inference_inventory;
-mod inventory;
+pub(super) mod inventory;
 mod mcp_views;
 mod observe;
 mod pack;
@@ -110,9 +110,8 @@ const HELP_INDEX: &[(&str, &str)] = &[
     ("batch", "ordered config calls"),
 ];
 
-const HELP_GRAMMAR: &str = "Documents: list, get, create, update, delete. target_id names the document; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID. agent create takes options instead of set and allocates its ID and Context/Tools.
-Preview: [RESOURCE,preview,VERB]. Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. Packs use installation workflows. Collections and migrations use the separate schema tool.
-Experience: see memory attempt help.";
+const HELP_GRAMMAR: &str = "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID. agent create takes options (including required options.profile) instead of set and allocates its ID and Context/Tools.
+Preview: [RESOURCE,preview,VERB]. Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. Packs use installation workflows. Application data uses query, write and schema.";
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
@@ -201,6 +200,10 @@ impl ConfigCommandParams {
                 ["tools", ..] => bail!(
                     "target_id is not accepted by tools; omit it and select the owning agent with options.agent, e.g. {{\"argv\":[\"tools\",\"get\"],\"options\":{{\"agent\":\"AGENT_DID\"}}}}"
                 ),
+                ["pack", "export", ..] => return Err(CommandGuidance {
+                    message: "target_id is not accepted by \"pack export\"; pass the snake_case pack NAME in argv as [\"pack\",\"export\",\"NAME\"] with options.dir (default NAME), optional options.version (semver), and document selectors in options. See [\"pack\",\"export\",\"--help\"].".into(),
+                    next_call: json!({"argv":["pack","export","--help"]}),
+                }.into()),
                 _ => bail!(
                     "target_id is not accepted by {:?}; see the command's --help for its parameters",
                     words.join(" ")
@@ -421,39 +424,60 @@ impl Tool for ConfigCommandTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let mut properties = serde_json::Map::from_iter([
+            (
+                "argv".to_owned(),
+                json!({
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "description": "Command words."
+                }),
+            ),
+            (
+                "target_id".to_owned(),
+                json!({"type":"string", "description":"Document ID (or pass after verb in argv)."}),
+            ),
+            (
+                "set".to_owned(),
+                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."}),
+            ),
+            (
+                "clear".to_owned(),
+                json!({"type":"array", "items":{"type":"string"}, "description":"Fields to clear."}),
+            ),
+            (
+                "options".to_owned(),
+                json!({"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}),
+            ),
+        ]);
+        if self.memory_enabled {
+            properties.insert(
+                "experience".to_owned(),
+                json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Record an experience attempt in the same transaction on an edit, create, clone, disable, default or update write; preview and every other verb record nothing.",
+                    "properties": {
+                        "problem_key": {"type":"string", "minLength":1, "description":"A problem_key from memory problems."},
+                        "new_problem": {"type":"string", "minLength":1, "description":"The root cause when no existing problem explains the failure."},
+                        "what": {"type":"string", "minLength":1, "description":"The change; defaults to the collection, target and changed fields."},
+                        "rationale": {"type":"string", "description":"Why this change should work."},
+                        "predicted": {"type":"array", "items":{"type":"string"}, "description":"Fixes predicted before testing."}
+                    },
+                    "required": ["rationale"],
+                    "oneOf": [{"required":["problem_key"]}, {"required":["new_problem"]}]
+                }),
+            );
+        }
         ToolDefinition {
             name: Self::NAME.to_owned(),
-            description: r#"Read and change Gents configuration through a native API, not a shell. Collection definitions and migrations use the separate schema tool.
-Call {"argv":[RESOURCE,VERB],"target_id"?:ID,"set"?:{field:value},"clear"?:[field],"options"?:{name:value}}. Documents share list, get, create, update, delete. Writes validate and commit immediately. ["validate"] audits saved configuration; fix reported errors before reporting completion. Preview writes nothing.
-Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] explains fields and exceptions."#.to_owned(),
+            description: r#"Read/change Gents config via native API (not a shell; schemas use schema, data uses query/write).
+argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately; Preview writes nothing. ["validate"] audits saved configuration.
+Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
             parameters: json!({
                 "type": "object",
-                "properties": {
-                    "argv": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                        "description": "Command words, never passed to a shell."
-                    },
-                    "target_id": {"type":"string", "description":"Exact document ID; alternatively put it after the verb in argv. agent create allocates its ID."},
-                    "set": {"type":"object", "additionalProperties":true, "description":"Fields to write, as native JSON. Each replaces the whole field."},
-                    "clear": {"type":"array", "items":{"type":"string"}, "description":"Optional fields to remove."},
-                    "options": {"type":"object", "additionalProperties":true, "description":"Named options without --. Object options stay JSON objects."},
-                    "experience": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "description": "Record an experience attempt in the same transaction on an edit, create, clone, disable, default or update write; preview and every other verb record nothing.",
-                        "properties": {
-                            "problem_key": {"type":"string", "minLength":1, "description":"A problem_key from memory problems."},
-                            "new_problem": {"type":"string", "minLength":1, "description":"The root cause when no existing problem explains the failure."},
-                            "what": {"type":"string", "minLength":1, "description":"The change; defaults to the collection, target and changed fields."},
-                            "rationale": {"type":"string", "description":"Why this change should work."},
-                            "predicted": {"type":"array", "items":{"type":"string"}, "description":"Fixes predicted before testing."}
-                        },
-                        "required": ["rationale"],
-                        "oneOf": [{"required":["problem_key"]}, {"required":["new_problem"]}]
-                    }
-                },
+                "properties": properties,
                 "required": ["argv"],
                 "additionalProperties": false
             }),
@@ -589,6 +613,12 @@ impl ConfigCommandTool {
         };
         if command == "schema" {
             bail!("Schema management uses the separate schema tool. Call schema with argv:[\"help\"]. Enable it through Tools.built_ins.enable_schema_tool; config grants do not imply schema access");
+        }
+        if matches!(command, "documents" | "document" | "docs" | "doc") {
+            bail!(
+                "Application data documents use the separate query, write, and schema tools, not config (enable them in Tools.datastore / Tools.built_ins.enable_schema_tool). Granted config resources: {}. See [\"help\"]",
+                model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+            );
         }
         if argv.get(1).is_some_and(|verb| verb == "apply") {
             if let Some(refusal) = apply_refusal(command) {

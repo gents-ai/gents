@@ -1132,7 +1132,10 @@ async fn a_restart_during_cleanup_runs_only_the_remaining_cleanup() {
 
 #[tokio::test]
 async fn losing_the_lease_mid_work_skips_after_failure_and_still_cleans_up() {
-    let env = TaskHookEnv::new().await;
+    let mut env = TaskHookEnv::new().await;
+    Arc::get_mut(&mut env.agent_config)
+        .unwrap()
+        .stream_liveness_timeout = Duration::from_secs(8);
     env.install_task(json!([
         hook_spec("report", "after_failure", env.touch("reported"), 30),
         hook_spec("sweep", "finally", env.touch("swept"), 30),

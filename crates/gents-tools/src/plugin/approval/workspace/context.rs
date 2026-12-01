@@ -399,4 +399,31 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn approval_gate_active_matches_lean() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let workspace = tempfile::tempdir()?;
+        gents_lean_vocab::families::tool_policy_workspace_permissions_approval_gate_active::replay(
+            |case| {
+                let active = super::super::approval_gate_active(
+                    case.has_approval_home,
+                    case.unrestricted_run,
+                );
+                let approval_home = active.then_some(home.path());
+                let context = for_request(
+                    approval_home,
+                    "node",
+                    Some("requester"),
+                    "agent",
+                    Some(workspace.path()),
+                    Some("chat"),
+                )
+                .expect("valid temp home");
+                assert_eq!(context.is_some(), active);
+                active
+            },
+        );
+        Ok(())
+    }
 }

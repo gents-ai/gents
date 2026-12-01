@@ -100,6 +100,23 @@ pub fn layout(width: u16, height: u16, wanted: Wanted) -> Screen {
     })
 }
 
+/// The left pane's Sessions box above its Mailbox box, which takes a row per item and its
+/// borders, at most two fifths of the pane.
+pub fn left_boxes(pane: Rect, entries: usize) -> (Rect, Rect) {
+    let most = (usize::from(pane.height) * 2 / 5).max(3);
+    let height = (entries.max(1) + 2).min(most).min(usize::from(pane.height)) as u16;
+    let sessions = Rect {
+        height: pane.height - height,
+        ..pane
+    };
+    let mailbox = Rect {
+        y: sessions.bottom(),
+        height,
+        ..pane
+    };
+    (sessions, mailbox)
+}
+
 /// No rows tall when the rows under it take the pane.
 pub fn conversation_area(pane: Rect) -> Rect {
     Rect::new(
@@ -263,6 +280,23 @@ mod tests {
         check(132, 36, NO_SESSIONS, None, 98, Side::Sidebar(34));
         check(104, 30, NO_SIDEBAR, Some(26), 78, Side::Nothing);
         check(104, 30, NO_SESSIONS, None, 97, Side::Rail(7));
+    }
+
+    #[test]
+    fn the_mailbox_box_takes_a_row_per_item_up_to_two_fifths() {
+        let pane = Rect::new(0, 0, 28, 35);
+        assert_eq!(
+            left_boxes(pane, 0),
+            (Rect::new(0, 0, 28, 32), Rect::new(0, 32, 28, 3))
+        );
+        assert_eq!(
+            left_boxes(pane, 2),
+            (Rect::new(0, 0, 28, 31), Rect::new(0, 31, 28, 4))
+        );
+        assert_eq!(
+            left_boxes(pane, 50),
+            (Rect::new(0, 0, 28, 21), Rect::new(0, 21, 28, 14))
+        );
     }
 
     #[test]

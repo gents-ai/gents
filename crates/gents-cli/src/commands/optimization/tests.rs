@@ -182,7 +182,7 @@ fn cli_tools_a_target_outside_the_pack_or_skills_are_refused() {
     skills.documents.contexts[0].skill_ids = vec!["review".to_owned()];
     for (config, offending) in [
         (cli, "\"rg\""),
-        (delegated, "\"agent_new\""),
+        (delegated, "\"agent\""),
         (sessions, "\"sessions\""),
         (skills, "has skills [\"review\"]"),
     ] {

@@ -2,6 +2,7 @@ import Proofs.Store.Identity.ClientDelegation
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.GrantSets
 import Proofs.Store.Identity.EnrollmentGrant
+import Proofs.Store.Identity.RuntimeActorAuthority
 import Proofs.Store.SchemaInstall
 import Proofs.Store.AccessClassification
 import Proofs.Conformance.Family
@@ -18,11 +19,11 @@ end Identity.GrantSets
 
 namespace Identity.EnrollmentGrant
 
-deriving instance Lean.ToJson for ApprovalStep, Standing, SettlementStep, AfterRemoval,
-  RestorationStep
+deriving instance Lean.ToJson for ApprovalStep, DecisionStep, Standing, SettlementStep,
+  AfterRemoval, RestorationStep
 
-attribute [conformance_function] afterGrant observeMemberAdministrator settlementStep afterRemoval
-  permissionGrantAdmitted restorationStep
+attribute [conformance_function] afterGrant afterStanding nonApprovalDecision
+  observeMemberAdministrator settlementStep afterRemoval permissionGrantAdmitted restorationStep
 
 end Identity.EnrollmentGrant
 
@@ -56,3 +57,11 @@ deriving instance Lean.ToJson for GrantOrigin, CompletionDecision
 attribute [conformance_function] decideGrant
 
 end Identity.DetachedGrantFence
+
+namespace Identity.RuntimeActorAuthority
+
+deriving instance Lean.ToJson for RuntimePath, RequiredAuthority, ActingPrincipal
+
+attribute [conformance_function] requiredAuthority actorAdmitted
+
+end Identity.RuntimeActorAuthority

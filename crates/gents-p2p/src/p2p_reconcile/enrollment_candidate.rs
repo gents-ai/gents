@@ -668,7 +668,7 @@ pub(super) async fn publish_candidate_document(
     let runtime = identity::Did::new(author_did)?;
     let reader = identity::Did::new(reader_did)?;
     let access = ConfigAccess::local_as(node.clone(), runtime.clone());
-    access
+    let result = access
         .transact_write(operation, |txn| {
             let runtime = &runtime;
             let reader = &reader;
@@ -712,7 +712,9 @@ pub(super) async fn publish_candidate_document(
                 Ok::<_, anyhow::Error>(doc)
             })
         })
-        .await
+        .await;
+    super::enrollment_store::bump_enrollment_projection_epoch(node);
+    result
 }
 
 pub fn enrollment_request_input(

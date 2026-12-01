@@ -280,11 +280,11 @@ def spawnProviderTurn : Segment :=
          { block := 1
            part := 0
            kind := .arguments
-           tool := some ⟨"native-call", none, "spawn_process"⟩ }⟩], [65, 123, 125]⟩ }
+           tool := some ⟨"native-call", none, "process"⟩ }⟩], [65, 123, 125]⟩ }
 
 def spawnProviderMessage : MessageEnvelope :=
   { providerMessage with blocks := [.text ⟨⟨500, 0⟩, .full⟩,
-      .toolCall 600 "native-call" none "spawn_process" ⟨⟨500, 1⟩, .full⟩ none none] }
+      .toolCall 600 "native-call" none "process" ⟨⟨500, 1⟩, .full⟩ none none] }
 
 def spawnedContext : ToolExecution.ToolCallContext :=
   { callId := 601, requestId := 10, state := .pending

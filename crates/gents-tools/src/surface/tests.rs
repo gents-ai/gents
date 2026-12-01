@@ -699,6 +699,7 @@ async fn write_tools_register_under_declared_names() {
                 fill: None,
             }],
             output_obligation: None,
+            key_fields: None,
         })],
     )
     .resolve(&node, &runtime.node_did, &crate::plugin_host::NoPluginHost)
@@ -726,8 +727,7 @@ async fn write_tool_whose_count_field_resolves_no_schema_is_refused_at_registrat
 
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
-    node.add_collection(
-        "type TallyOwner { label: String tallies: [Tally] } type Tally { label: String owner: TallyOwner @primary }",
+    node.add_collection("type TallyOwner { label: String tallies: [Tally] } type Tally { label: String owner: TallyOwner @primary }",
     )
         .await
         .unwrap();
@@ -749,6 +749,7 @@ async fn write_tool_whose_count_field_resolves_no_schema_is_refused_at_registrat
                 minimum_writes: 1,
                 expected_count_field: Some("owner".to_string()),
             }),
+            key_fields: None,
         })],
     )
     .resolve(&node, &runtime.node_did, &crate::plugin_host::NoPluginHost)
@@ -826,12 +827,12 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
     .unwrap();
     assert!(granted
         .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME.to_string()));
+        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
     assert!(granted.source_fill_fields().contains("requester_did"));
     let built = granted.build_tools(&runtime).await.unwrap();
-    assert!(built.iter().any(
-        |tool| tool.name() == gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME
-    ));
+    assert!(built
+        .iter()
+        .any(|tool| tool.name() == gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME));
 
     let without_grant = AgentToolSurfaceConfig::meta_only()
         .resolve(
@@ -843,7 +844,7 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
         .unwrap();
     assert!(!without_grant
         .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME.to_string()));
+        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
     assert!(!without_grant.source_fill_fields().contains("requester_did"));
 }
 
@@ -962,7 +963,6 @@ fn document_tool_config_expands_linked_datastore_surfaces() {
         explanation.tool_names,
         vec![
             gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME,
-            gents_protocol::tool_names::MEMORY_TOOL_NAME,
             "read_research_source"
         ]
     );
@@ -982,6 +982,7 @@ fn malformed_write_tool_is_rejected_during_configuration() {
                 description: String::new(),
                 fields: Vec::new(),
                 output_obligation: None,
+                key_fields: None,
             }],
             ..Default::default()
         },
@@ -1011,6 +1012,7 @@ fn write_tool_colliding_with_builtin_is_rejected_during_configuration() {
                     fill: None,
                 }],
                 output_obligation: None,
+                key_fields: None,
             }],
             ..Default::default()
         },
@@ -1618,7 +1620,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget"],
-            absent_tool_names: vec!["call_tool", "query", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "query", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global"],
             host_ceiling_warning: true,
         },
@@ -1628,7 +1630,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget", "query"],
-            absent_tool_names: vec!["call_tool", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
         },
@@ -1642,8 +1644,8 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "discover_tools",
                 "call_tool",
                 "read_file",
-                "spawn_process",
-                "agent_new",
+                "process",
+                "agent",
             ],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
@@ -1666,7 +1668,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "call_tool",
                 "write_file",
                 "bash_unrestricted",
-                "spawn_process",
+                "process",
                 "query",
             ],
             expected_warnings: vec![],
@@ -1685,11 +1687,10 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "write_file",
                 "edit_file",
                 "bash_unrestricted",
-                "spawn_process",
-                "wait_process",
+                "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent_new", "query"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "query"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -1816,13 +1817,8 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
         "read_file",
         "bash",
         "call_tool",
-        "spawn_process",
-        "agent_new",
-        "agent_message",
-        "agent_interrupt",
-        "agent_list",
-        "agent_session_list",
-        "agent_session_read",
+        "process",
+        "agent",
         "query",
     ] {
         assert!(
@@ -1838,12 +1834,12 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
     assert!(explanation_category_contains(
         &explanation.included,
         "agent",
-        "agent_new"
+        "agent"
     ));
     assert!(explanation_category_contains(
         &explanation.included,
         "background_process",
-        "spawn_process"
+        "process"
     ));
     assert!(explanation_category_contains(
         &explanation.included,
@@ -1864,7 +1860,7 @@ fn explain_default_surface_calls_out_builtin_reads_and_defra_query_scope() {
     let explanation =
         config.explain_with_runtime(false, "did:test:test", &rapidhash::RapidHashSet::default());
 
-    assert!(explanation
+    assert!(!explanation
         .tool_names
         .contains(&gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME.to_string()));
     assert!(explanation
@@ -1882,7 +1878,7 @@ fn explain_default_surface_calls_out_builtin_reads_and_defra_query_scope() {
         .effective
         .get("built_in_read")
         .is_some_and(|names| names
-            .contains(&gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME.to_string())));
+            .contains(&gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string())));
     assert!(explanation
         .unavailable
         .get("meta_mcp")
@@ -1899,7 +1895,10 @@ fn category_complete_ceiling_clamps_builtin_reads() {
 
     let config = AgentToolSurfaceConfig::from_selection(
         "ops",
-        ResolvedToolSelection::default(),
+        ResolvedToolSelection {
+            enable_context_budget: true,
+            ..ResolvedToolSelection::default()
+        },
         &ToolCeiling::meta_only().with_policy(ceiling_policy),
         Vec::new(),
     )
@@ -2084,8 +2083,7 @@ fn flat_presentation_explanation_matches_selected_names_and_ceiling() {
         explanation.tool_names,
         vec![
             name.clone(),
-            gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string(),
-            gents_protocol::tool_names::MEMORY_TOOL_NAME.to_string()
+            gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string()
         ]
     );
     assert_eq!(explanation.included["meta_mcp"], vec![name]);

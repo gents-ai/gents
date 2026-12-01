@@ -47,6 +47,9 @@ pub enum Dir {
 pub enum Action {
     None,
     Insert(char),
+    /// A character vim's normal mode binds to nothing: it starts an answer to the shown mailbox
+    /// item.
+    Typed(char),
     Backspace,
     Delete,
     DeleteWord,
@@ -73,6 +76,9 @@ pub enum Action {
     ClosePane,
     ToggleSessions,
     ToggleSidebar,
+    /// Vim's `]` (forward) or `[`: the next or previous mailbox item while its view has the
+    /// keys, else `ToggleSidebar` or `ToggleSessions`.
+    Bracket(bool),
     OpenBar,
     /// `ctrl-p` in vim outside lists: the jump bar, or up while the slash list is open.
     Palette,
@@ -99,6 +105,8 @@ pub enum Action {
     SecondAct,
     /// `.` in a menu: the selected row's further acts.
     More,
+    /// `o`: the shown mailbox item's session.
+    OpenSession,
     Quit,
 }
 
@@ -305,10 +313,10 @@ impl Keymap {
             (KeyCtx::Normal, 'h') => Action::MoveFocus(Dir::Left),
             (KeyCtx::Normal, 'l') => Action::MoveFocus(Dir::Right),
             (KeyCtx::Normal | KeyCtx::Menu, '[') if self.set == KeySet::Vim => {
-                Action::ToggleSessions
+                Action::Bracket(false)
             }
             (KeyCtx::Normal | KeyCtx::Menu, ']') if self.set == KeySet::Vim => {
-                Action::ToggleSidebar
+                Action::Bracket(true)
             }
             (KeyCtx::Normal, '/') => Action::OpenSearch,
             (KeyCtx::Normal, '?') => Action::OpenKeys,
@@ -317,12 +325,14 @@ impl Keymap {
             (KeyCtx::Normal, 'G') => Action::Bottom,
             (KeyCtx::Normal, 'y') => Action::Accept,
             (KeyCtx::Normal | KeyCtx::Menu, 's') if self.set == KeySet::Vim => Action::Stop,
-            (KeyCtx::Menu, 'd') => Action::SecondAct,
+            (KeyCtx::Normal | KeyCtx::Menu, 'd') => Action::SecondAct,
+            (KeyCtx::Normal | KeyCtx::Menu, 'o') => Action::OpenSession,
             (KeyCtx::Menu, '.') => Action::More,
             (KeyCtx::Normal, ':') => Action::OpenBar,
             (KeyCtx::Menu, ':') if self.set == KeySet::Vim => Action::OpenBar,
             (KeyCtx::Normal | KeyCtx::Menu, 'j') => Action::Next,
             (KeyCtx::Normal | KeyCtx::Menu, 'k') => Action::Prev,
+            (KeyCtx::Normal, c) => Action::Typed(c),
             _ => Action::None,
         }
     }
@@ -384,11 +394,12 @@ mod tests {
         (Normal, ":", A::OpenBar), (Normal, "/", A::OpenSearch), (Normal, "?", A::OpenKeys),
         (Normal, "j", A::Next), (Normal, "k", A::Prev), (Normal, "ctrl-n", A::Next), (Normal, "ctrl-p", A::Palette), (Normal, "down", A::Next), (Normal, "up", A::Prev),
         (Normal, "h", A::MoveFocus(Dir::Left)), (Normal, "l", A::MoveFocus(Dir::Right)),
-        (Normal, "[", A::ToggleSessions), (Normal, "]", A::ToggleSidebar), (Menu, "[", A::ToggleSessions), (Menu, "]", A::ToggleSidebar),
+        (Normal, "[", A::Bracket(false)), (Normal, "]", A::Bracket(true)), (Menu, "[", A::Bracket(false)), (Menu, "]", A::Bracket(true)),
         (Input, "ctrl-p", A::Palette), (Input, "h", A::Insert('h')), (Input, "[", A::Insert('[')), (Filter, "]", A::Insert(']')),
         (Menu, "ctrl-p", A::Prev), (Filter, "ctrl-p", A::Prev), (SearchLine, "ctrl-p", A::Prev),
         (Normal, "enter", A::Submit), (Normal, "esc", A::Back), (Normal, "ctrl-g", A::Back), (Normal, "ctrl-c", A::Interrupt),
-        (Normal, "n", A::SearchNext), (Normal, "N", A::SearchPrev), (Normal, "y", A::Accept), (Normal, "a", A::None), (Normal, "s", A::Stop),
+        (Normal, "n", A::SearchNext), (Normal, "N", A::SearchPrev), (Normal, "y", A::Accept), (Normal, "a", A::Typed('a')), (Normal, "2", A::Typed('2')), (Normal, "s", A::Stop),
+        (Normal, "d", A::SecondAct), (Normal, "o", A::OpenSession), (Menu, "o", A::OpenSession),
         (Input, "x", A::Insert('x')), (Input, "T", A::Insert('T')), (Input, "/", A::Insert('/')), (Input, "bs", A::Backspace), (Input, "enter", A::Submit), (Input, "esc", A::Back),
         (Input, "tab", A::Complete), (Input, "ctrl-c", A::Interrupt), (Input, "ctrl-w", A::DeleteWord), (Input, "ctrl-n", A::Next), (Input, "left", A::CursorLeft),
         (Input, "right", A::CursorRight), (Input, "home", A::Home), (Input, "end", A::End), (Input, "del", A::Delete),
@@ -513,7 +524,7 @@ mod tests {
         assert_eq!(map_all(&mut map, Normal, "ctrl-w esc"), [A::None, A::None]);
         assert_eq!(
             map_all(&mut map, Normal, "ctrl-x o j"),
-            [A::None, A::None, A::Next]
+            [A::None, A::OpenSession, A::Next]
         );
 
         let mut map = Keymap::new(KeySet::Emacs);
@@ -579,10 +590,9 @@ mod tests {
     }
 
     #[test]
-    fn plain_chars_do_nothing_in_a_menu_or_normal_mode() {
+    fn plain_chars_do_nothing_in_a_menu() {
         let mut map = Keymap::new(KeySet::Vim);
         assert_eq!(map.map(Menu, keys("x")[0]), A::None);
-        assert_eq!(map.map(Normal, keys("x")[0]), A::None);
         let mut map = Keymap::new(KeySet::Emacs);
         assert_eq!(map.map(Menu, keys("x")[0]), A::None);
         assert_eq!(map.map(Menu, keys(":")[0]), A::None);

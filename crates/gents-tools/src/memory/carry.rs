@@ -89,7 +89,7 @@ async fn copy_problems(
     let existing = existing_keys(
         txn,
         agent_memory_problem::AGENT_DID,
-        agent_memory_problem::AGENT_DOC_ID,
+        agent_memory_problem::AGENT_ID,
         agent_memory_problem::PROBLEM_KEY,
         caller,
         caller_doc,
@@ -127,7 +127,7 @@ async fn copy_problems(
         let input = Input::new()
             .set(agent_memory_problem::PROBLEM_KEY, &key)
             .set(agent_memory_problem::AGENT_DID, caller)
-            .set(agent_memory_problem::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_problem::AGENT_ID, caller_doc)
             .set(agent_memory_problem::NAME, &problem.name)
             .set(
                 agent_memory_problem::NORMALIZED_NAME,
@@ -180,7 +180,7 @@ async fn copy_attempts(
     let existing = existing_keys(
         txn,
         agent_memory_attempt::AGENT_DID,
-        agent_memory_attempt::AGENT_DOC_ID,
+        agent_memory_attempt::AGENT_ID,
         agent_memory_attempt::ATTEMPT_KEY,
         caller,
         caller_doc,
@@ -195,7 +195,7 @@ async fn copy_attempts(
         let input = Input::new()
             .set(agent_memory_attempt::ATTEMPT_KEY, &key)
             .set(agent_memory_attempt::AGENT_DID, caller)
-            .set(agent_memory_attempt::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_attempt::AGENT_ID, caller_doc)
             .set(agent_memory_attempt::PROBLEM_KEY, &problem)
             .set(agent_memory_attempt::WHAT, &attempt.what)
             .set(agent_memory_attempt::RATIONALE, &attempt.rationale)
@@ -241,7 +241,7 @@ async fn copy_outcomes(
     let existing = existing_keys(
         txn,
         agent_memory_outcome::AGENT_DID,
-        agent_memory_outcome::AGENT_DOC_ID,
+        agent_memory_outcome::AGENT_ID,
         agent_memory_outcome::OUTCOME_KEY,
         caller,
         caller_doc,
@@ -256,7 +256,7 @@ async fn copy_outcomes(
         let input = Input::new()
             .set(agent_memory_outcome::OUTCOME_KEY, &key)
             .set(agent_memory_outcome::AGENT_DID, caller)
-            .set(agent_memory_outcome::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_outcome::AGENT_ID, caller_doc)
             .set(agent_memory_outcome::ATTEMPT_KEY, &attempt)
             .set(agent_memory_outcome::FIXED, &outcome.fixed)
             .set(agent_memory_outcome::MISSED, &outcome.missed)
@@ -301,7 +301,7 @@ async fn copy_facts(
     let existing = existing_keys(
         txn,
         agent_memory::AGENT_DID,
-        agent_memory::AGENT_DOC_ID,
+        agent_memory::AGENT_ID,
         agent_memory::CONTENT_HASH,
         caller,
         caller_doc,
@@ -342,7 +342,7 @@ async fn copy_facts(
             .set(agent_memory::MEMORY_KEY, &memory_key)
             .set(agent_memory::NODE_DID, node_did)
             .set(agent_memory::AGENT_DID, caller)
-            .set(agent_memory::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory::AGENT_ID, caller_doc)
             .set(agent_memory::CREATOR_DID, caller)
             .set(agent_memory::SOURCE, &fact.source)
             .set(agent_memory::KIND, &fact.kind)

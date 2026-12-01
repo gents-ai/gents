@@ -80,7 +80,7 @@ pub(crate) async fn write_fixture_job_pin(
     tool_doc_id: &str,
 ) -> anyhow::Result<()> {
     let mutation = format!(
-        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
         gents_store::graphql::escape_graphql_string(tool_doc_id),
     );
     let access = gents_store::config_client::ConfigAccess::local(node.clone());
@@ -94,7 +94,7 @@ pub async fn write_fixture_job_pin_as(
     tool_doc_id: &str,
 ) -> anyhow::Result<()> {
     let mutation = format!(
-        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
         gents_store::graphql::escape_graphql_string(tool_doc_id),
     );
     write_fixture_job_pin_with_access(access, &mutation).await
@@ -673,12 +673,22 @@ pub async fn published_admission_with_owner(
     let tool_name = options
         .tool_name
         .clone()
-        .unwrap_or_else(|| gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into());
-    let (native_id, arguments) = if gents_protocol::tool_names::is_session_message_tool(&tool_name)
-    {
+        .unwrap_or_else(|| gents_protocol::tool_names::PROCESS_TOOL_NAME.into());
+    let (native_id, arguments) = if tool_name == gents_protocol::tool_names::AGENT_TOOL_NAME {
         (
             "bridge-native-tool",
-            serde_json::json!({"agent": request.request().agent_did, "prompt": "work"}),
+            serde_json::json!({
+                "argv": ["new", request.request().agent_did],
+                "options": {"prompt": "work"}
+            }),
+        )
+    } else if tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME {
+        (
+            "spawn-native-tool",
+            serde_json::json!({
+                "argv": ["spawn", "bash"],
+                "options": {"arguments": {}}
+            }),
         )
     } else {
         ("spawn-native-tool", serde_json::json!({"command": "work"}))
@@ -719,7 +729,7 @@ pub async fn published_admission_with_owner(
     if options.job_pin {
         let doc_id = tool.doc_id().expect("published tool row").to_owned();
         let mutation = format!(
-            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
             gents_store::graphql::escape_graphql_string(&doc_id),
         );
         write_fixture_job_pin_with_access(&tool.access()?, &mutation).await?;
@@ -856,11 +866,11 @@ pub async fn published_background_bridge(
         name: name.to_owned(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
         ..Default::default()
     })
     .await
-    .expect("publish canonical background agent_new admission");
+    .expect("publish canonical background agent admission");
     (node, path, tool)
 }
 
@@ -946,7 +956,7 @@ pub async fn published_session_message_with_owner(
         "a session message is signed by a real node and runs in background"
     );
     let (mut admission, request) = published_admission_with_owner(PublishedAdmissionOptions {
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
         start_running: false,
         ..options
     })

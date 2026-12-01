@@ -64,11 +64,12 @@ async fn a_goal_task_with_a_lost_receipt_is_decided_by_the_durable_row_and_inher
     hook.on_completion_call(&user_text_message("start agents"), &[])
         .await;
 
-    let args = json!({"agent": "general", "task": {"task_id": "goal"}}).to_string();
+    let args =
+        json!({"argv": ["new", "general"], "options": {"task": {"task_id": "goal"}}}).to_string();
     accept_hook_tool_call(
         &hook,
         "goal-call",
-        gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
         &args,
         None,
     )
@@ -76,7 +77,7 @@ async fn a_goal_task_with_a_lost_receipt_is_decided_by_the_durable_row_and_inher
     let (action, fired) = ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
         Some("session_message.commit_goal"),
         hook.on_tool_call(
-            gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+            gents_protocol::tool_names::AGENT_TOOL_NAME,
             None,
             "goal-call",
             &args,

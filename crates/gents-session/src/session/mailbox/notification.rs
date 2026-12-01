@@ -1,17 +1,5 @@
 use super::*;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MailboxContentArgs {
-    pub title: String,
-    #[serde(default)]
-    pub summary: Option<String>,
-    #[serde(default)]
-    pub payload: Option<String>,
-    #[serde(default)]
-    pub question: Option<gents_protocol::mailbox_question::MailboxQuestion>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct MailboxWriteReceipt {
     pub outcome: MailboxWriteOutcome,
@@ -21,7 +9,7 @@ pub struct MailboxWriteReceipt {
 #[derive(Debug, thiserror::Error)]
 pub enum MailboxFilingRefusal {
     #[error(
-        "another request's question is still open under this notification key and stays unchanged; wait for its answer, or call file_mailbox_item with `question` to file this request's own question"
+        "another request's question is still open under this notification key and stays unchanged; wait for its answer, or call mailbox {{\"argv\":[\"ask\"],\"options\":{{\"title\":\"...\",\"question\":{{...}}}}}} to file this request's own question"
     )]
     QuestionHeldByAnotherRequest,
 }

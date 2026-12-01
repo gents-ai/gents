@@ -104,6 +104,8 @@ struct RunningToolCallRow {
     /// Immutable owner scope; request IDs can overlap across agents.
     #[serde(default)]
     node_did: Option<String>,
+    #[serde(default)]
+    agent_did: Option<String>,
     session_id: String,
     tool_call_id: String,
     #[serde(default)]
@@ -144,6 +146,8 @@ struct TerminalBackgroundToolRow {
     #[serde(default)]
     node_did: Option<String>,
     #[serde(default)]
+    agent_did: Option<String>,
+    #[serde(default)]
     requester_did: Option<String>,
     #[serde(default)]
     session_id: Option<String>,
@@ -170,7 +174,22 @@ enum RecoveryOutcome {
     SessionStopped,
 }
 
+pub(crate) struct RunningToolCallSnapshot {
+    accesses: RecoveryAccesses,
+    rows: Vec<RunningToolCallRow>,
+}
+
 impl super::ToolCallLifecycle {
+    pub(crate) async fn load_running_tool_call_snapshot(
+        node: &std::sync::Arc<EmbeddedNode>,
+        node_did: &str,
+        identities: &RecoveryIdentities,
+    ) -> Result<RunningToolCallSnapshot> {
+        let accesses = recovery_accesses(node, node_did, identities)?;
+        let rows = load_running_tool_call_rows_for_agent(node_did, &accesses).await?;
+        Ok(RunningToolCallSnapshot { accesses, rows })
+    }
+
     pub async fn recover_all(
         node: &std::sync::Arc<EmbeddedNode>,
         node_did: &str,
@@ -191,12 +210,15 @@ impl super::ToolCallLifecycle {
         identities: &RecoveryIdentities,
         executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     ) -> Result<ToolCallRecoveryReport> {
-        let accesses = recovery_accesses(node, node_did, identities)?;
+        let snapshot = Self::load_running_tool_call_snapshot(node, node_did, identities).await?;
         let tool_calls_recovered =
-            recover_stuck_running_tool_calls(node, node_did, &accesses, executions).await?
-                + Self::reconcile_orphaned_background_tools(node, node_did, identities, executions)
-                    .await?
-                    .tool_calls_terminalized;
+            recover_stuck_running_tool_calls_from_snapshot(node, node_did, &snapshot, executions)
+                .await?
+                + Self::reconcile_orphaned_background_tools_from_snapshot(
+                    node, node_did, &snapshot, executions,
+                )
+                .await?
+                .tool_calls_terminalized;
         let notifications_repaired =
             Self::reconcile_background_completion_side_effects(node, node_did, identities)
                 .await?
@@ -228,22 +250,34 @@ impl super::ToolCallLifecycle {
         identities: &RecoveryIdentities,
         executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     ) -> Result<TerminalParentToolReport> {
-        let accesses = recovery_accesses(node, node_did, identities)?;
-        let rows = load_running_tool_call_rows_for_agent(node_did, &accesses).await?;
+        let snapshot = Self::load_running_tool_call_snapshot(node, node_did, identities).await?;
+        Self::reconcile_terminal_parent_owned_tools_from_snapshot(
+            node, node_did, &snapshot, executions,
+        )
+        .await
+    }
+
+    pub(crate) async fn reconcile_terminal_parent_owned_tools_from_snapshot(
+        node: &std::sync::Arc<EmbeddedNode>,
+        node_did: &str,
+        snapshot: &RunningToolCallSnapshot,
+        executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
+    ) -> Result<TerminalParentToolReport> {
+        let accesses = &snapshot.accesses;
         let mut report = TerminalParentToolReport::default();
 
-        for row in rows {
+        for row in &snapshot.rows {
             if row.node_did.as_deref() != Some(node_did) {
                 continue;
             }
-            if await_mode(&row) == AwaitMode::Background
+            if await_mode(row) == AwaitMode::Background
                 || executions.contains(&row.tool_call_id, &row.doc_id).await
                 || row.owned_by_live_execution(executions)
             {
                 continue;
             }
 
-            let Some((access, parent)) = selected_running_parent(node_did, &row, &accesses).await?
+            let Some((access, parent)) = selected_running_parent(node_did, row, accesses).await?
             else {
                 continue;
             };
@@ -251,13 +285,13 @@ impl super::ToolCallLifecycle {
                 continue;
             }
 
-            let Some(outcome) = classify_terminal_parent_tool_recovery(&row, &parent) else {
+            let Some(outcome) = classify_terminal_parent_tool_recovery(row, &parent) else {
                 continue;
             };
 
             let deadline_at = parse_datetime(row.deadline_at.as_deref());
             let updated =
-                match recover_tool_call_row(node, access, &row, deadline_at, outcome, true).await {
+                match recover_tool_call_row(node, access, row, deadline_at, outcome, true).await {
                     Ok(updated) => updated,
                     Err(error) => {
                         tracing::warn!(
@@ -300,17 +334,30 @@ impl super::ToolCallLifecycle {
         identities: &RecoveryIdentities,
         executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     ) -> Result<OrphanedBackgroundToolReport> {
-        let accesses = recovery_accesses(node, node_did, identities)?;
         executions.recover_retained_foreground().await;
-        let rows = load_running_tool_call_rows_for_agent(node_did, &accesses).await?;
+        let snapshot = Self::load_running_tool_call_snapshot(node, node_did, identities).await?;
+        Self::reconcile_orphaned_background_tools_from_snapshot(
+            node, node_did, &snapshot, executions,
+        )
+        .await
+    }
+
+    pub(crate) async fn reconcile_orphaned_background_tools_from_snapshot(
+        node: &std::sync::Arc<EmbeddedNode>,
+        node_did: &str,
+        snapshot: &RunningToolCallSnapshot,
+        executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
+    ) -> Result<OrphanedBackgroundToolReport> {
+        let accesses = &snapshot.accesses;
+        executions.recover_retained_foreground().await;
         let mut report = OrphanedBackgroundToolReport::default();
 
-        for row in rows {
-            if row.node_did.as_deref() != Some(node_did) || !is_background_tool_row(&row) {
+        for row in &snapshot.rows {
+            if row.node_did.as_deref() != Some(node_did) || !is_background_tool_row(row) {
                 continue;
             }
             let registered = executions.contains(&row.tool_call_id, &row.doc_id).await;
-            let Some((access, parent)) = selected_running_parent(node_did, &row, &accesses).await?
+            let Some((access, parent)) = selected_running_parent(node_did, row, accesses).await?
             else {
                 if unresolved_parent_warning_due(&row.doc_id) {
                     tracing::warn!(doc_id = %row.doc_id, tool_call_id = %row.tool_call_id, "background tool parent or validated agent is unavailable");
@@ -355,30 +402,37 @@ impl super::ToolCallLifecycle {
                     continue;
                 };
                 if gents_tools::native::is_bash_tool_name(&row.tool_name) {
-                    let mut retained = load_recovery_lifecycle(node, access, &row).await?;
+                    let mut retained = load_recovery_lifecycle(node, access, row).await?;
                     if executions.settle_retained_stop(&mut retained).await? {
                         report.tool_calls_terminalized += usize::from(retained.is_terminal());
                         continue;
                     }
                 }
-                let updated =
-                    match recover_tool_call_row(node, access, &row, deadline_at, cause, true).await
-                    {
-                        Ok(updated) => updated,
-                        Err(error) => {
-                            tracing::warn!(
-                                doc_id = %row.doc_id,
-                                tool_call_id = %row.tool_call_id,
-                                error = %error,
-                                "failed to recover stopped-session background tool"
-                            );
-                            continue;
-                        }
-                    };
+                let updated = match recover_tool_call_row(
+                    node,
+                    access,
+                    row,
+                    deadline_at,
+                    cause,
+                    true,
+                )
+                .await
+                {
+                    Ok(updated) => updated,
+                    Err(error) => {
+                        tracing::warn!(
+                            doc_id = %row.doc_id,
+                            tool_call_id = %row.tool_call_id,
+                            error = %error,
+                            "failed to recover stopped-session background tool"
+                        );
+                        continue;
+                    }
+                };
                 // The worker may have won the terminal CAS while stop was in
                 // flight. Its own completion owns the durable outcome.
                 if updated {
-                    append_recovered_background_tool_completion(node, access, &row, cause).await;
+                    append_recovered_background_tool_completion(node, access, row, cause).await;
                     report.tool_calls_terminalized += 1;
                 }
                 continue;
@@ -404,7 +458,7 @@ impl super::ToolCallLifecycle {
                     continue;
                 }
                 if gents_tools::native::is_bash_tool_name(&row.tool_name) {
-                    let mut retained = load_recovery_lifecycle(node, access, &row).await?;
+                    let mut retained = load_recovery_lifecycle(node, access, row).await?;
                     if executions.settle_retained_stop(&mut retained).await? {
                         report.tool_calls_terminalized += usize::from(retained.is_terminal());
                         continue;
@@ -413,7 +467,7 @@ impl super::ToolCallLifecycle {
                 let updated = match recover_tool_call_row(
                     node,
                     access,
-                    &row,
+                    row,
                     deadline_at,
                     cause,
                     true,
@@ -427,7 +481,7 @@ impl super::ToolCallLifecycle {
                     }
                 };
                 if updated {
-                    append_recovered_background_tool_completion(node, access, &row, cause).await;
+                    append_recovered_background_tool_completion(node, access, row, cause).await;
                     report.tool_calls_terminalized += 1;
                 }
                 continue;
@@ -437,7 +491,7 @@ impl super::ToolCallLifecycle {
                 .stop_execution(&row.tool_call_id, &row.doc_id)
                 .await;
             let Some(outcome) = classify_orphaned_background_tool(
-                &row,
+                row,
                 process,
                 task_deleted,
                 session_stopped,
@@ -453,7 +507,7 @@ impl super::ToolCallLifecycle {
             };
 
             let updated =
-                match recover_tool_call_row(node, access, &row, deadline_at, outcome, true).await {
+                match recover_tool_call_row(node, access, row, deadline_at, outcome, true).await {
                     Ok(updated) => updated,
                     Err(error) => {
                         tracing::warn!(
@@ -472,7 +526,7 @@ impl super::ToolCallLifecycle {
                 continue;
             }
 
-            append_recovered_background_tool_completion(node, access, &row, outcome).await;
+            append_recovered_background_tool_completion(node, access, row, outcome).await;
             report.tool_calls_terminalized += 1;
             tracing::info!(
                 doc_id = %row.doc_id,
@@ -499,7 +553,7 @@ impl super::ToolCallLifecycle {
                 continue;
             }
             match selected_agent_observes_terminal_tool(
-                &accesses,
+                accesses,
                 node_did,
                 &record.tool_call_doc_id,
                 &record.tool_call_id,
@@ -653,9 +707,15 @@ impl super::ToolCallLifecycle {
                 session_id,
                 row.requester_did.as_deref(),
             );
-            let Some((access, _parent)) =
-                selected_parent_request(&accesses, node_did, request_id, request_doc_id, &scope)
-                    .await?
+            let Some((access, _parent)) = selected_parent_request(
+                &accesses,
+                node_did,
+                request_id,
+                request_doc_id,
+                &scope,
+                row.agent_did.as_deref(),
+            )
+            .await?
             else {
                 continue;
             };
@@ -678,12 +738,13 @@ impl super::ToolCallLifecycle {
                 };
             // A session-message completion returns its result to this session
             // (Lean `CausalHop.return_keeps_caller_hop`).
-            let wake =
-                if super::ToolRowKind::of(&row.tool_name) == super::ToolRowKind::SessionMessage {
-                    gents_protocol::request_lifecycle::RequestHopCause::Return
-                } else {
-                    gents_protocol::request_lifecycle::RequestHopCause::Continuation
-                };
+            let wake = if super::ToolRowKind::of_row(&row.tool_name, AwaitMode::Background, false)
+                == super::ToolRowKind::SessionMessage
+            {
+                gents_protocol::request_lifecycle::RequestHopCause::Return
+            } else {
+                gents_protocol::request_lifecycle::RequestHopCause::Continuation
+            };
             let appended =
                 crate::background::completion::append_background_tool_completion_for_parent(
                     node,
@@ -877,10 +938,11 @@ mod tests {
             request_id: None,
             request_doc_id: None,
             node_did: None,
+            agent_did: None,
             requester_did: None,
             session_id: None,
             tool_call_id: None,
-            tool_name: gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into(),
+            tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME.into(),
             status: status.into(),
             lifecycle_state: Some("completed".into()),
             cancel_cause: None,
@@ -908,20 +970,20 @@ mod tests {
     }
 }
 
-async fn recover_stuck_running_tool_calls(
+async fn recover_stuck_running_tool_calls_from_snapshot(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
-    accesses: &RecoveryAccesses,
+    snapshot: &RunningToolCallSnapshot,
     executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
 ) -> Result<usize> {
-    let rows = load_running_tool_call_rows_for_agent(node_did, accesses).await?;
+    let accesses = &snapshot.accesses;
 
     let mut recovered = 0;
-    for row in rows {
+    for row in &snapshot.rows {
         // Background rows have their own owners: native processes the
         // orphan sweep, session-message rows the session-message sweep.
         if row.node_did.as_deref() != Some(node_did)
-            || await_mode(&row) == AwaitMode::Background
+            || await_mode(row) == AwaitMode::Background
             || executions.contains(&row.tool_call_id, &row.doc_id).await
             || row.owned_by_live_execution(executions)
         {
@@ -929,18 +991,17 @@ async fn recover_stuck_running_tool_calls(
         }
 
         let deadline_at = parse_datetime(row.deadline_at.as_deref());
-        let Some((access, parent)) = selected_running_parent(node_did, &row, accesses).await?
-        else {
+        let Some((access, parent)) = selected_running_parent(node_did, row, accesses).await? else {
             continue;
         };
-        let outcome = classify_running_tool_recovery(&row, Some(&parent), Utc::now());
+        let outcome = classify_running_tool_recovery(row, Some(&parent), Utc::now());
 
         let Some(outcome) = outcome else {
             continue;
         };
 
         let updated =
-            match recover_tool_call_row(node, access, &row, deadline_at, outcome, true).await {
+            match recover_tool_call_row(node, access, row, deadline_at, outcome, true).await {
                 Ok(updated) => updated,
                 Err(error) => {
                     tracing::warn!(
@@ -1050,6 +1111,7 @@ async fn load_running_tool_call_rows_with_filter(
             request_doc_id
             requester_did
             node_did
+            agent_did
             session_id
             tool_call_id
             tool_name
@@ -1099,6 +1161,7 @@ async fn load_pending_background_completion_rows(
                 .field(fields::REQUEST_ID)
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::NODE_DID)
+                .field(fields::AGENT_DID)
                 .field(fields::REQUESTER_DID)
                 .field(fields::SESSION_ID)
                 .field(fields::TOOL_CALL_ID)
@@ -1238,7 +1301,15 @@ async fn selected_running_parent<'a>(
         &row.session_id,
         row.requester_did.as_deref(),
     );
-    selected_parent_request(accesses, node_did, request_id, request_doc_id, &scope).await
+    selected_parent_request(
+        accesses,
+        node_did,
+        request_id,
+        request_doc_id,
+        &scope,
+        row.agent_did.as_deref(),
+    )
+    .await
 }
 
 async fn selected_parent_request<'a>(
@@ -1247,12 +1318,28 @@ async fn selected_parent_request<'a>(
     request_id: &str,
     request_doc_id: &str,
     scope: &str,
+    agent_did: Option<&str>,
 ) -> Result<
     Option<(
         &'a gents_store::config_client::ConfigAccess,
         AgentRequestRow,
     )>,
 > {
+    if let Some(did) = non_empty(agent_did) {
+        let Some(access) = accesses.get(did) else {
+            return Ok(None);
+        };
+        let Some(parent) =
+            lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
+                .await?
+        else {
+            return Ok(None);
+        };
+        if parent.agent_did.as_deref() == Some(did) {
+            return Ok(Some((access, parent)));
+        }
+        return Ok(None);
+    }
     for (agent_did, access) in accesses {
         let Some(parent) =
             lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
@@ -1289,6 +1376,7 @@ async fn selected_agent_observes_terminal_tool(
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::REQUESTER_DID)
                 .field(fields::NODE_DID)
+                .field(fields::AGENT_DID)
                 .field(fields::SESSION_ID)
                 .field(fields::TOOL_CALL_ID)
                 .field(fields::TOOL_NAME)
@@ -1555,8 +1643,9 @@ fn await_mode(row: &RunningToolCallRow) -> AwaitMode {
 }
 
 fn is_background_tool_row(row: &RunningToolCallRow) -> bool {
-    super::ToolRowKind::of_row(&row.tool_name, row.job_pin.is_some())
-        .in_orphan_sweep_scope(await_mode(row))
+    let mode = await_mode(row);
+    super::ToolRowKind::of_row(&row.tool_name, mode, row.job_pin.is_some())
+        .in_orphan_sweep_scope(mode)
 }
 
 impl RecoveryOutcome {
@@ -1692,6 +1781,10 @@ mod actor_read_tests {
             .await
             .unwrap();
         let row = rows.iter().find(|row| row.doc_id == doc_id).unwrap();
+        assert_eq!(
+            row.agent_did.as_deref(),
+            Some(admission.tool.actor().as_str())
+        );
         let (access, selected) = selected_running_parent(&admission.node_did, row, &accesses)
             .await
             .unwrap()
@@ -1701,6 +1794,33 @@ mod actor_read_tests {
             Some(parent.request().doc_id.as_str())
         );
         assert_eq!(access.actor_did().as_deref(), selected.agent_did.as_deref());
+        let scope = gents_protocol::session::session_scope_filter(
+            &admission.node_did,
+            &row.session_id,
+            row.requester_did.as_deref(),
+        );
+        assert!(selected_parent_request(
+            &accesses,
+            &admission.node_did,
+            row.request_id.as_deref().unwrap(),
+            row.request_doc_id.as_deref().unwrap(),
+            &scope,
+            Some("did:key:unmatched"),
+        )
+        .await
+        .unwrap()
+        .is_none());
+        assert!(selected_parent_request(
+            &accesses,
+            &admission.node_did,
+            row.request_id.as_deref().unwrap(),
+            row.request_doc_id.as_deref().unwrap(),
+            &scope,
+            None,
+        )
+        .await
+        .unwrap()
+        .is_some());
         let tool_call_id = admission.tool.tool_call_id().to_owned();
         assert!(!selected_agent_observes_terminal_tool(
             &accesses,

@@ -28,12 +28,13 @@ pub use agent::{
     AgentProvisionError, ObservedDocumentPermissions, RuntimeAgentProof,
 };
 pub use application_policy::{
-    ApplicationPolicy, PolicyParent, PolicyPermission, PolicyRefusal, PolicyRelation,
-    PolicyResource,
+    ApplicationPolicy, PolicyIdError, PolicyParent, PolicyPermission, PolicyRefusal,
+    PolicyRelation, PolicyResource,
 };
 pub use enrollment_approval::{
-    approve_enrollment, grant_as_approver, verify_pending_client_request, ApprovalStep,
-    EnrollmentApproval, EnrollmentApprovalError,
+    approve_enrollment, decide_enrollment, grant_as_approver, verify_node_administrator_standing,
+    verify_pending_client_request, ApprovalStep, DecisionStep, EnrollmentApproval,
+    EnrollmentApprovalError, EnrollmentStanding,
 };
 pub use enrollment_gate::enrollment_decision_gate;
 pub use enrollment_grant::{

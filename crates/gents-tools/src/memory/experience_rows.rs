@@ -60,7 +60,7 @@ pub(super) async fn next_alias_in_txn(
                 .filter(
                     scoped(
                         agent_memory_alias::AGENT_DID,
-                        agent_memory_alias::AGENT_DOC_ID,
+                        agent_memory_alias::AGENT_ID,
                         agent_did,
                         agent_doc_id,
                     )

@@ -107,23 +107,25 @@ impl ToolCallLifecycle {
                 .context("derived invocation lacks name")?;
             if row["spawned_by_tool_call_doc_id"].is_string() {
                 anyhow::ensure!(
-                    accepted.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+                    accepted.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
                         && mode == gents_protocol::tool_call::AwaitMode::Background,
-                    "spawned invocation lacks its spawn_process owner"
+                    "spawned invocation lacks its process spawn owner"
                 );
             } else {
-                let rows = txn
-                    .cursor_rows(
-                        "AgentOutputSegment",
-                        gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS,
-                        &gents_protocol::output::rows::request_output_segments_filter(
-                            &accepted.request_doc_id,
-                        ),
-                    )
-                    .await?;
+                let source = gents_protocol::output::OutputSource::ToolEffectArguments {
+                    tool_call_doc_id: doc.to_owned(),
+                };
+                let query = gents_protocol::output::rows::source_output_segments_query(
+                    &accepted.request_doc_id,
+                    &source,
+                )?;
+                let response = txn.execute(&query).await?;
+                let rows = response["data"]["AgentOutputSegment"]
+                    .as_array()
+                    .context("plugin effect arguments query omitted segment rows")?;
                 accepted.arguments =
                     gents_session::session::plugin_effect_rows::arguments_from_rows(
-                        &rows,
+                        rows,
                         node_did,
                         session_id,
                         requester_did,

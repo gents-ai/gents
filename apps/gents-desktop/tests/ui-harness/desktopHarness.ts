@@ -961,7 +961,7 @@ export function createDesktopUiHarness(
                 },
                 {
                   itemKey: "intro-agent",
-                  toolName: "agent_new",
+                  toolName: "agent",
                   toolCallId: "call-intro-agent",
                   statusKind: "success",
                   reconstruction: HARNESS_READY_RECONSTRUCTION,
@@ -977,7 +977,7 @@ export function createDesktopUiHarness(
                 },
                 {
                   itemKey: "intro-process",
-                  toolName: "spawn_process",
+                  toolName: "process",
                   statusKind: "running",
                   reconstruction: HARNESS_READY_RECONSTRUCTION,
                   presentation: {

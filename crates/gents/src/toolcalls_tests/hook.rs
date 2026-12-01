@@ -12,6 +12,7 @@ use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegis
 use gents_toolcalls::call::hook::fixtures::*;
 use gents_toolcalls::call::hook::*;
 
+mod admission_trace;
 mod background_admission;
 mod background_budget;
 
@@ -90,18 +91,18 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     accept_hook_tool_call(
         &persistence_hook,
         "premature-goal-complete",
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-        r#"{"status":"complete","reason":"text alone is not output"}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["update"],"options":{"status":"complete","reason":"text alone is not output"}}"#,
         None,
     )
     .await;
     assert!(matches!(
         persistence_hook
             .on_tool_call(
-                gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+                gents_protocol::goal_names::GOAL_TOOL_NAME,
                 None,
                 "premature-goal-complete",
-                r#"{"status":"complete","reason":"text alone is not output"}"#,
+                r#"{"argv":["update"],"options":{"status":"complete","reason":"text alone is not output"}}"#,
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await,
@@ -159,18 +160,18 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     accept_hook_tool_call(
         &persistence_hook,
         "acknowledged-goal-complete",
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-        r#"{"status":"complete","reason":"required scan output is durable"}"#,
+        gents_protocol::goal_names::GOAL_TOOL_NAME,
+        r#"{"argv":["update"],"options":{"status":"complete","reason":"required scan output is durable"}}"#,
         None,
     )
     .await;
     assert!(matches!(
         persistence_hook
             .on_tool_call(
-                gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+                gents_protocol::goal_names::GOAL_TOOL_NAME,
                 None,
                 "acknowledged-goal-complete",
-                r#"{"status":"complete","reason":"required scan output is durable"}"#,
+                r#"{"argv":["update"],"options":{"status":"complete","reason":"required scan output is durable"}}"#,
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await,

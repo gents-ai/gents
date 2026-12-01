@@ -949,6 +949,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         }],
         output_obligation: None,
         notification: None,
+        key_fields: None,
     };
     let mailbox_decl = gents_documents::mailbox_write_decl::canonical_mailbox_write_decl();
     let surface = json!({"surface_id":"fixture/surface", "node_did":runtime.did(),
@@ -1000,14 +1001,33 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .len(),
         1
     );
-    // A Tools the retirer cannot read does not refuse a retirement
-    // (Lean `Configuration.pluginRetirementAllowed`).
-    gents_pack::pack::ensure_plugins_unreferenced(
+    // A Tools the retirer cannot read still refuses retirement through the
+    // node's runtime_reader inventory without disclosing the unreadable Tools
+    // ID or agent DID (Lean `Configuration.decidePluginRetirement`).
+    let hidden_refusal = gents_pack::pack::ensure_plugins_unreferenced(
         &creator_access,
         runtime.did(),
         &std::collections::BTreeSet::from(["acme/hidden-plugin".to_owned()]),
     )
-    .await?;
+    .await
+    .unwrap_err();
+    let hidden_text = format!("{hidden_refusal:#}");
+    assert!(
+        gents_protocol::error_chain::find_map_source(hidden_refusal.as_ref(), |cause| {
+            matches!(
+                cause.downcast_ref::<gents_pack::pack::PackRemovalError>(),
+                Some(gents_pack::pack::PackRemovalError::HiddenPluginSelections { counts })
+                    if counts.get("acme/hidden-plugin") == Some(&1)
+            )
+            .then_some(())
+        })
+        .is_some(),
+        "expected HiddenPluginSelections(1), got: {hidden_text}"
+    );
+    assert!(
+        !hidden_text.contains(&sibling_tools) && !hidden_text.contains(&sibling.agent_did),
+        "hidden selection refusal must not disclose unreadable Tools or agent IDs: {hidden_text}"
+    );
     let surface_row = user_access
         .execute(
             "{ DatastoreToolSurface(filter: {surface_id: {_eq: \"fixture/surface\"}}) { _docID } }",
@@ -1101,7 +1121,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         "surface-mailbox-request",
     )
     .await?;
-    let cached_mailbox = gents_session::session::mailbox::MailboxCreateTool::new(
+    let cached_mailbox = gents_session::session::mailbox::MailboxTool::new(
         node.clone(),
         mailbox_decl
             .notification
@@ -1116,12 +1136,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     });
     let mailbox = cached_mailbox
         .call_with_request(
-            gents_session::session::mailbox::MailboxContentArgs {
-                title: "Selected Agent notice".into(),
-                summary: None,
-                payload: None,
-                question: None,
-            },
+            serde_json::from_value(json!({
+                "argv": ["file"],
+                "options": { "title": "Selected Agent notice" }
+            }))?,
             &gents_loop::tool::ToolCallEnvelope::default(),
             &mailbox_context,
         )
@@ -1167,12 +1185,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_at(
             Some(1),
             cached_mailbox.call_with_request(
-                gents_session::session::mailbox::MailboxContentArgs {
-                    title: "Rolled back notice".into(),
-                    summary: None,
-                    payload: None,
-                    question: None,
-                },
+                serde_json::from_value(json!({
+                    "argv": ["file"],
+                    "options": { "title": "Rolled back notice" }
+                }))?,
                 &gents_loop::tool::ToolCallEnvelope::default(),
                 &rollback_context,
             ),
@@ -1458,12 +1474,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     );
     let denied = cached_mailbox
         .call_with_request(
-            gents_session::session::mailbox::MailboxContentArgs {
-                title: "Denied notice".into(),
-                summary: None,
-                payload: None,
-                question: None,
-            },
+            serde_json::from_value(json!({
+                "argv": ["file"],
+                "options": { "title": "Denied notice" }
+            }))?,
             &gents_loop::tool::ToolCallEnvelope::default(),
             &mailbox_context,
         )

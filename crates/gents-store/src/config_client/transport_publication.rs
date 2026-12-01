@@ -133,6 +133,7 @@ pub async fn project_transport_document(
     let view = context.view;
     let provider = context.document_acp;
     let runtime = context.node_did;
+    let shared = ids == HomePolicyIds::embedded_vera_transport_v2();
     let Some(resource) = transport_resource(collection_name) else {
         return Ok(false);
     };
@@ -197,12 +198,19 @@ pub async fn project_transport_document(
     };
     let actor = Subject::entity(runtime.clone());
     if state.is_none() {
-        // Import an existing publication once. Replaying its grants here could
-        // restore a reader or parent the owner has since revoked.
+        // Import legacy publication markers without replaying revoked grants.
+        // Shared homes have used transaction-local markers since their first schema.
         let policy = ids.id(BuiltInPolicy::Household);
-        if context
-            .projected_actor_relationship(policy, resource, doc_id, "local_publication", runtime)
-            .await?
+        if !shared
+            && context
+                .projected_actor_relationship(
+                    policy,
+                    resource,
+                    doc_id,
+                    "local_publication",
+                    runtime,
+                )
+                .await?
         {
             if !context
                 .projected_actor_relationship(policy, resource, doc_id, "pending_parent", runtime)
@@ -232,10 +240,10 @@ pub async fn project_transport_document(
         system.set(&key, b"pending").await?;
         changed = true;
     }
-    let (owner, local_publisher) = if ids == HomePolicyIds::embedded_vera_transport_v2() {
+    let (owner, local_publisher) = if shared {
         // Registration already bound this document to the publisher's Node.
         let parent = document
-            .get("publisher_node_id")
+            .get(gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD)
             .and_then(|value| value.as_str())
             .filter(|id| !id.is_empty())
             .ok_or_else(|| failure("transport document has no publisher Node"))?;

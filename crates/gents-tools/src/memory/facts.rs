@@ -138,7 +138,7 @@ impl MemoryStore<'_> {
             .set(agent_memory::MEMORY_KEY, &memory_key)
             .set(agent_memory::NODE_DID, self.node_did)
             .set(agent_memory::AGENT_DID, self.agent_did)
-            .set(agent_memory::AGENT_DOC_ID, &self.agent_doc_id)
+            .set(agent_memory::AGENT_ID, &self.agent_doc_id)
             .set(agent_memory::SESSION_ID, session_id)
             .set(agent_memory::SESSION_DOC_ID, session_doc_id)
             .set_optional(agent_memory::REQUEST_DOC_ID, request_doc_id)
@@ -200,7 +200,7 @@ impl MemoryStore<'_> {
                     .filter(
                         scoped(
                             agent_memory::AGENT_DID,
-                            agent_memory::AGENT_DOC_ID,
+                            agent_memory::AGENT_ID,
                             self.agent_did,
                             &self.agent_doc_id,
                         )
@@ -252,7 +252,7 @@ impl MemoryStore<'_> {
         }
         let limit = limit.clamp(1, MAX_TOP_K);
         let filter = format!(
-            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
+            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
             agent = gents_store::graphql::escape_graphql_string(self.agent_did),
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
@@ -320,7 +320,7 @@ impl MemoryStore<'_> {
         let limit = limit.clamp(1, MAX_TOP_K);
         let value = self
             .read_document(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
@@ -349,7 +349,7 @@ impl MemoryStore<'_> {
                 &Update::matching(
                     scoped(
                         agent_memory::AGENT_DID,
-                        agent_memory::AGENT_DOC_ID,
+                        agent_memory::AGENT_ID,
                         self.agent_did,
                         &self.agent_doc_id,
                     )

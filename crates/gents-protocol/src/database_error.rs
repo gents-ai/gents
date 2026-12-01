@@ -59,6 +59,9 @@ pub struct GraphqlFailure {
     retryable_conflict: bool,
 }
 
+pub const DOCUMENT_MISSING_OR_DENIED: &str =
+    "document not found: document not found or not authorized to access";
+
 impl GraphqlFailure {
     pub fn new(operation: impl Into<String>, errors: Value) -> Self {
         let codes = || {
@@ -103,11 +106,29 @@ impl GraphqlFailure {
             .find_map(AccessCheck::from_code)
     }
 
+    pub fn is_missing_or_denied_write(&self) -> bool {
+        self.errors.as_array().is_some_and(|errors| {
+            !errors.is_empty()
+                && errors.iter().all(|error| {
+                    error.get("message").and_then(Value::as_str) == Some(DOCUMENT_MISSING_OR_DENIED)
+                })
+        })
+    }
+
     pub fn is_permission_denied(&self) -> bool {
         self.errors.as_array().into_iter().flatten().any(|error| {
             error.pointer("/extensions/code").and_then(Value::as_str)
                 == Some(PERMISSION_DENIED_CODE)
         })
+    }
+
+    pub fn error_messages(&self) -> Vec<&str> {
+        self.errors
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|error| error.get("message").and_then(Value::as_str))
+            .collect()
     }
 }
 
@@ -140,6 +161,24 @@ mod tests {
     #[derive(Debug, thiserror::Error)]
     #[error("outer operation")]
     struct Outer(#[source] GraphqlFailure);
+
+    #[test]
+    fn missing_or_denied_write_requires_every_error_to_match() {
+        let denied = serde_json::json!({"message": DOCUMENT_MISSING_OR_DENIED});
+        for (errors, expected) in [
+            (serde_json::json!([denied]), true),
+            (
+                serde_json::json!([denied, {"message": "invalid input"}]),
+                false,
+            ),
+            (serde_json::json!([]), false),
+        ] {
+            assert_eq!(
+                GraphqlFailure::new("write", errors).is_missing_or_denied_write(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn structured_permission_denial_is_not_a_retryable_conflict() {

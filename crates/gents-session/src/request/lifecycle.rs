@@ -67,6 +67,7 @@ pub(crate) use gents_loop::execution_policy;
 pub use terminal_tools::ToolAccountingRejection;
 pub mod manual;
 pub mod materialize;
+pub(crate) mod pending_settlement;
 mod session_message_presentation;
 pub(crate) use session_message_presentation::session_message_display_body_with_content;
 pub use session_message_presentation::{
@@ -381,7 +382,7 @@ pub(crate) enum ClaimAdmissionError {
     },
     /// Lean `InterruptGeneration.claimRecord`: a request whose claim cannot
     /// record its session's interrupt generation does not run.
-    #[error("session {session_id} has no interrupt marker this Agent can read, so no interrupt could reach the request and it does not run; check the session with agent_session_read")]
+    #[error("session {session_id} has no interrupt marker this Agent can read, so no interrupt could reach the request and it does not run; check the session with agent (argv: [\"read\", ...])")]
     Uncovered { session_id: String },
 }
 

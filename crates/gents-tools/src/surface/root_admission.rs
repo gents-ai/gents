@@ -719,7 +719,7 @@ pub(crate) fn reader_grant_step(
             if known_missing {
                 format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
             } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (agent_new to it is not offered).")
+                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
             },
             gents_protocol::node_readiness::workspace_root_reader_grant(
                 root,
@@ -731,7 +731,7 @@ pub(crate) fn reader_grant_step(
             if known_missing {
                 format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
             } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (agent_new to it is not offered).")
+                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
             },
             format!(
                 "gents config workspace-root grant-reader --path {root} --agent-did {agent_did}"
@@ -898,6 +898,10 @@ pub fn admit_authored_root(
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("active host tools require an explicit root in Tools.host.root while WorkspaceRoot policy is configured. Set set.host.root to an admitted absolute workspace path (a sibling of host.files and host.bash, never inside host.files). In config, read [\"tools\",\"get\"] first, then pass tools update with set.host preserving its other fields and \"root\". For agent create, omit --preset (options.preset) for database/plugin-only agents or pass --root <path> (options.root)")]
+pub struct ExplicitHostRootRequired;
+
 /// Validate and canonicalize the existing `Tools.host.root` field against a
 /// published policy. `stored_root` is the `host.root` value the document held
 /// before this write; the containing-grant tolerance applies only when the
@@ -918,10 +922,9 @@ pub fn canonicalize_tools_root(
         .filter(|root| !root.is_empty());
 
     let Some(authored_root) = authored_root else {
-        anyhow::ensure!(
-            !policy.configured || !requires_root,
-            "active host tools require an explicit root in Tools.host.root while WorkspaceRoot policy is configured. Set host.root to an admitted absolute workspace path (a sibling of host.files and host.bash). In config, read tools get first, then tools update with set.host preserving its other fields; do not put root inside host.files"
-        );
+        if policy.configured && requires_root {
+            return Err(ExplicitHostRootRequired.into());
+        }
         if let Some(host) = tools.host.as_mut() {
             host.root = None;
         }
@@ -943,6 +946,7 @@ pub fn canonicalize_tools_root(
 mod tests {
     use super::*;
     use gents_session::workspace::root_resolution::RootDenialReason;
+    use gents_store::node_scope::ContextCalls as _;
 
     #[test]
     fn reader_step_keeps_commands_runnable_and_home_guidance_separate() {
@@ -1120,7 +1124,12 @@ mod tests {
         };
         let error = canonicalize_tools_root(&mut tools, &policy, None)
             .expect_err("CLI uses the shared root and cannot inherit cwd under explicit policy");
-        assert!(error.to_string().contains("require an explicit root"));
+        let message = error.to_string();
+        assert!(message.contains("require an explicit root"), "{message}");
+        assert!(
+            message.contains("omit --preset") && message.contains("pass --root"),
+            "{message}"
+        );
     }
 
     #[test]

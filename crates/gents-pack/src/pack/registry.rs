@@ -288,6 +288,8 @@ impl RegistryClient {
         Self::json_or_error(response, url.as_str()).await
     }
 
+    /// Sends an explicit `Content-Length: 0` because reverse proxies (e.g. GCP
+    /// load balancers) reject bodiless POST requests with `411 Length Required`.
     pub async fn yank(
         &self,
         token: &str,
@@ -303,6 +305,7 @@ impl RegistryClient {
             .post(url.clone())
             .query(&[("undo", undo)])
             .bearer_auth(token)
+            .header(reqwest::header::CONTENT_LENGTH, 0)
             .send()
             .await
             .map_err(|source| self.unreachable(source))?;
@@ -973,6 +976,74 @@ mod tests {
                 RegistrySource::Default
             }
         });
+    }
+
+    #[tokio::test]
+    async fn yank_sends_explicit_zero_content_length_for_yank_and_undo() {
+        use axum::extract::{Path as AxumPath, Query};
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::response::IntoResponse;
+
+        #[derive(serde::Deserialize)]
+        struct YankQuery {
+            undo: bool,
+        }
+
+        async fn handle_yank(
+            AxumPath((ns, name, version)): AxumPath<(String, String, String)>,
+            Query(query): Query<YankQuery>,
+            headers: HeaderMap,
+        ) -> axum::response::Response {
+            if headers
+                .get(axum::http::header::CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                != Some("0")
+            {
+                return (
+                    StatusCode::LENGTH_REQUIRED,
+                    "POST requests require a Content-length header.",
+                )
+                    .into_response();
+            }
+            if headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                != Some("Bearer test-token")
+            {
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
+            axum::Json(serde_json::json!({
+                "package": format!("{ns}/{name}"),
+                "version": version,
+                "yanked": !query.undo,
+            }))
+            .into_response()
+        }
+
+        let app = axum::Router::new().route(
+            "/api/v1/packs/{ns}/{name}/{version}/yank",
+            axum::routing::post(handle_yank),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = RegistryClient::new(format!("http://{addr}"));
+        let yanked = client
+            .yank("test-token", "gents", "grok_tui_port", "1.3.1", false)
+            .await
+            .expect("yank with undo=false must send Content-Length: 0");
+        assert_eq!(yanked["yanked"], true);
+        assert_eq!(yanked["package"], "gents/grok_tui_port");
+        assert_eq!(yanked["version"], "1.3.1");
+
+        let unyanked = client
+            .yank("test-token", "gents", "grok_tui_port", "1.3.1", true)
+            .await
+            .expect("yank with undo=true must send Content-Length: 0");
+        assert_eq!(unyanked["yanked"], false);
     }
 }
 

@@ -69,6 +69,8 @@ impl AgentToolSurfaceConfig {
         agent_policy.schema_management = false;
         agent_policy.p2p_read = false;
         agent_policy.p2p_mutate = false;
+        agent_policy.memory = false;
+        agent_policy.context_budget = false;
         agent_policy.self_config_categories = EndpointScope::none();
         Self {
             hidden_tool_names: Vec::new(),
@@ -85,7 +87,7 @@ impl AgentToolSurfaceConfig {
             background_tools: BackgroundToolConfig::default(),
             background_plugins: Vec::new(),
             custom_tools: Vec::new(),
-            enable_context_budget_tool: true,
+            enable_context_budget_tool: false,
             enable_session_history_tool: true,
             enable_memory_tool: false,
             enable_schema_tool: false,
@@ -437,6 +439,10 @@ impl AgentToolSurfaceConfig {
         self.enable_goal_creation
     }
 
+    pub fn memory_tool_requested(&self) -> bool {
+        self.enable_memory_tool
+    }
+
     pub(crate) fn defra_query_requested(&self) -> bool {
         self.enable_defra_query
     }
@@ -602,6 +608,7 @@ impl AgentToolSurfaceConfig {
             enable_skills: effective_policy.skills,
             self_config: super::SelfConfigToolConfig {
                 enabled: effective_policy.include_self_config(),
+                memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
                 ..self.self_config.clone()
             },

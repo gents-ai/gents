@@ -49,7 +49,10 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> &'static str {
 
 fn hints(app: &App) -> &'static str {
     match app.layers.last() {
-        Some(top) if top.kind == LayerKind::Sidebar && app.view == View::Subagent => {
+        Some(top)
+            if top.kind == LayerKind::Sidebar
+                && matches!(app.view, View::Subagent | View::Mailbox) =>
+        {
             return match app.keymap.set() {
                 KeySet::Regular => "esc close · up/down scroll · pgup/pgdn page",
                 KeySet::Vim => "esc close · j/k scroll · pgup/pgdn page",

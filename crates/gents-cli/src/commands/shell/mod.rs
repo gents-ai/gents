@@ -32,6 +32,7 @@ pub(crate) async fn open(
     agent: Option<String>,
     prompt: Option<String>,
     session: Option<String>,
+    yolo: bool,
     runtime: Handle,
 ) -> anyhow::Result<Option<String>> {
     let home = home.to_path_buf();
@@ -61,11 +62,13 @@ pub(crate) async fn open(
     // The runtime records no tool root another process can read, so the home's own setting
     // stands for it.
     let tree = config.tool_root.map(PathBuf::from).or_else(|| cwd.clone());
+    let unrestricted_agent = yolo.then(|| agent.clone()).flatten();
     let opening = source::Opening {
         node: config.node_did,
         agent,
         prompt,
         session,
+        unrestricted_agent,
         work,
         home,
         cwd,

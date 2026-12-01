@@ -22,22 +22,22 @@ pub use host_roots::listed_root_agents;
 mod hosted;
 pub use documents::declared_collections;
 pub(crate) use documents::{
-    prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
+    policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
 mod refusal;
 mod removal;
 pub use catalog::{installed_catalog, InstalledCatalogEntry};
 pub use declared_access::declared_readers;
 pub use documents::{
-    apply_hosted_document_graph, apply_prepared_dependency_schemas, assemble_document_graph_report,
-    collections_install_creates, document_pack_schema_paths, hosted_document_graph,
-    install_prepared_document_graph, install_prepared_document_pack, installer_tool_root,
-    plugin_data_unique_keys, prepare_document_pack_archive,
-    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
-    prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
-    DocumentGraphPolicy, HostedDocumentGraph, HostedPackPreparation, InstallTarget,
-    InstallerRootAgent, PackGraphInputs, PluginReferenceUnresolved, PreparedDependency,
-    PreparedDocumentPackInstall,
+    apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
+    assemble_document_graph_report, document_pack_schema_paths, hosted_document_graph,
+    install_prepared_document_graph, install_prepared_document_graph_with_finality,
+    install_prepared_document_pack, installer_tool_root, plugin_data_unique_keys,
+    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
+    prepare_document_pack_install, prepare_hosted_document_pack_archive,
+    tools_taking_installer_root, DependencyVariableOverrides, DocumentGraphPolicy,
+    HostedDocumentGraph, HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
+    PluginReferenceUnresolved, PreparedDependency, PreparedDocumentPackInstall,
 };
 pub use hosted::{
     stage_hosted_pack, HostedHomePublication, HostedPackApproval, HostedPackStage,
@@ -45,8 +45,10 @@ pub use hosted::{
 };
 pub use refusal::{EditedDocumentRefusal, HostedRefusal, PackChangeSurface};
 pub use removal::{
-    ensure_plugins_unreferenced, plugin_pin_conflicts, visible_plugin_selections,
-    PluginPinConflict, PluginSelection,
+    decide_plugin_retirement, decide_plugin_update_retirement, dropped_plugin_names,
+    ensure_plugins_unreferenced, hosted_documents_release_allowed, observe_home_node,
+    plugin_pin_conflicts, visible_plugin_selections, PluginPinConflict, PluginRetirementDecision,
+    PluginRetirementObservation, PluginSelection,
 };
 const RECORD: &str = "PackInstallation";
 const HISTORY_LIMIT: usize = 32;
@@ -185,6 +187,7 @@ pub struct PackIdentity {
     pub coordinate: String,
     pub version: String,
     pub digest: String,
+    pub collections: Vec<super::collection_ownership::RecordedCollection>,
     pub plugins: Vec<InstalledPackPlugin>,
     pub dependencies: Vec<String>,
     /// False when this install is a dependency of another pack's install; an
@@ -204,6 +207,7 @@ impl PackIdentity {
             coordinate: format!("{}/{}", manifest.metadata.namespace, manifest.name),
             version: manifest.version.clone(),
             digest: digest.into(),
+            collections: Vec::new(),
             plugins,
             dependencies: Vec::new(),
             explicit: true,
@@ -236,12 +240,48 @@ impl DriftPolicy {
     }
 }
 
+fn format_hidden_plugin_selections(counts: &BTreeMap<String, usize>) -> String {
+    counts
+        .iter()
+        .map(|(plugin, count)| {
+            let noun = if *count == 1 {
+                "Tools document"
+            } else {
+                "Tools documents"
+            };
+            format!(
+                "cannot remove plugin {plugin}: {count} {noun} you cannot read on this node still select it; ask a node administrator to unwire {plugin} before removing it"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PackRemovalError {
     #[error("pack-owned {collection} {id:?} is unavailable to the removing actor")]
     OwnedDocumentUnavailable { collection: String, id: String },
-    #[error("plugin retirement reads the node's Tools for selections, and this home has no node configuration to read; initialize the home, then remove the plugin")]
+    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, then remove the plugin")]
     NodeUnobserved,
+    #[error("{}", format_hidden_plugin_selections(.counts))]
+    HiddenPluginSelections { counts: BTreeMap<String, usize> },
+}
+
+pub(super) fn removed_agent_and_tools_ids<'a>(
+    reports: impl IntoIterator<Item = &'a RemoveReport>,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut agents = BTreeSet::new();
+    let mut tools = BTreeSet::new();
+    for report in reports {
+        for removed in &report.documents.removed {
+            if let Some(id) = removed.strip_prefix("Agent/") {
+                agents.insert(id.to_owned());
+            } else if let Some(id) = removed.strip_prefix("Tools/") {
+                tools.insert(id.to_owned());
+            }
+        }
+    }
+    (agents, tools)
 }
 
 fn require_owned_document_visible(
@@ -283,6 +323,7 @@ struct Record {
     version: Option<String>,
     digest: Option<String>,
     documents: BTreeMap<String, RecordedDocument>,
+    collections: Vec<super::collection_ownership::RecordedCollection>,
     /// A record written before install values were recorded reads as empty, so
     /// every variable it renders is an unknown prior binding that a dependent
     /// install refuses instead of guessing (Lean `resolvePackInstallVariable`).
@@ -425,6 +466,7 @@ async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) ->
             .field(fields::DIGEST)
             .field(fields::AGENT_BINDINGS)
             .field(fields::DOCUMENTS)
+            .field(fields::COLLECTIONS)
             .field(fields::VARIABLES)
             .field(fields::PLUGINS)
             .field(fields::HISTORY)
@@ -461,6 +503,7 @@ async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) ->
             .into_iter()
             .map(|document| (key(&document.collection, &document.id), document))
             .collect(),
+        collections: decode_record_field(row, "collections", owner, coordinate)?,
         variables: decode_record_field(row, "variables", owner, coordinate)?,
         plugins: decode_record_field(row, "plugins", owner, coordinate)?,
         history: decode_record_field(row, "history", owner, coordinate)?,
@@ -768,6 +811,7 @@ async fn write_record_in_txn(
         "digest": pack.digest,
         "agent_bindings": if pack.agent_bindings.is_empty() { Value::Null } else { json!(pack.agent_bindings) },
         "documents": if documents.is_empty() { Value::Null } else { json!(documents) },
+        "collections": if pack.collections.is_empty() { Value::Null } else { json!(pack.collections) },
         "variables": prior.variables,
         "plugins": if pack.plugins.is_empty() {
             Value::Null
@@ -1098,6 +1142,39 @@ pub(crate) async fn install_in_txn(
         profile_policy,
     )
     .await?;
+    let (namespace, _) = crate::pack::registry::split_pack_coordinate(&pack.coordinate);
+    let previous_plugins: Vec<String> = prior
+        .plugins
+        .iter()
+        .map(|old| format!("{namespace}/{}", old.name))
+        .collect();
+    let next_plugins: Vec<String> = pack
+        .plugins
+        .iter()
+        .map(|next| format!("{namespace}/{}", next.name))
+        .collect();
+    let dropped: BTreeSet<String> = removal::dropped_plugin_names(&previous_plugins, &next_plugins)
+        .into_iter()
+        .collect();
+    if !dropped.is_empty() {
+        let mut excluded_agents = BTreeSet::new();
+        let mut excluded_tools = BTreeSet::new();
+        for removed in &report.removed {
+            if let Some(id) = removed.strip_prefix("Agent/") {
+                excluded_agents.insert(id.to_owned());
+            } else if let Some(id) = removed.strip_prefix("Tools/") {
+                excluded_tools.insert(id.to_owned());
+            }
+        }
+        removal::ensure_plugins_unreferenced_excluding(
+            txn,
+            owner,
+            &dropped,
+            &excluded_agents,
+            &excluded_tools,
+        )
+        .await?;
+    }
     Ok(report)
 }
 
@@ -1435,11 +1512,6 @@ async fn record_plugin_store_change_with_stage(
     stage: PluginStageContext<'_>,
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), PluginStoreChangeError> {
-    let PluginStageContext {
-        node_binding,
-        changes,
-        retired,
-    } = stage;
     if let Some(identity) = identity {
         if access.actor_did().as_deref() != Some(identity.as_str()) {
             return Err(PluginStoreChangeError::Rejected(
@@ -1449,8 +1521,9 @@ async fn record_plugin_store_change_with_stage(
     }
     let result = access
         .transact_write_with_finality("pack.record_plugin_store", |txn| {
+            let stage = &stage;
             Box::pin(async move {
-                if let Some(changes) = changes {
+                if let Some(changes) = stage.changes {
                     txn.stage_plugin_delete_roots(
                         &changes
                             .previous
@@ -1465,16 +1538,7 @@ async fn record_plugin_store_change_with_stage(
                     )
                     .await?;
                 }
-                write_plugin_record(
-                    txn,
-                    owner,
-                    location,
-                    installed,
-                    node_binding,
-                    retired,
-                    profile_policy,
-                )
-                .await
+                write_plugin_record(txn, owner, location, installed, stage, profile_policy).await
             })
         })
         .await;
@@ -1536,6 +1600,7 @@ async fn write_installed_plugin_identity(
             coordinate: pack.coordinate.clone(),
             version: prior.version.clone().unwrap_or_default(),
             digest: prior.digest.clone().unwrap_or_default(),
+            collections: prior.collections.clone(),
             plugins,
             dependencies: Vec::new(),
             explicit: prior.explicit,
@@ -1563,11 +1628,29 @@ async fn write_plugin_record(
     owner: &str,
     location: PluginStoreLocation<'_>,
     installed: Option<&PackIdentity>,
-    node_binding: Option<&gents_documents::ConfigurationNodeBinding>,
-    retired: bool,
+    stage: &PluginStageContext<'_>,
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), PluginStoreChangeError> {
     let PluginStoreLocation { home, coordinate } = location;
+    let PluginStageContext {
+        node_binding,
+        changes,
+        retired,
+    } = *stage;
+    let dropped: BTreeSet<String> = changes
+        .map(|changes| {
+            changes
+                .dropped
+                .iter()
+                .map(|plugin| format!("{}/{}", plugin.namespace, plugin.name))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !dropped.is_empty() {
+        ensure_plugins_unreferenced(txn, owner, &dropped)
+            .await
+            .map_err(PluginStoreChangeError::Rejected)?;
+    }
     if let Some(pack) = installed {
         if let Some(conflict) =
             plugin_replacement_conflict_in_txn(txn, owner, std::slice::from_ref(pack)).await?
@@ -1585,6 +1668,7 @@ async fn write_plugin_record(
         coordinate: record.coordinate,
         version: record.version,
         digest: record.digest,
+        collections: Vec::new(),
         plugins: record.plugins,
         dependencies: Vec::new(),
         explicit: true,
@@ -1598,6 +1682,21 @@ async fn write_plugin_record(
     let documents: Vec<RecordedDocument> = prior.documents.values().cloned().collect();
     let own = prior.doc_id.is_none() || prior.plugin_store;
     match installed {
+        Some(pack)
+            if own && pack.plugins.is_empty() && prior.doc_id.is_some() && !dropped.is_empty() =>
+        {
+            return remove_record_in_txn(
+                txn,
+                owner,
+                coordinate,
+                &prior,
+                DriftPolicy::Refuse,
+                profile_policy,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|error| error.into_anyhow().into());
+        }
         Some(pack) if own => {
             return write_record_in_txn(
                 txn,
@@ -1642,6 +1741,7 @@ async fn write_plugin_record(
         coordinate: coordinate.to_owned(),
         version: prior.version.clone().unwrap_or_default(),
         digest: prior.digest.clone().unwrap_or_default(),
+        collections: prior.collections.clone(),
         plugins,
         dependencies: Vec::new(),
         explicit: prior.explicit,
@@ -1812,7 +1912,17 @@ pub async fn remove_pack(
                             .map(move |plugin| format!("{namespace}/{}", plugin.name))
                     })
                     .collect();
-                ensure_plugins_unreferenced(txn, owner, &released).await?;
+                let (excluded_agents, excluded_tools) = removed_agent_and_tools_ids(
+                    std::iter::once(&report).chain(&report.dependencies),
+                );
+                removal::ensure_plugins_unreferenced_excluding(
+                    txn,
+                    owner,
+                    &released,
+                    &excluded_agents,
+                    &excluded_tools,
+                )
+                .await?;
                 Ok(report)
             })
         })
@@ -1956,8 +2066,12 @@ pub async fn referenced_pack_digests(
     home: &Path,
     node: Option<&ConfigAccess>,
 ) -> Result<BTreeSet<String>> {
+    let home_owned = home.to_owned();
+    let installs = tokio::task::spawn_blocking(move || super::list_home_installs(&home_owned))
+        .await
+        .context("listing home pack installs failed")??;
     let mut digests = BTreeSet::new();
-    for record in super::list_home_installs(home)? {
+    for record in installs {
         digests.insert(record.digest);
     }
     if let Some(access) = node {

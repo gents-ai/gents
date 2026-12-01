@@ -1,12 +1,13 @@
 type AgentMemory
-  @policy(id: "$household", resource: "agent_memory_facts", parentField: "agent_doc_id")
-  @index(fields: ["agent_doc_id", "content_hash"], unique: true)
-  @index(fields: ["agent_did", "agent_doc_id", "created_at"])
-  @index(fields: ["agent_doc_id", "memory_key"], unique: true) {
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "agent_memory_facts")
+  @index(fields: ["_agentID", "content_hash"], unique: true)
+  @index(fields: ["agent_did", "_agentID", "created_at"])
+  @index(fields: ["_agentID", "memory_key"], unique: true) {
     memory_key: String @index
     node_did: String @index @immutable
     agent_did: String @index @immutable
-    agent_doc_id: String @index @immutable
+    agent: Agent @immutable @policy(relation: "parent")
     session_id: String @index @immutable
     session_doc_id: String @index @immutable
     request_doc_id: String

@@ -319,7 +319,7 @@ async fn stage_in_txn(
         "next": format!("Next: `gents automation job show {address}`"),
     })
     .to_string();
-    crate::call::lifecycle::publish_background_receipt_in_txn(
+    let (_, children) = crate::call::lifecycle::publish_background_receipt_in_txn(
         txn,
         &flipped.background_receipt_binding()?,
         &receipt,
@@ -328,5 +328,6 @@ async fn stage_in_txn(
     Ok(Adopted::Done {
         lifecycle: flipped,
         receipt,
+        children,
     })
 }

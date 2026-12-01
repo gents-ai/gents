@@ -193,17 +193,19 @@ async fn runtime_shutdown_terminates_a_spawned_background_process() {
             prompt,
             vec![StreamChunk::tool_call(
                 "meta-bg-shutdown",
-                "spawn_process",
+                "process",
                 serde_json::json!({
-                    "tool_name": "bash",
-                    "args": {
-                        "command": "sh",
-                        "args": [
-                            "-c",
-                            r#"trap '' TERM; read ignored < "$1""#,
-                            "gents-shutdown-probe",
-                            gate.to_string_lossy()
-                        ]
+                    "argv": ["spawn", "bash"],
+                    "options": {
+                        "arguments": {
+                            "command": "sh",
+                            "args": [
+                                "-c",
+                                r#"trap '' TERM; read ignored < "$1""#,
+                                "gents-shutdown-probe",
+                                gate.to_string_lossy()
+                            ]
+                        }
                     }
                 })
                 .to_string(),

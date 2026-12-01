@@ -1026,15 +1026,22 @@ async fn succeed_then_emit_result(
     .map(|_| ())
 }
 
+pub(crate) struct RecoverySweepOutcome {
+    pub(crate) has_open_work: bool,
+    pub(crate) next_retry_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 pub(crate) async fn recover_local_invocations(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
     ceiling: Option<&Path>,
     plugins: &PluginExecutor,
-    engine: &super::CallbackEngine,
-) -> Result<()> {
-    let mut invocations =
-        super::documents::list_recoverable_invocations(node, node_did, engine).await?;
+    engine: &mut super::CallbackEngine,
+) -> Result<RecoverySweepOutcome> {
+    let (mut invocations, any_repair_failed) =
+        super::documents::list_recoverable_invocations_with_repair_status(node, node_did, engine)
+            .await?;
+    let mut has_open_work = any_repair_failed || !invocations.is_empty();
     if let Some(workers) = engine.workers.as_ref() {
         workers.prioritize(&mut invocations);
     }
@@ -1107,7 +1114,199 @@ pub(crate) async fn recover_local_invocations(
             );
         }
     }
-    retry_failed_plugin_invocations(node, node_did, ceiling, plugins, engine).await
+    let retry = retry_failed_plugin_invocations(node, node_did, ceiling, plugins, engine).await?;
+    has_open_work |= retry.has_open_work;
+    Ok(RecoverySweepOutcome {
+        has_open_work,
+        next_retry_at: retry.next_retry_at,
+    })
+}
+
+pub(crate) async fn recover_changed_invocations(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    ceiling: Option<&Path>,
+    plugins: &PluginExecutor,
+    engine: &mut super::CallbackEngine,
+    changed_invocation_doc_ids: &[String],
+    changed_result_doc_ids: &[String],
+) -> Result<RecoverySweepOutcome> {
+    if changed_invocation_doc_ids.is_empty() && changed_result_doc_ids.is_empty() {
+        return Ok(RecoverySweepOutcome {
+            has_open_work: false,
+            next_retry_at: None,
+        });
+    }
+    let now = chrono::Utc::now();
+    let mut has_open_work = false;
+    let mut next_retry_at: Option<chrono::DateTime<chrono::Utc>> = None;
+    let mut claimable = Vec::new();
+
+    for (agent, access) in engine.watcher_agent_accesses()? {
+        if !changed_result_doc_ids.is_empty() {
+            match super::documents::load_unlinked_result_invocations_by_doc_ids(
+                node,
+                node_did,
+                &agent,
+                changed_result_doc_ids,
+            )
+            .await
+            {
+                Ok(invocation_ids) => {
+                    for invocation_id in invocation_ids {
+                        if let Err(error) = super::documents::ensure_callback_parent(
+                            node,
+                            &access,
+                            "CallbackResult",
+                            &invocation_id,
+                            node_did,
+                            &agent,
+                        )
+                        .await
+                        {
+                            has_open_work = true;
+                            tracing::warn!(%invocation_id, %error, "scoped callback result parent repair failed");
+                        }
+                    }
+                }
+                Err(error) => {
+                    has_open_work = true;
+                    tracing::warn!(agent_did = %agent, %error, "scoped callback result query failed");
+                }
+            }
+        }
+        if changed_invocation_doc_ids.is_empty() {
+            continue;
+        }
+        let rows = match super::documents::load_invocations_by_doc_ids(
+            node,
+            node_did,
+            &agent,
+            changed_invocation_doc_ids,
+        )
+        .await
+        {
+            Ok(rows) => rows,
+            Err(error) => {
+                has_open_work = true;
+                tracing::warn!(agent_did = %agent, %error, "scoped callback invocation query failed");
+                continue;
+            }
+        };
+        let mut succeeded_candidates = Vec::new();
+        for row in rows {
+            let invocation = row.invocation;
+            if row.parent_linked != Some(true) {
+                if let Err(error) = super::documents::ensure_callback_parent(
+                    node,
+                    &access,
+                    "CallbackInvocation",
+                    &invocation.invocation_id,
+                    &invocation.owner_node_did,
+                    &invocation.agent_did,
+                )
+                .await
+                {
+                    has_open_work = true;
+                    tracing::warn!(invocation_id = %invocation.invocation_id, %error, "callback parent repair failed");
+                    continue;
+                }
+            }
+            if engine
+                .workers
+                .as_ref()
+                .is_some_and(|workers| workers.contains(&invocation.invocation_id))
+            {
+                continue;
+            }
+            if invocation.owner_node_did != node_did {
+                continue;
+            }
+            if invocation.lifecycle_state == LIFECYCLE_SUCCEEDED {
+                succeeded_candidates.push(invocation);
+            } else if invocation.lifecycle_state == super::LIFECYCLE_FAILED {
+                let (open, retry_due) = retry_failed_invocation_if_due(
+                    node,
+                    ceiling,
+                    plugins,
+                    engine,
+                    &invocation,
+                    now,
+                )
+                .await?;
+                has_open_work |= open;
+                if let Some(due_at) = retry_due {
+                    next_retry_at = Some(match next_retry_at {
+                        Some(current) => current.min(due_at),
+                        None => due_at,
+                    });
+                }
+            } else if invocation_is_claimable(node_did, &invocation) {
+                has_open_work = true;
+                claimable.push(invocation);
+            }
+        }
+        if !succeeded_candidates.is_empty() {
+            let completed = super::documents::load_callback_results_for_invocations(
+                node,
+                &access,
+                succeeded_candidates
+                    .iter()
+                    .map(|row| row.invocation_id.as_str()),
+                node_did,
+                &agent,
+            )
+            .await?;
+            for invocation in
+                super::documents::succeeded_missing_result(succeeded_candidates, &completed)
+            {
+                has_open_work = true;
+                if let Err(error) = finish_succeeded_if_docs_ready(node, &access, &invocation).await
+                {
+                    tracing::warn!(
+                        invocation_id = %invocation.invocation_id,
+                        %error,
+                        "callback succeeded-without-result repair failed"
+                    );
+                }
+            }
+        }
+    }
+
+    if let Some(workers) = engine.workers.as_ref() {
+        workers.prioritize(&mut claimable);
+    }
+    for invocation in claimable {
+        let callback = match callback_for_recovery(node, &invocation).await {
+            Ok(callback) => callback,
+            Err(error) => {
+                tracing::warn!(invocation_id = %invocation.invocation_id, %error, "callback recovery configuration unavailable");
+                continue;
+            }
+        };
+        let Some(callback) = callback else {
+            tracing::warn!(
+                invocation_id = %invocation.invocation_id,
+                callback_id = %invocation.callback_id,
+                "recovery skipped: Callback missing"
+            );
+            continue;
+        };
+        if let Err(error) =
+            execute_recovered(node, &invocation, &callback, ceiling, plugins, engine).await
+        {
+            tracing::warn!(
+                invocation_id = %invocation.invocation_id,
+                %error,
+                "callback recovery run failed"
+            );
+        }
+    }
+
+    Ok(RecoverySweepOutcome {
+        has_open_work,
+        next_retry_at,
+    })
 }
 
 pub(super) async fn callback_for_recovery(
@@ -1128,69 +1327,105 @@ pub(super) async fn callback_for_recovery(
     }
 }
 
+async fn retry_failed_invocation_if_due(
+    node: &std::sync::Arc<EmbeddedNode>,
+    ceiling: Option<&Path>,
+    plugins: &PluginExecutor,
+    engine: &mut super::CallbackEngine,
+    failed: &CallbackInvocationDoc,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(bool, Option<chrono::DateTime<chrono::Utc>>)> {
+    let cache_key = (
+        failed.invocation_id.clone(),
+        failed.attempts.unwrap_or(0),
+        failed.lifecycle_state.clone(),
+    );
+    if engine.is_non_retryable_failed(&cache_key) {
+        return Ok((false, None));
+    }
+    let Some(callback) = load_callback(node, &failed.callback_id, &failed.owner_node_did).await?
+    else {
+        engine.mark_non_retryable_failed(cache_key);
+        return Ok((false, None));
+    };
+    let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = &callback.handler else {
+        engine.mark_non_retryable_failed(cache_key);
+        return Ok((false, None));
+    };
+    let attempts = u32::try_from(failed.attempts.unwrap_or(0)).unwrap_or(0);
+    let journal = decode_journal(failed.action_journal.as_deref())?;
+    if !gents_session::workspace::retry_allowed(
+        &failed.lifecycle_state,
+        &journal,
+        attempts,
+        gents_pack::plugin::attempts_allowed(*max_attempts),
+    ) {
+        engine.mark_non_retryable_failed(cache_key);
+        return Ok((false, None));
+    }
+    let backoff = gents_pack::plugin::retry_backoff(attempts);
+    let last_claim = failed
+        .claimed_at
+        .as_deref()
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.with_timezone(&chrono::Utc));
+    let due = last_claim
+        .is_none_or(|at| now.signed_duration_since(at).to_std().unwrap_or_default() >= backoff);
+    if !due {
+        let due_at = last_claim
+            .zip(chrono::Duration::from_std(backoff).ok())
+            .map(|(at, backoff_delta)| at + backoff_delta);
+        return Ok((true, due_at));
+    }
+    let mut pending = failed.clone();
+    pending.lifecycle_state = super::LIFECYCLE_PENDING.to_owned();
+    pending.action_journal = Some("[]".to_owned());
+    pending.error = None;
+    let access = engine.access_for_agent(&pending.agent_did)?;
+    if !update_invocation(&access, &pending, Some(LIFECYCLE_FAILED)).await? {
+        return Ok((true, None));
+    }
+    tracing::info!(
+        invocation_id = %pending.invocation_id,
+        attempt = attempts + 1,
+        "retrying a failed plugin invocation"
+    );
+    if let Err(error) = execute_recovered(node, &pending, &callback, ceiling, plugins, engine).await
+    {
+        tracing::warn!(
+            invocation_id = %pending.invocation_id,
+            %error,
+            "callback plugin retry failed"
+        );
+    }
+    Ok((true, None))
+}
+
 async fn retry_failed_plugin_invocations(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
     ceiling: Option<&Path>,
     plugins: &PluginExecutor,
-    engine: &super::CallbackEngine,
-) -> Result<()> {
+    engine: &mut super::CallbackEngine,
+) -> Result<RecoverySweepOutcome> {
     let now = chrono::Utc::now();
+    let mut has_open_work = false;
+    let mut next_retry_at: Option<chrono::DateTime<chrono::Utc>> = None;
     for failed in super::documents::list_recent_failed(node, node_did, engine).await? {
-        let Some(callback) =
-            load_callback(node, &failed.callback_id, &failed.owner_node_did).await?
-        else {
-            continue;
-        };
-        let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = &callback.handler
-        else {
-            continue;
-        };
-        let attempts = u32::try_from(failed.attempts.unwrap_or(0)).unwrap_or(0);
-        let journal = decode_journal(failed.action_journal.as_deref())?;
-        if !gents_session::workspace::retry_allowed(
-            &failed.lifecycle_state,
-            &journal,
-            attempts,
-            gents_pack::plugin::attempts_allowed(*max_attempts),
-        ) {
-            continue;
-        }
-        let last_claim = failed
-            .claimed_at
-            .as_deref()
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok());
-        let due = last_claim.is_none_or(|at| {
-            now.signed_duration_since(at).to_std().unwrap_or_default()
-                >= gents_pack::plugin::retry_backoff(attempts)
-        });
-        if !due {
-            continue;
-        }
-        let mut pending = failed.clone();
-        pending.lifecycle_state = super::LIFECYCLE_PENDING.to_owned();
-        pending.action_journal = Some("[]".to_owned());
-        pending.error = None;
-        let access = engine.access_for_agent(&pending.agent_did)?;
-        if !update_invocation(&access, &pending, Some(LIFECYCLE_FAILED)).await? {
-            continue;
-        }
-        tracing::info!(
-            invocation_id = %pending.invocation_id,
-            attempt = attempts + 1,
-            "retrying a failed plugin invocation"
-        );
-        if let Err(error) =
-            execute_recovered(node, &pending, &callback, ceiling, plugins, engine).await
-        {
-            tracing::warn!(
-                invocation_id = %pending.invocation_id,
-                %error,
-                "callback plugin retry failed"
-            );
+        let (open, due_at) =
+            retry_failed_invocation_if_due(node, ceiling, plugins, engine, &failed, now).await?;
+        has_open_work |= open;
+        if let Some(due_at) = due_at {
+            next_retry_at = Some(match next_retry_at {
+                Some(current) => current.min(due_at),
+                None => due_at,
+            });
         }
     }
-    Ok(())
+    Ok(RecoverySweepOutcome {
+        has_open_work,
+        next_retry_at,
+    })
 }
 
 async fn execute_recovered(

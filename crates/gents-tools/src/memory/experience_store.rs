@@ -109,7 +109,7 @@ pub(super) async fn ensure_problem_in_txn(
                 .filter(
                     scoped(
                         agent_memory_problem::AGENT_DID,
-                        agent_memory_problem::AGENT_DOC_ID,
+                        agent_memory_problem::AGENT_ID,
                         agent_did,
                         agent_doc_id,
                     )
@@ -131,7 +131,7 @@ pub(super) async fn ensure_problem_in_txn(
                 .filter(
                     scoped(
                         agent_memory_problem::AGENT_DID,
-                        agent_memory_problem::AGENT_DOC_ID,
+                        agent_memory_problem::AGENT_ID,
                         agent_did,
                         agent_doc_id,
                     )
@@ -156,7 +156,7 @@ pub(super) async fn ensure_problem_in_txn(
     let input = Input::new()
         .set(agent_memory_problem::PROBLEM_KEY, problem.problem_key)
         .set(agent_memory_problem::AGENT_DID, agent_did)
-        .set(agent_memory_problem::AGENT_DOC_ID, agent_doc_id)
+        .set(agent_memory_problem::AGENT_ID, agent_doc_id)
         .set(agent_memory_problem::NAME, problem.name)
         .set(agent_memory_problem::NORMALIZED_NAME, problem.normalized)
         .set(agent_memory_problem::EMBEDDING, problem.vector)
@@ -299,7 +299,7 @@ impl MemoryStore<'_> {
                     .filter(
                         scoped(
                             agent_memory_alias::AGENT_DID,
-                            agent_memory_alias::AGENT_DOC_ID,
+                            agent_memory_alias::AGENT_ID,
                             self.agent_did,
                             &self.agent_doc_id,
                         )
@@ -365,7 +365,7 @@ impl MemoryStore<'_> {
                         .filter(
                             scoped(
                                 agent_memory_alias::AGENT_DID,
-                                agent_memory_alias::AGENT_DOC_ID,
+                                agent_memory_alias::AGENT_ID,
                                 self.agent_did,
                                 &self.agent_doc_id,
                             )
@@ -407,7 +407,7 @@ impl MemoryStore<'_> {
                     .filter(
                         scoped(
                             agent_memory_problem::AGENT_DID,
-                            agent_memory_problem::AGENT_DOC_ID,
+                            agent_memory_problem::AGENT_ID,
                             self.agent_did,
                             &self.agent_doc_id,
                         )
@@ -430,7 +430,7 @@ impl MemoryStore<'_> {
         }
         let value = self
             .read_document(&format!(
-                "{{AgentMemoryAttempt(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{problem_key: {{_in: {keys}}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ attempt_key problem_key predicted accepted carried_from created_at provenance }}}}",
+                "{{AgentMemoryAttempt(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{problem_key: {{_in: {keys}}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ attempt_key problem_key predicted accepted carried_from created_at provenance }}}}",
                 keys = string_list(keys),
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
@@ -449,7 +449,7 @@ impl MemoryStore<'_> {
         }
         let value = self
             .read_document(&format!(
-                "{{AgentMemoryOutcome(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{attempt_key: {{_in: {keys}}}}}]}}, order: [{{created_at: ASC}}], limit: {probe}) {{ outcome_key attempt_key fixed missed passed total carried_from created_at provenance }}}}",
+                "{{AgentMemoryOutcome(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{attempt_key: {{_in: {keys}}}}}]}}, order: [{{created_at: ASC}}], limit: {probe}) {{ outcome_key attempt_key fixed missed passed total carried_from created_at provenance }}}}",
                 keys = string_list(attempt_keys),
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
@@ -484,7 +484,7 @@ impl MemoryStore<'_> {
     async fn newest_problem_keys(&self, limit: usize) -> anyhow::Result<(Vec<String>, bool)> {
         let value = self
             .read_document(&format!(
-                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {probe}) {{ problem_key }}}}",
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {probe}) {{ problem_key }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
                 probe = limit + 1,
@@ -514,7 +514,7 @@ impl MemoryStore<'_> {
         limit: usize,
     ) -> anyhow::Result<(&'static str, Vec<ProblemHit>)> {
         let filter = format!(
-            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}",
+            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}]}}",
             agent = gents_store::graphql::escape_graphql_string(self.agent_did),
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
@@ -825,7 +825,7 @@ impl MemoryStore<'_> {
         let (limit, offset) = page(&args)?;
         let value = self
             .read_document(&format!(
-                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ problem_key name carried_from created_at }}}}",
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ problem_key name carried_from created_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
                 limit = limit + 1,

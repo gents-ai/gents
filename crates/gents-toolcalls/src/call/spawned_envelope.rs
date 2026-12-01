@@ -1,6 +1,7 @@
 //! The envelopes of executions the hook moves into a task of their own. Such a
 //! task starts empty: from its parent it keeps only the request's interactive
-//! flag and approval context (Lean `CallEnvelope.request_constants_cross_spawn`),
+//! flag, approval context and unrestricted-run flag
+//! (Lean `CallEnvelope.request_constants_cross_spawn`),
 //! and its owner supplies everything else. The parent is never the enclosing
 //! context, so its dispatcher and process recorder do not cross the spawn.
 
@@ -32,6 +33,7 @@ fn spawned_base(parent: &ToolCallEnvelope) -> ToolCallEnvelope {
         workspace: ToolWorkspaceScope::default(),
         interactive: parent_host.interactive,
         approval: parent_host.approval,
+        unrestricted_run: parent_host.unrestricted_run,
     })
 }
 

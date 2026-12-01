@@ -6,14 +6,12 @@ use gents::client_operations::{
     delete_trigger_on, patch_config_components_on, set_default_agent_on, upsert_event_source_on,
     upsert_schedule_on, upsert_skill_on, upsert_trigger_on,
 };
-use gents_documents::mailbox_write_decl::MailboxKind;
 use gents_documents::patch::SelfConfigTarget;
 use gents_documents::InferenceProfile;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView, InferenceSetupState};
 use gents_pack::pack::BindAccess;
 use gents_pack::plugin::store::{list_records, InstalledPlugin};
 use gents_pack::plugin::{allowed, ux};
-use gents_session::session::mailbox::MailboxItem;
 use gents_shell::sample::{MenuId, Tone};
 use gents_shell::source::{Doc, MenuAct, MenuRow, PackAct};
 use gents_store::config_client::ConfigAccess;
@@ -84,10 +82,6 @@ pub(super) async fn read_menu(
         MenuId::Tasks => load_task_inventory(&access, node_did, None)
             .await
             .map(|inventory| tasks(&inventory.tasks)),
-        MenuId::Mailbox => gents_session::operations::mailbox::list(&access, &Default::default())
-            .await
-            .map(|items| mailbox(&items))
-            .map_err(crate::commands::mailbox::failure),
         MenuId::Status => load_runtime_status_output(Some(home), &work.endpoint, node_did)
             .await
             .map(|output| status(&output)),
@@ -198,15 +192,6 @@ pub(super) async fn act(
                 Err(error) => Err(format!("Couldn’t delete {label}: {error:#}")),
             }
         }
-        MenuAct::Dismiss { item } => gents_session::operations::mailbox::dismiss(&access, item)
-            .await
-            .map(|_| "dismissed".to_string())
-            .map_err(|error| {
-                format!(
-                    "could not dismiss it: {:#}",
-                    crate::commands::mailbox::failure(error)
-                )
-            }),
         MenuAct::SetFolderAccess { path, access } => grant(home, path, access)
             .await
             .map_err(|error| format!("{error:#}")),
@@ -229,8 +214,7 @@ pub(super) async fn act(
             .map(|()| "Saved".to_string())
             .map_err(|error| format!("Couldn’t save: {error:#}"))
         }
-        MenuAct::OpenSession { .. }
-        | MenuAct::Insert { .. }
+        MenuAct::Insert { .. }
         | MenuAct::OpenSetup
         | MenuAct::Open(_)
         | MenuAct::ConfirmDelete { .. }
@@ -549,31 +533,6 @@ fn tasks(tasks: &[Value]) -> Vec<MenuRow> {
     tasks.iter().map(shown).collect()
 }
 
-fn mailbox(items: &[MailboxItem]) -> Vec<MenuRow> {
-    let shown = |item: &MailboxItem| {
-        let asks = [MailboxKind::Ask, MailboxKind::Gate]
-            .iter()
-            .any(|kind| item.kind == kind.as_str());
-        let (mark, tone) = match asks {
-            true => ("!", Tone::Warn),
-            false => ("·", Tone::Plain),
-        };
-        MenuRow {
-            text: format!(" {mark} {}: {}", item.kind, item.title),
-            tone,
-            enter: item
-                .session_id
-                .clone()
-                .map(|session| MenuAct::OpenSession { session }),
-            d: Some(MenuAct::Dismiss {
-                item: item.doc_id.clone(),
-            }),
-            more: Vec::new(),
-        }
-    };
-    items.iter().map(shown).collect()
-}
-
 /// Rows of `load_runtime_status_output`. Its `runtime_state` is the home's runtime record, an
 /// object, so the runtime row shows the node's `process_state`.
 fn status(output: &Value) -> Vec<MenuRow> {
@@ -635,7 +594,6 @@ mod tests {
     use serde_json::json;
 
     use super::super::testing::agent;
-    use super::super::tests::mailbox_item;
     use super::*;
 
     fn row(text: &str, tone: Tone, enter: Option<MenuAct>, d: Option<MenuAct>) -> MenuRow {
@@ -812,37 +770,6 @@ mod tests {
         let rows = agents(&[scout], &[]);
 
         assert_eq!(rows[0].text, "   Scout   gone");
-    }
-
-    #[test]
-    fn mailbox_rows_warn_on_questions_and_open_their_session() {
-        let mut finished = mailbox_item("i3", "s1", "finished", "ack", "did:key:z", 3);
-        finished["session_id"] = Value::Null;
-        let items = [
-            mailbox_item("i1", "s1", "ask", "ack", "did:key:z", 1),
-            mailbox_item("i2", "s2", "gate", "ack", "did:key:z", 2),
-            finished,
-        ]
-        .map(|item| serde_json::from_value(item).unwrap());
-
-        let open = |session: &str| {
-            Some(MenuAct::OpenSession {
-                session: session.to_string(),
-            })
-        };
-        let dismiss = |item: &str| {
-            Some(MenuAct::Dismiss {
-                item: item.to_string(),
-            })
-        };
-        assert_eq!(
-            mailbox(&items),
-            [
-                row(" ! ask: i1 title", Tone::Warn, open("s1"), dismiss("i1")),
-                row(" ! gate: i2 title", Tone::Warn, open("s2"), dismiss("i2")),
-                row(" · finished: i3 title", Tone::Plain, None, dismiss("i3")),
-            ]
-        );
     }
 
     #[test]

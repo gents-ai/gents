@@ -14,6 +14,8 @@
 //! - `Option` fields omitted from an `update:` clause preserve the stored
 //!   value; explicit clearing requires `field: null`.
 
+use crate::node_scope::ContextCalls as _;
+
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod access_classification_fixture;
 #[cfg(test)]
@@ -23,6 +25,7 @@ mod application_pairing;
 pub mod assignment_receiver;
 pub mod assignments;
 pub mod authored_document;
+pub mod body_verification;
 mod client_agent_publication;
 pub mod client_authentication;
 mod client_pack_evidence;
@@ -186,13 +189,16 @@ pub use schema_install::{
 pub use txn::NativeOperationObservation;
 pub(crate) use txn::ReadAccess;
 pub use txn::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use txn::{count_statements, StatementCounts};
 pub use txn::{
-    CallbackAgentSelection, ConfigApplyTxn, ConfigCursor, IdempotentTransactionRetry,
-    LocalConfigAccess, NativeOperationAbandoned, ReceiptWriteError, ReentrantEmbeddedWrite,
+    actor_admitted, check_runtime_actor_authority, classify_acting_principal,
+    ensure_access_for_runtime_path, ensure_runtime_path_actor, is_runtime_actor_authority_error,
+    required_authority, ActingPrincipal, CallbackAgentSelection, ConfigApplyTxn, ConfigCursor,
+    IdempotentTransactionRetry, LocalConfigAccess, NativeOperationAbandoned, ReceiptWriteError,
+    ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError, RuntimePath,
     TransactionFinalityError,
 };
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use txn::{count_statements, StatementCounts};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 
@@ -716,6 +722,14 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
+
+    /// The hosting node's read-only `runtime_reader` access for `owner` when
+    /// this reader runs on the node that serves `owner` and is acting as a
+    /// different principal. Used only for node-scoped inventory counts that
+    /// never disclose unreadable documents to the caller.
+    fn runtime_reader_access(&self, _owner: &str) -> Option<ConfigAccess> {
+        None
+    }
 }
 
 #[async_trait::async_trait]
@@ -734,6 +748,16 @@ impl ConfigRead for ConfigAccess {
         variables: &Value,
     ) -> Result<Value> {
         self.execute_with_variables(document, variables).await
+    }
+
+    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
+        let node = self.local_node()?;
+        if node.node_identity_did() != Some(owner) || self.actor_did().as_deref() == Some(owner) {
+            return None;
+        }
+        identity::Did::new(owner)
+            .ok()
+            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 
@@ -755,6 +779,16 @@ impl ConfigRead for ConfigApplyTxn<'_> {
     ) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute_with_variables(document, variables).await
+    }
+
+    fn runtime_reader_access(&self, owner: &str) -> Option<ConfigAccess> {
+        let node = self.local_node()?;
+        if node.node_identity_did() != Some(owner) || self.actor_did() == Some(owner) {
+            return None;
+        }
+        identity::Did::new(owner)
+            .ok()
+            .map(|did| ConfigAccess::local_as(node.clone(), did))
     }
 }
 
@@ -1017,6 +1051,8 @@ impl ConfigAccess {
 
     pub fn execute<'a>(&'a self, query: &'a str) -> BoxFuture<'a, Result<Value>> {
         Box::pin(async move {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            txn::record_statement(None, query);
             match self {
                 Self::Graphql(graphql) => post_graphql(graphql, query).await,
                 Self::Local(local) => {
@@ -1051,6 +1087,8 @@ impl ConfigAccess {
         access: txn::ReadAccess,
     ) -> BoxFuture<'a, Result<Value>> {
         Box::pin(async move {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            txn::record_statement(None, query);
             match self {
                 Self::Graphql(graphql) => {
                     post_graphql_with_variables(graphql, query, variables).await
@@ -1144,9 +1182,10 @@ impl ConfigAccess {
                 local
                     .run_owned(move |node| async move {
                         match context.identity() {
-                            Some(_) => node.add_collection_as(&context, &sdl).await.map(|_| ()),
+                            Some(_) => node.add_collection_as(&context, &sdl).await,
                             None => node.add_collection(&sdl).await,
                         }
+                        .map(|_| ())
                         .map_err(|error| ConfigClientError::AddSchema(Box::new(error)))
                     })
                     .await

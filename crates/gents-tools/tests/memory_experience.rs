@@ -99,13 +99,13 @@ async fn assert_parented(db: &AgentHome, collection: &str, doc_id: &str) {
     let stored = rows(
         db,
         &format!(
-            "{{{collection}(filter: {{_docID: {{_eq: \"{}\"}}}}, limit: 1) {{ agent_doc_id }}}}",
+            "{{{collection}(filter: {{_docID: {{_eq: \"{}\"}}}}, limit: 1) {{ _agentID }}}}",
             escape_graphql_string(doc_id),
         ),
     )
     .await;
     assert_eq!(
-        stored[0]["agent_doc_id"].as_str(),
+        stored[0]["_agentID"].as_str(),
         Some(agent_doc),
         "{collection} {doc_id} does not name the Agent document"
     );

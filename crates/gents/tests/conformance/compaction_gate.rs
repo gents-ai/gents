@@ -43,16 +43,16 @@ pub(super) async fn compaction_runtime_reduces_valid_canonical_history() {
                         REQUEST_MARKER,
                         vec![StreamChunk::tool_call(
                             REUSED_CALL_ID,
-                            "list_processes",
-                            r#"{}"#,
+                            "process",
+                            r#"{"argv":["list"]}"#,
                         )],
                     ),
                     StreamResponse::streams(
                         REQUEST_MARKER,
                         vec![StreamChunk::tool_call(
                             REUSED_CALL_ID,
-                            "list_processes",
-                            r#"{}"#,
+                            "process",
+                            r#"{"argv":["list"]}"#,
                         )],
                     ),
                     StreamResponse::completes(REQUEST_MARKER, ["ok"]),

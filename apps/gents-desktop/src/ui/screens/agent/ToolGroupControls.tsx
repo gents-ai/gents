@@ -385,7 +385,7 @@ export function ToolGroupControls({
           ["enable_goal_tools", "Read and update goals"],
           ["enable_goal_creation", "Create goals"],
           ["enable_session_history_tool", "Session history", true],
-          ["enable_memory_tool", "Persistent memory", true],
+          ["enable_memory_tool", "Persistent memory"],
           ["enable_context_budget", "Context budget"],
         ])}
       </Group>
@@ -408,7 +408,7 @@ export function ToolGroupControls({
         {flags("agents", [["enabled", "Start and message agent sessions"]])}
         <DocumentSelection
           label="Agent targets"
-          description="The agents this one may start with agent_new. Once agent sessions are enabled it can message and list sessions on this node without a target."
+          description="The agents this one may start with agent new. Once agent sessions are enabled it can message and list sessions on this node without a target."
           options={(deployment.agentTargets ?? []).map((target) => ({
             value: target.target_id,
             label: target.name,

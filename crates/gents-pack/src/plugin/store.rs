@@ -248,7 +248,7 @@ pub(crate) fn remove_record_if_owned_locked(
         Err(error) => return Err(error).context("reading plugin ownership before removal"),
     };
     let owned = match record.owner_pack_coordinate.as_deref() {
-        Some(owner) => owner == pack_coordinate,
+        Some(owner) => owner == pack_coordinate && record.digest == digest,
         None => record.digest == digest,
     };
     if !owned {
@@ -479,8 +479,19 @@ pub fn release_unreferenced_bytes(
     writer: &StoreWriter,
     digests: &BTreeSet<String>,
 ) -> Result<Vec<String>> {
-    let _lock = writer.try_lock()?;
-    let home = writer.home();
+    let lock = writer.try_lock()?;
+    release_unreferenced_bytes_locked(&lock, writer.home(), digests)
+}
+
+pub fn release_unreferenced_bytes_locked(
+    guard: &StoreGuard,
+    home: &Path,
+    digests: &BTreeSet<String>,
+) -> Result<Vec<String>> {
+    guard.for_home(home)?;
+    if digests.is_empty() {
+        return Ok(Vec::new());
+    }
     let referenced: BTreeSet<String> = list_records(home)?
         .into_iter()
         .map(|record| record.digest)
