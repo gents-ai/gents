@@ -40,9 +40,9 @@
 # GENTS_EVAL_ALLOW_HOST_BASH=1 inside the containers, so they hold there; such
 # a run's summary is marked unauthenticated, since the trial shares a uid with
 # its grader. resume restarts the orchestrator: finished slots stay, the others
-# run again from a fresh eval home. status prints the
-# slot table and totals (also in RUN/summary.txt and RUN/summary.json); stop
-# ends the orchestrator, which kills the run's containers.
+# run again from a fresh eval home using the original local image ID. status
+# prints the slot table and totals (also in RUN/summary.txt and RUN/summary.json).
+# stop ends the orchestrator, which kills the run's containers.
 #
 # GENTS_EVAL_CONTAINER_HOST: docker host, reached over ssh (default `local`, this
 #   machine).
@@ -149,10 +149,12 @@ start() {
   for suite in "${SUITES[@]}"; do
     [[ "$suite" =~ $ID ]] || { echo "--suite $suite is not a suite id" >&2; exit 2; }
   done
-  on_host "docker image inspect $(quoted "$IMAGE") >/dev/null" ||
+  local inspection image_id commit stage=$SCRATCH/stage
+  inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
     { echo "no image $IMAGE on $HOST; build it with $0 image" >&2; exit 2; }
-  local commit stage=$SCRATCH/stage
-  commit=$(on_host "docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $(quoted "$IMAGE")")
+  read -r image_id commit <<< "$inspection"
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    { echo "image $IMAGE on $HOST did not resolve to a local image ID" >&2; exit 2; }
   git -C "$ROOT" cat-file -e "$commit^{commit}" 2>/dev/null ||
     { echo "image $IMAGE was built from $commit, which this repository lacks; fetch it" >&2; exit 2; }
   mkdir -p "$stage/launcher" "$stage/targets" "$stage/overrides" "$stage/logs" "$stage/slots" "$stage/relay" "$stage/source"
@@ -170,11 +172,11 @@ start() {
   done
   [ -z "$SUBJECT" ] || cp -R "$SUBJECT" "$stage/overrides/subject"
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
-  python3 - "$stage" "$NAME" "$IMAGE" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
+  python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
     "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "${#SUITES[@]}" "${SUITES[@]}" "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-(stage, name, image, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
+(stage, name, image, image_id, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
  pids, disk, trial_secs, per_trial, cpuset_pool, suite_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suites, replicas = rest[:int(suite_count)], rest[int(suite_count):]
@@ -183,7 +185,7 @@ if not splits.split() or set(splits.split()) - valid:
     sys.exit("--splits must name train, validation or held_out")
 launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted((stage / "launcher").iterdir())}
-json.dump({"name": name, "image": image, "image_commit": commit, "launcher_commit": launcher,
+json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
            "launcher_sha256": launcher_files,
            "suites": suites, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
            "per_trial": int(per_trial), "cpuset_pool": cpuset_pool,
@@ -205,6 +207,7 @@ case "$COMMAND" in
   resume)
     require_name
     on_host "test -f $(quoted "$RUN_DIR/run.json")" || { echo "no run $NAME under $RUNS on $HOST" >&2; exit 2; }
+    on_host "python3 -c $(quoted 'import json, sys; sys.exit(None if json.load(open(sys.argv[1])).get("image_id") else "run has no pinned image ID; start a new run")' "$RUN_DIR/run.json")"
     launch ;;
   status)
     require_name

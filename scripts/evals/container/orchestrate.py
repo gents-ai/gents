@@ -64,6 +64,7 @@ HEALTH_CHECKS = 10
 RESERVED_CPUS = 4
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$")
+IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SPLITS = {"train", "validation", "held_out"}
 COMMAND_EXECUTION = {"off", "unrestricted"}
 FIXTURES = str(registry.FIXTURES)
@@ -329,6 +330,9 @@ class Run:
         self.config = load(self.dir / "run.json")
         self.name = checked("run name", self.config["name"])
         checked("image", self.config["image"], IMAGE)
+        if "image_id" not in self.config:
+            raise ValueError(f"run {self.name} has no pinned image ID; start a new run")
+        checked("image ID", self.config["image_id"], IMAGE_ID)
         for suite in self.config["suites"]:
             checked("suite", suite)
         if self.config["command_execution"] not in COMMAND_EXECUTION:
@@ -489,7 +493,7 @@ class Run:
             environment["GENTS_EVAL_ALLOW_HOST_BASH"] = "1"
         uid, gid = os.getuid(), os.getgid()
         start = [
-            "docker", "run", "-d", "--rm", "--name", name,
+            "docker", "run", "-d", "--rm", "--pull=never", "--name", name,
             "--label", f"gents-eval-run={self.name}", "--label", f"gents-eval-slot={slot_id}",
             "--runtime", "runc", "--network", "none", "--hostname", "trial", "--user", f"{uid}:{gid}",
             "--read-only",
@@ -505,7 +509,7 @@ class Run:
             "--mount", f"type=bind,src={mount_path(self.dir / 'launcher')},dst=/launcher,readonly",
             "--mount", f"type=bind,src={mount_path(suite['view'])},dst=/opt/gents/src/{FIXTURES},readonly",
             *self.overrides(),
-            self.config["image"], "sleep", str(timeout + EXPORT_MARGIN_SECS),
+            self.config["image_id"], "sleep", str(timeout + EXPORT_MARGIN_SECS),
         ]
         if not self.register(slot_id, name):
             return
@@ -648,6 +652,12 @@ class Run:
         try:
             slots, suites = self.plan()
             pending = [slot_id for slot_id in slots if not self.done(slot_id)]
+            if pending:
+                image_id = self.config["image_id"]
+                try:
+                    self.docker("image", "inspect", "--format", "{{.Id}}", image_id)
+                except subprocess.CalledProcessError as error:
+                    raise SystemExit(f"pinned image {image_id} is unavailable: {error.stderr.strip()}") from error
             workers = len(self.replicas) * self.config["per_replica"]
             slices = self.cpuset_slices()
             at_once = min(workers, self.config.get("max_running") or workers, len(slices) if slices else workers)
@@ -724,7 +734,8 @@ def summarize(run, slots):
                             "detail": f"{unrecorded} slot(s) ran an image whose runs do not record how they differ from a production node"})
     host_bash = run.config["command_execution"] == "unrestricted"
     summary = {
-        "run": run.name, "image": run.config["image"], "image_commit": run.config.get("image_commit"),
+        "run": run.name, "image": run.config["image"], "image_id": run.config["image_id"],
+        "image_commit": run.config.get("image_commit"),
         "command_execution": run.config["command_execution"],
         "results": "unauthenticated" if host_bash else "grader-written",
         "results_note": (
@@ -739,6 +750,7 @@ def summarize(run, slots):
     dump(run.dir / "summary.json", summary)
     reported = any(entry["state"] == "done" for entry in entries)
     lines = [registry.banner(divergences) if reported else "divergences: not known until a slot finishes",
+             f"image: {summary['image']} ({summary['image_id']})",
              f"results: {summary['results']}",
              f"{'slot':<64} {'state':<10} {'class':<12} {'score':>6} {'in tok':>8} {'out tok':>8}"]
     for entry in entries:
