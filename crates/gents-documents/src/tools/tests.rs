@@ -184,6 +184,7 @@ fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_
             "web_crawl",
             "config",
             "sessions",
+            "memory",
             "p2p",
             "provider_limits",
             "mailbox"
@@ -202,7 +203,7 @@ fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_
     );
     assert_eq!(
         after_rewire.hidden_tool_names,
-        vec!["web_crawl", "sessions", "provider_limits"]
+        vec!["web_crawl", "sessions", "memory", "provider_limits"]
     );
 }
 

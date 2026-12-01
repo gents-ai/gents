@@ -155,14 +155,15 @@ fn ensure_tool_less(
             .find(|context| context.context_id == id)
     });
     let tools_id = context.and_then(|context| context.tools_id.as_deref());
-    let no_tools = gents_documents::Tools::default();
     let tools = match tools_id {
-        Some(id) => config
-            .tools
-            .iter()
-            .find(|tools| tools.tools_id == id)
-            .with_context(|| format!("agent {agent_did} names unknown tools {id}"))?,
-        None => &no_tools,
+        Some(id) => Some(
+            config
+                .tools
+                .iter()
+                .find(|tools| tools.tools_id == id)
+                .with_context(|| format!("agent {agent_did} names unknown tools {id}"))?,
+        ),
+        None => None,
     };
     let active = authored.value["agents"]
         .as_array()
@@ -177,27 +178,38 @@ fn ensure_tool_less(
                 .map(|target| target.agent_did.clone()),
         )
         .collect();
-    let mut names = gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
-        agent_did,
-        tools,
-        &config.datastore_tool_surfaces,
-        &config.agent_targets,
-        &gents_tools::surface::ToolCeiling::readonly(),
-        Vec::new(),
-    )?
-    .explain_with_runtime_availability(
-        gents_tools::surface::RuntimeToolAvailability::all(),
-        owner,
-        &active,
-    )
-    .tool_names;
-    names.extend(
-        tools
-            .host
-            .iter()
-            .flat_map(|host| &host.cli)
-            .map(|cli| cli.name.clone()),
-    );
+    let surface_config = match tools {
+        Some(tools) => gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
+            agent_did,
+            tools,
+            &config.datastore_tool_surfaces,
+            &config.agent_targets,
+            &gents_tools::surface::ToolCeiling::readonly(),
+            Vec::new(),
+        )?,
+        None => gents_tools::surface::AgentToolSurfaceConfig::from_selection(
+            agent_did,
+            gents_tools::surface::ResolvedToolSelection::default(),
+            &gents_tools::surface::ToolCeiling::readonly(),
+            Vec::new(),
+        )?,
+    };
+    let mut names = surface_config
+        .explain_with_runtime_availability(
+            gents_tools::surface::RuntimeToolAvailability::all(),
+            owner,
+            &active,
+        )
+        .tool_names;
+    if let Some(tools) = tools {
+        names.extend(
+            tools
+                .host
+                .iter()
+                .flat_map(|host| &host.cli)
+                .map(|cli| cli.name.clone()),
+        );
+    }
     anyhow::ensure!(
         names.is_empty(),
         "proposer agent {agent_did} has tools {names:?}; a proposer must be tool-less"

@@ -1168,6 +1168,7 @@ pub(crate) mod tests {
             "query",
             "sessions",
             "goal",
+            "memory",
             "p2p",
             "provider_limits",
             "mailbox",

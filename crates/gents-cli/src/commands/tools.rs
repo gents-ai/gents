@@ -209,11 +209,9 @@ fn agent_surface_config<'a>(
             tool_ceiling,
             Vec::new(),
         )?,
-        None => AgentToolSurfaceConfig::from_tools_documents(
+        None => AgentToolSurfaceConfig::from_selection(
             &agent.agent_did,
-            &gents_documents::Tools::default(),
-            &[],
-            &[],
+            gents_tools::surface::ResolvedToolSelection::default(),
             tool_ceiling,
             Vec::new(),
         )?,

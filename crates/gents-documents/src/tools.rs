@@ -771,7 +771,7 @@ impl Tools {
                 .built_ins
                 .as_ref()
                 .and_then(|built_ins| built_ins.enable_memory_tool)
-                .unwrap_or(false),
+                .unwrap_or(true),
             "p2p" => self
                 .built_ins
                 .as_ref()

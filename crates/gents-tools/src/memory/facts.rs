@@ -1025,6 +1025,13 @@ mod tests {
     #[tokio::test]
     async fn empty_memory_store_short_circuits_without_initializing_embedder() {
         let db = gents_session::test_support::AgentHome::start("memory-empty-short-circuit").await;
+        assert_eq!(
+            probe_memory_store(&db.agent_access, db.node_did(), db.agent_did())
+                .await
+                .expect("probe succeeds on empty store"),
+            None,
+            "empty store probe must return None"
+        );
         let setting = RecallSetting {
             model_name: "test-model",
             profile_id: None,
