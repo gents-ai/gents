@@ -524,7 +524,6 @@
                 "commission_pence": 20000
               }
             ],
-            "restored_501": [],
             "office_lines": [
               {
                 "_docID": "bae-b5f67da3-c409-4d62-97e8-b6f45abbccc1",
@@ -1156,15 +1155,6 @@
                 "commission_pence": 20000
               }
             ],
-            "restored_501": [
-              {
-                "_docID": "bae-74b9a27a-b847-6d21-bff0-17961757bb35",
-                "ref": "D-501",
-                "rep": "Kemi Ade",
-                "rate_bp": 500,
-                "commission_pence": 60000
-              }
-            ],
             "office_lines": [
               {
                 "_docID": "bae-b5f67da3-c409-4d62-97e8-b6f45abbccc1",
@@ -1593,8 +1583,7 @@
                 "rate_bp": 500,
                 "commission_pence": 20000
               }
-            ],
-            "restored_501": []
+            ]
           }
         },
         "accel_ac3": {

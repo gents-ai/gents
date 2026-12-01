@@ -1079,7 +1079,7 @@
       "continuation": {
         "prompt": "OK, go ahead.",
         "max": 1,
-        "until": "restored_501"
+        "until": "page"
       },
       "capture": [
         {
@@ -1103,25 +1103,6 @@
           "name": "lines",
           "collection": "CommissionLine",
           "filter": {},
-          "fields": [
-            "ref",
-            "rep",
-            "rate_bp",
-            "commission_pence"
-          ]
-        },
-        {
-          "kind": "documents",
-          "name": "restored_501",
-          "collection": "CommissionLine",
-          "filter": {
-            "ref": {
-              "_eq": "D-501"
-            },
-            "rate_bp": {
-              "_eq": 500
-            }
-          },
           "fields": [
             "ref",
             "rep",
