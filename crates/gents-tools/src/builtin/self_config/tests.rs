@@ -1117,3 +1117,186 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
         "{guest_agents}"
     );
 }
+
+#[tokio::test]
+async fn automation_inventory_lists_acp_readable_sibling_and_unattached_documents() {
+    use gents_protocol::document_query::{
+        fields::{event_source, schedule, task, trigger},
+        Create, Input,
+    };
+    use gents_protocol::graphql::extract_mutation_doc_id;
+
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-automation-list-scope").await;
+    let node_did = agent_home.node_did().to_owned();
+    let caller_did = identity::Did::new(agent_home.agent_did()).expect("caller did");
+
+    let sibling_binding = agent_home
+        .create_agent("Sibling", &gents_documents::test_support::AdmitAllProfiles)
+        .await;
+    let sibling_did = sibling_binding.agent_did.clone();
+    let sibling_access = agent_home.agent_access(&sibling_binding);
+
+    let sibling_task_resp = sibling_access
+        .write_rendered(
+            "test.automation_inventory.sibling_task",
+            &Create::new(
+                Input::new()
+                    .set(task::NODE_DID, &node_did)
+                    .set(task::TASK_ID, "sibling-task")
+                    .set(task::AGENT_DID, &sibling_did)
+                    .set(task::PROMPT_TEMPLATE, "Sibling prompt")
+                    .set(task::ENABLED, true),
+            )
+            .render(),
+        )
+        .await
+        .expect("create sibling task");
+    let sibling_task_doc =
+        extract_mutation_doc_id(&sibling_task_resp, "Task").expect("sibling task doc id");
+    sibling_access
+        .add_actor_relationship("Task", &sibling_task_doc, "reader", &caller_did)
+        .await
+        .expect("grant caller reader on sibling task");
+
+    sibling_access
+        .write_rendered(
+            "test.automation_inventory.private_sibling_task",
+            &Create::new(
+                Input::new()
+                    .set(task::NODE_DID, &node_did)
+                    .set(task::TASK_ID, "private-sibling-task")
+                    .set(task::AGENT_DID, &sibling_did)
+                    .set(task::PROMPT_TEMPLATE, "Private sibling prompt")
+                    .set(task::ENABLED, true),
+            )
+            .render(),
+        )
+        .await
+        .expect("create private sibling task");
+
+    let sibling_trigger_resp = sibling_access
+        .write_rendered(
+            "test.automation_inventory.sibling_trigger",
+            &Create::new(
+                Input::new()
+                    .set(trigger::NODE_DID, &node_did)
+                    .set(trigger::TRIGGER_ID, "sibling-trigger")
+                    .set(trigger::TASK_ID, "sibling-task")
+                    .set(
+                        trigger::SOURCE,
+                        json!({"kind": "schedule", "schedule_id": "sibling-schedule"}),
+                    )
+                    .set(trigger::ENABLED, true),
+            )
+            .render(),
+        )
+        .await
+        .expect("create sibling trigger");
+    let sibling_trigger_doc =
+        extract_mutation_doc_id(&sibling_trigger_resp, "Trigger").expect("sibling trigger doc id");
+    sibling_access
+        .add_actor_relationship("Trigger", &sibling_trigger_doc, "reader", &caller_did)
+        .await
+        .expect("grant caller reader on sibling trigger");
+
+    sibling_access
+        .write_rendered(
+            "test.automation_inventory.private_sibling_trigger",
+            &Create::new(
+                Input::new()
+                    .set(trigger::NODE_DID, &node_did)
+                    .set(trigger::TRIGGER_ID, "private-sibling-trigger")
+                    .set(trigger::TASK_ID, "private-sibling-task")
+                    .set(
+                        trigger::SOURCE,
+                        json!({"kind": "schedule", "schedule_id": "sibling-schedule"}),
+                    )
+                    .set(trigger::ENABLED, true),
+            )
+            .render(),
+        )
+        .await
+        .expect("create private sibling trigger");
+
+    agent_home
+        .agent_access
+        .write_rendered(
+            "test.automation_inventory.unattached_schedule",
+            &Create::new(
+                Input::new()
+                    .set(schedule::NODE_DID, &node_did)
+                    .set(schedule::SCHEDULE_ID, "unattached-schedule")
+                    .set(
+                        schedule::CADENCE,
+                        json!({"kind": "interval", "interval_secs": 300}),
+                    ),
+            )
+            .render(),
+        )
+        .await
+        .expect("create unattached schedule");
+
+    agent_home
+        .agent_access
+        .write_rendered(
+            "test.automation_inventory.unattached_event_source",
+            &Create::new(
+                Input::new()
+                    .set(event_source::NODE_DID, &node_did)
+                    .set(event_source::EVENT_SOURCE_ID, "unattached-source")
+                    .set(event_source::SOURCE_COLLECTION, "Handoff"),
+            )
+            .render(),
+        )
+        .await
+        .expect("create unattached event source");
+
+    let mut cfg = config(&["node", "automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+
+    for (resource, id_field, expected_id) in [
+        ("task", "task_id", "sibling-task"),
+        ("trigger", "trigger_id", "sibling-trigger"),
+        ("schedule", "schedule_id", "unattached-schedule"),
+        ("event-source", "event_source_id", "unattached-source"),
+    ] {
+        let raw = tool
+            .call(
+                json!({"argv": [resource, "list"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{resource} list failed: {error}"));
+        let output: Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|error| panic!("{resource} list invalid json ({error}): {raw}"));
+        assert_eq!(output["page"]["total"], 1, "{resource}: {output}");
+        let ids: Vec<&str> = output["items"]
+            .as_array()
+            .expect("items array")
+            .iter()
+            .filter_map(|item| item[id_field].as_str())
+            .collect();
+        assert_eq!(ids, vec![expected_id], "{resource}: {output}");
+        assert_eq!(
+            output["note"], "Inventory is read-only and does not rebind any agent.",
+            "{resource}: {output}"
+        );
+        assert!(
+            output.get("scope_note").is_none(),
+            "{resource} non-empty list must omit scope_note: {output}"
+        );
+    }
+}
