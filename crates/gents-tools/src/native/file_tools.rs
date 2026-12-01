@@ -78,8 +78,8 @@ pub(crate) fn file_content_hash(context: &ToolContext, path: &Path) -> Result<Op
     Ok(Some(format!("sha256:{:x}", hash.finalize())))
 }
 
-/// Per-path serialization for file mutators (edit_file read → hash-check →
-/// match → write; write_file hash-check → overwrite): without it a concurrent
+/// Per-path serialization for file mutators (edit read → hash-check →
+/// match → write; write hash-check → overwrite): without it a concurrent
 /// in-process mutation can land inside the validated window and be silently
 /// overwritten. External writers are outside the lock — they are caught by
 /// the expected_content_hash check; there is no OS-level file lock.

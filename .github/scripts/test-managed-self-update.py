@@ -153,7 +153,7 @@ def main():
                 arguments = json.dumps({"command": str(binary), "args": argv, "timeout_secs": 60})
                 chunks = [
                     {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": call_id,
-                         "type": "function", "function": {"name": "bash_unrestricted", "arguments": arguments}}]}, "finish_reason": None}]},
+                         "type": "function", "function": {"name": "bash", "arguments": arguments}}]}, "finish_reason": None}]},
                     {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
                 ]
             else:

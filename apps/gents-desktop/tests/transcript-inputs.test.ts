@@ -54,10 +54,7 @@ describe("goal continuation labels", () => {
 });
 
 describe("naming a background result", () => {
-  const completion = (
-    status: string,
-    tool = "bash",
-  ): RequestOriginView => ({
+  const completion = (status: string, tool = "bash"): RequestOriginView => ({
     kind: "backgroundCompletion",
     notification: true,
     toolCallId: "call-1",
