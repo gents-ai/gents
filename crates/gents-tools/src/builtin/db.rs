@@ -11,11 +11,22 @@ use crate::builtin::p2p::{P2pParams, P2pTool};
 use crate::builtin::schema_help::{SchemaParams, SchemaTool};
 use crate::skill_pointer::SkillPointers;
 
+fn deserialize_options<'de, D>(deserializer: D) -> std::result::Result<Map<String, Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<Map<String, Value>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DbParams {
     pub argv: Vec<String>,
-    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_options",
+        skip_serializing_if = "Map::is_empty"
+    )]
     pub options: Map<String, Value>,
 }
 
