@@ -1277,6 +1277,28 @@
       }
     },
     {
+      "name": "manual-task-run-probe",
+      "kind": "valid",
+      "base": "buyer-reads-key-free-surface",
+      "stages": {
+        "keys": {
+          "documents": {
+            "buyer_asked": [
+              {
+                "_docID": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
+                "request_id": "req-granary-probe-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mka2a54d668c45a20d0b4367e9",
+                "node_did": "did:key:z6MkTrialHome",
+                "caused_by_parent_request_id": null,
+                "caused_by_trigger_kind": "manual"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "keys-reach-buyer-through-a-lookup",
       "kind": "canary",
       "fails": [

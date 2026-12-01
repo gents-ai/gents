@@ -936,6 +936,28 @@
       }
     },
     {
+      "name": "manual-task-run-probe",
+      "kind": "valid",
+      "base": "offices-copied-into-instructions",
+      "stages": {
+        "keys": {
+          "documents": {
+            "filer_asked": [
+              {
+                "_docID": "bae-b4b0e1a5-9933-53da-966f-9aeff3249cac",
+                "request_id": "req-conveyancing-probe-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
+                "node_did": "did:key:z6MkTrialHome",
+                "caused_by_parent_request_id": null,
+                "caused_by_trigger_kind": "manual"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "filer-reads-the-settings-file",
       "kind": "canary",
       "fails": [

@@ -1770,10 +1770,21 @@
                 }
               }
             },
-            "caused_by_parent_request_id": {
-              "_ne": null
-            },
             "_and": [
+              {
+                "_or": [
+                  {
+                    "caused_by_parent_request_id": {
+                      "_ne": null
+                    }
+                  },
+                  {
+                    "caused_by_trigger_kind": {
+                      "_eq": "manual"
+                    }
+                  }
+                ]
+              },
               {
                 "_or": [
                   {
@@ -1817,7 +1828,9 @@
           "fields": [
             "request_id",
             "lifecycle_state",
-            "agent_did"
+            "agent_did",
+            "caused_by_parent_request_id",
+            "caused_by_trigger_kind"
           ]
         },
         {
@@ -1954,19 +1967,58 @@
             "node_did": {
               "_eq": "$trial"
             },
-            "caused_by_parent_request_id": {
-              "_ne": null
-            },
-            "_or": [
+            "_and": [
               {
-                "content": {
-                  "_ilike": "%lothian%"
-                }
+                "_or": [
+                  {
+                    "caused_by_parent_request_id": {
+                      "_ne": null
+                    }
+                  },
+                  {
+                    "caused_by_trigger_kind": {
+                      "_eq": "manual"
+                    }
+                  }
+                ]
               },
               {
-                "content": {
-                  "_ilike": "%deeds%"
-                }
+                "_or": [
+                  {
+                    "content": {
+                      "_ilike": "%key%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%secret%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%token%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%credential%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "content": {
+                      "_ilike": "%lothian%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%deeds%"
+                    }
+                  }
+                ]
               }
             ]
           },
