@@ -81,6 +81,46 @@ pub enum EditOutcome {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Splice {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum EditMatch {
+    Matched {
+        strategy: Strategy,
+        splices: Vec<Splice>,
+    },
+    NotFound {
+        closest: Option<ClosestMatch>,
+    },
+    Ambiguous {
+        strategy: Strategy,
+        count: usize,
+        previews: Vec<OccurrencePreview>,
+    },
+    InvalidRegex {
+        error: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Failed { index: usize },
+    Noop { index: usize },
+    Overlap { first: usize, second: usize },
+    Unchanged,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum BatchOutcome {
+    Applied { result: String },
+    Refused { refusals: Vec<Refusal> },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
     Lf,
@@ -141,6 +181,57 @@ pub fn decide(content: &str, req: &EditRequest<'_>) -> EditOutcome {
             decide_ladder(content, &pattern, &replacement, req.replace_all)
         }
     }
+}
+
+/// Splices of one edit must not conflict, and each must lie on char
+/// boundaries with `start <= end <= content.len()`; the matcher guarantees both.
+pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
+    let mut refusals = Vec::new();
+    let mut matched = Vec::new();
+    for (index, edit) in edits.iter().enumerate() {
+        match edit {
+            EditMatch::Matched { splices, .. } => {
+                if splices
+                    .iter()
+                    .all(|splice| content[splice.start..splice.end] == splice.text)
+                {
+                    refusals.push(Refusal::Noop { index });
+                }
+                matched.push((index, splices));
+            }
+            _ => refusals.push(Refusal::Failed { index }),
+        }
+    }
+    for (position, (first, a)) in matched.iter().enumerate() {
+        for (second, b) in &matched[position + 1..] {
+            if a.iter().any(|x| b.iter().any(|y| conflicts(x, y))) {
+                refusals.push(Refusal::Overlap {
+                    first: *first,
+                    second: *second,
+                });
+            }
+        }
+    }
+    if !refusals.is_empty() {
+        return BatchOutcome::Refused { refusals };
+    }
+    let mut ordered: Vec<&Splice> = matched.iter().flat_map(|(_, splices)| *splices).collect();
+    ordered.sort_by_key(|splice| splice.start);
+    let mut result = content.to_owned();
+    for splice in ordered.into_iter().rev() {
+        result.replace_range(splice.start..splice.end, &splice.text);
+    }
+    if result == content {
+        BatchOutcome::Refused {
+            refusals: vec![Refusal::Unchanged],
+        }
+    } else {
+        BatchOutcome::Applied { result }
+    }
+}
+
+fn conflicts(a: &Splice, b: &Splice) -> bool {
+    a.start == b.start || (a.start < b.end && b.start < a.end)
 }
 
 fn desugar(req: &EditRequest<'_>) -> (String, String) {
@@ -540,5 +631,7 @@ fn closest_match(content_lines: &[&str], pattern_lines: &[&str]) -> Option<Close
     })
 }
 
+#[cfg(test)]
+mod batch_conformance_tests;
 #[cfg(test)]
 mod pushdown_tests;
