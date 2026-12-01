@@ -40,7 +40,6 @@ futures-util = "0.3"
 hostname.workspace = true
 identity.workspace = true
 include_dir = "0.7"
-iroh.workspace = true
 p2p.workspace = true
 rapidhash = { workspace = true }
 reqwest.workspace = true
