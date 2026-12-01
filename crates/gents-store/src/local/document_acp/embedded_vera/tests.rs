@@ -189,3 +189,38 @@ async fn a_new_home_keeps_its_signing_keys_out_of_the_node_directory() -> anyhow
     );
     Ok(())
 }
+
+#[test]
+fn a_backup_is_created_only_by_pairing() -> anyhow::Result<()> {
+    use crate::identity::{KeyIdentity, NodeIdentity};
+    use crate::local::document_acp::{configure_fresh, DocumentAcp, SharedDevice, VeraConnection};
+    use crate::local::store_key::StoreKey;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir()?;
+    let device: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::load_or_create(
+        dir.path().join("device.key"),
+        None,
+    )?);
+    let refused = configure_fresh(
+        defra_node::Node::builder(),
+        dir.path(),
+        &StoreKey::from_host(&[17; 32])?,
+        DocumentAcp::Vera,
+        &device,
+        &VeraConnection::Shared {
+            account: identity::Did::new(
+                "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76",
+            )?,
+            device: SharedDevice::Backup {
+                record: "{}".into(),
+                active: "127.0.0.1:9".parse()?,
+                registration: serde_json::Value::Null,
+            },
+        },
+    );
+    assert!(matches!(refused, Err(DocumentAcpError::PairingRequired)));
+    assert!(std::fs::read_dir(dir.path())?
+        .all(|entry| entry.is_ok_and(|entry| entry.file_name() == "device.key")));
+    Ok(())
+}

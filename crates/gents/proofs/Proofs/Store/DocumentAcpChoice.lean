@@ -6,15 +6,6 @@ either provider. -/
 
 namespace DocumentAcpChoice
 
-/-- A paired device opens only a remote provider for the pinned deployment.
-A host must actually have started its local validator. The provider checks
-finality with the provisioned consensus key before reporting its reads. -/
-def acceptsDeployment (follows hosted sameAnchor : Bool) : Bool :=
-  follows != hosted && sameAnchor
-
-theorem a_follower_never_accepts_its_own_validator (sameAnchor : Bool) :
-    acceptsDeployment true true sameAnchor = false := rfl
-
 inductive Provider where
   | nodeStore
   | embeddedVera

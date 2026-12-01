@@ -80,8 +80,6 @@ pub enum BackendProtectionError {
     WrongTransportAccount,
     #[error("the shared Vera operator must be the home’s account")]
     WrongVeraAccount,
-    #[error("admitted device requires the signed registration returned by admit-device")]
-    MissingPublisherNode,
     #[error("the store could not be checked on a copy; the original was not opened")]
     CopyCheck(#[source] Box<super::store_compat::StoreCompatibilityError>),
     #[error("backend protection storage operation failed")]
@@ -207,34 +205,34 @@ pub async fn build_configured(
         let mut extensions =
             crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
         if let Some(record) = record {
-            use document_acp::VeraConnection;
+            use document_acp::{SharedDevice, VeraConnection};
             match (record.connection, record.transport) {
                 (VeraConnection::Solo, None) => {}
-                (VeraConnection::Host { account, .. }, Some(scope))
-                    if scope.account == account && scope.host_node == scope.device_node =>
-                {
+                (
+                    VeraConnection::Shared {
+                        account,
+                        device: SharedDevice::Active,
+                    },
+                    Some(scope),
+                ) if scope.account == account && scope.host_node == scope.device_node => {
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
-                    VeraConnection::Follower {
-                        anchor,
-                        device_registration: Some(evidence),
-                        ..
+                    VeraConnection::Shared {
+                        account,
+                        device: SharedDevice::Backup { registration, .. },
                     },
                     Some(scope),
-                ) if scope.account == anchor.account
-                    && scope.host_node == anchor.host_node
-                    && scope.group == anchor.group =>
-                {
+                ) if scope.account == account => {
                     let device = identity::Did::new(
                         node.node_identity_did()
                             .ok_or(BackendProtectionError::WrongNode)?,
                     )
                     .map_err(|_| BackendProtectionError::WrongNode)?;
                     let registered = crate::config_client::verified_publisher_node(
-                        evidence,
+                        registration,
                         &device,
-                        &anchor.account,
+                        &account,
                     )
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                     if registered != scope.device_node {
@@ -369,7 +367,7 @@ impl<'a> FreshBackendStore<'a> {
         if nac_owner.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        if matches!(connection, document_acp::VeraConnection::Host { account, .. } if account != nac_owner)
+        if matches!(connection, document_acp::VeraConnection::Shared { account, .. } if account != nac_owner)
         {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
@@ -390,27 +388,30 @@ impl<'a> FreshBackendStore<'a> {
             node,
             connection,
         )?;
-        let (builder, host_setup) =
-            if let document_acp::VeraConnection::Host { account, .. } = connection {
-                let signer = account_key
-                    .filter(|key| key.did() == account.as_str())
-                    .ok_or(BackendProtectionError::WrongVeraAccount)?;
-                let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-                let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-                let route = crate::config_client::OwnerStagedRoute::new();
-                let fence_route = route.clone();
-                let http = defra_node::HttpConfig::with_listener(listener)?
-                    .with_authenticated_routes(route.router())
-                    .with_router_transform(Arc::new(move |router| {
-                        fence_route.wrap_relationship_fence(router)
-                    }));
-                (
-                    builder.with_http(http),
-                    Some((url, signer, route, node.clone())),
-                )
-            } else {
-                (builder, None)
-            };
+        let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
+            account,
+            device: document_acp::SharedDevice::Active,
+        } = connection
+        {
+            let signer = account_key
+                .filter(|key| key.did() == account.as_str())
+                .ok_or(BackendProtectionError::WrongVeraAccount)?;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+            let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+            let route = crate::config_client::OwnerStagedRoute::new();
+            let fence_route = route.clone();
+            let http = defra_node::HttpConfig::with_listener(listener)?
+                .with_authenticated_routes(route.router())
+                .with_router_transform(Arc::new(move |router| {
+                    fence_route.wrap_relationship_fence(router)
+                }));
+            (
+                builder.with_http(http),
+                Some((url, signer, route, node.clone())),
+            )
+        } else {
+            (builder, None)
+        };
         let node = Arc::new(start(builder).await?);
         let result: Result<_> = async {
             let ids = document_acp::policy_ids_for_connection(
@@ -423,16 +424,13 @@ impl<'a> FreshBackendStore<'a> {
             let mut deployment =
                 document_acp::created(&node, document_acp, connection, &self.data, key).await?;
             grant_node_runtime(&node, nac_owner, &did).await?;
-            if let document_acp::VeraConnection::Follower { anchor, .. } = connection {
-                require_device_group(&node, &did, &anchor.account).await?;
-            }
             if !matches!(connection, document_acp::VeraConnection::Solo) {
                 crate::schema::catalog::ensure_admission_schema(&node)
                     .await
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                 let scope = match (connection, host_setup) {
                     (
-                        document_acp::VeraConnection::Host { account, .. },
+                        document_acp::VeraConnection::Shared { account, .. },
                         Some((url, signer, route, runtime)),
                     ) => {
                         route.serve(&node, runtime);
@@ -442,27 +440,6 @@ impl<'a> FreshBackendStore<'a> {
                         .await
                         .map_err(|error| BackendProtectionError::Schema(error.into()))?
                     }
-                    (
-                        document_acp::VeraConnection::Follower {
-                            anchor,
-                            device_registration,
-                            ..
-                        },
-                        None,
-                    ) => crate::schema::catalog::SharedTransportHome {
-                        account: anchor.account.clone(),
-                        group: anchor.group.clone(),
-                        host_node: anchor.host_node.clone(),
-                        device_node: crate::config_client::verified_publisher_node(
-                            device_registration
-                                .clone()
-                                .ok_or(BackendProtectionError::MissingPublisherNode)?,
-                            &identity::Did::new(&did)
-                                .map_err(|_| BackendProtectionError::WrongNode)?,
-                            &anchor.account,
-                        )
-                        .map_err(|error| BackendProtectionError::Schema(error.into()))?,
-                    },
                     _ => return Err(BackendProtectionError::InvalidProvenance),
                 };
                 deployment
@@ -605,8 +582,7 @@ impl<'a> ProtectedBackendStore<'a> {
         let did = node_did(node)?;
         let connection = document_acp::recorded_connection(&self.data)?;
         let shared_account = match &connection {
-            Some(document_acp::VeraConnection::Host { account, .. }) => Some(account),
-            Some(document_acp::VeraConnection::Follower { anchor, .. }) => Some(&anchor.account),
+            Some(document_acp::VeraConnection::Shared { account, .. }) => Some(account),
             _ => None,
         };
         if matches!((account, shared_account), (Some(requested), Some(bound)) if requested != bound)

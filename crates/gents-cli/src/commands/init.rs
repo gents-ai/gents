@@ -254,10 +254,10 @@ pub(crate) async fn init_home_with_core_packs(
     let document_acp =
         admit_document_acp(&home_dir, args.document_acp, args.identity_backend, true)?;
 
-    if args.vera_rpc_port.is_some() {
+    if args.shared {
         anyhow::ensure!(
             fresh_store && !document_acp.is_local() && !args.identity_only,
-            "--vera-rpc-port requires initializing a fresh Vera home"
+            "--shared requires initializing a fresh home with --document-acp vera"
         );
     }
     if args.create_transport_group {
@@ -361,36 +361,11 @@ pub(crate) async fn init_home_with_core_packs(
     } else {
         gents_service::home_state::client_identity_in(&home_dir, &client_identity.paths).await?
     };
-    use gents_store::local::document_acp::VeraConnection;
-    let connection = if let Some(port) = args.vera_rpc_port {
-        if let Some(path) = &args.vera_anchor {
-            let bytes = tokio::fs::read(path)
-                .await
-                .with_context(|| format!("reading the Vera anchor at {}", path.display()))?;
-            let anchor = serde_json::from_slice(&bytes)
-                .with_context(|| format!("invalid Vera anchor at {}", path.display()))?;
-            let device_registration = if let Some(path) = &args.vera_device_admission {
-                #[derive(serde::Deserialize)]
-                struct Admission {
-                    node_registration: Value,
-                }
-                let bytes = tokio::fs::read(path)
-                    .await
-                    .with_context(|| format!("reading device admission at {}", path.display()))?;
-                Some(serde_json::from_slice::<Admission>(&bytes)?.node_registration)
-            } else {
-                None
-            };
-            VeraConnection::Follower {
-                port,
-                anchor,
-                device_registration,
-            }
-        } else {
-            VeraConnection::Host {
-                port,
-                account: identity::Did::new(client_identity.did())?,
-            }
+    use gents_store::local::document_acp::{SharedDevice, VeraConnection};
+    let connection = if args.shared {
+        VeraConnection::Shared {
+            account: identity::Did::new(client_identity.did())?,
+            device: SharedDevice::Active,
         }
     } else {
         VeraConnection::Solo
@@ -451,7 +426,7 @@ pub(crate) async fn init_home_with_core_packs(
                 &identity::Did::new(client_identity.did())?,
                 document_acp,
                 &connection,
-                if matches!(connection, VeraConnection::Host { .. }) {
+                if matches!(connection, VeraConnection::Shared { .. }) {
                     Some(
                         gents_store::config_client::ClientSigningCapability::from_ed25519_key(
                             client_identity.private_key_bytes(),
@@ -567,7 +542,7 @@ pub(crate) async fn init_home_with_core_packs(
         )
         .await?;
         stage("runtime_home_initialized");
-        let transport_group = if args.create_transport_group && !matches!(connection, VeraConnection::Host { .. }) {
+        let transport_group = if args.create_transport_group && !matches!(connection, VeraConnection::Shared { .. }) {
             let account = identity::Did::new(client_identity.did())?;
             let device = identity::Did::new(initialized_identity.identity.did())?;
             let group = access.create_device_group(&account, &device).await?;
@@ -670,11 +645,10 @@ pub(crate) async fn init_home_with_core_packs(
             "init": summary,
         });
         #[cfg(feature = "vera")]
-        if matches!(connection, VeraConnection::Host { .. }) {
-            let anchor = gents_store::local::document_acp::VeraDeploymentAnchor::from_host(&init_node, &data_dir)?
-                .context("hosted Vera deployment has no verified genesis")?;
-            output["transport_group"] = json!({"group": anchor.group, "account": anchor.account});
-            output["vera_anchor"] = serde_json::to_value(anchor)?;
+        if let Some((account, group)) =
+            gents_store::local::document_acp::recorded_device_group(&data_dir)?
+        {
+            output["transport_group"] = json!({"group": group, "account": account});
         }
         if let Some(group) = transport_group {
             output["transport_group"] = group;
@@ -3458,9 +3432,7 @@ mod tests {
             secure_enclave_label: None,
             store_key_custody: Some(gents_host::args::StoreKeyCustodyArg::File),
             document_acp: None,
-            vera_rpc_port: None,
-            vera_anchor: None,
-            vera_device_admission: None,
+            shared: false,
             create_transport_group: false,
             inference_endpoint: None,
             backend_id: None,

@@ -65,47 +65,16 @@ when they run. Revoking the runtime's membership stops subsequent publication.
 A Vera home started without the account option leaves peer publication idle.
 
 By default a Vera home runs in process with its Node as the sole operator.
-To share a deployment, initialize the host with `--document-acp vera
---vera-rpc-port 9841`. Administrative changes require signatures from both
-the account and the host Node. Save the `vera_anchor` object from the init
-result as `host-anchor.json`. It binds the account, deployment, consensus
-key, genesis, device group and host publisher Node.
+To create a home its account's devices will share, pass `--document-acp vera
+--shared` to `gents init`. Administrative changes then require signatures from
+both the account and this device's Node, and this device starts as the
+active one. Every device of a shared home runs its own embedded node; pairing
+another device as a backup is not available yet.
 
-Start the host. From its account, admit the follower's device signing DID
-and save the command's JSON output. Use the group ID from the host's init
-result (`transport_group.group`).
-
-```sh
-gents runtime p2p enrollment admit-device "$GROUP_ID" "$FOLLOWER_DID" > device-admission.json
-```
-
-The admission receipt includes `publisher_node_id`, the registered Node document ID
-to use when creating transport records. A direct Defra write must supply this ID.
-To create a record on behalf of another Node, the account that owns that Node
-must grant the signing device DID the `transport_publisher` relation on it.
-Group membership alone grants no such authority. The parent ID is immutable
-and stays with the record when another device receives a replica.
-
-Transfer both JSON files to the follower over an authenticated channel.
-The signing key stays on the follower. Set up a private tunnel from its
-loopback port to the host's Vera loopback port, then initialize a fresh
-home with the matching device key and your usual model options.
-
-```sh
-gents init --document-acp vera --vera-rpc-port 9841 \
-  --vera-anchor host-anchor.json --vera-device-admission device-admission.json \
-  --key-path "$FOLLOWER_KEY"
-```
-
-The follower verifies the account signature over its Node registration and
-checks current group membership and publishing rights against Vera. On
-restart it uses the admission saved in its home. The private tunnel must
-remain available. To revoke that device’s membership and publisher grant,
-run the following command from the host account.
-
-```sh
-gents runtime p2p enrollment remove-device "$GROUP_ID" "$FOLLOWER_DID"
-```
+A Vera home keeps its node's validator key and consensus share where it keeps
+its store key: in the login keychain beside a keychain store key, and
+otherwise sealed under the store key in `data/vera/signing`. The node
+directory holds neither.
 
 ## Read the documents assigned to a node
 

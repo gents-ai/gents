@@ -386,6 +386,7 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::KeysLocked { code: -25308 },
         DocumentAcpError::KeysUnreadable("unreadable".into()),
         DocumentAcpError::KeysMissing,
+        DocumentAcpError::PairingRequired,
         DocumentAcpError::KeysDamaged,
         DocumentAcpError::KeysNotKept("not kept".into()),
         DocumentAcpError::KeysNotCreated("not created".into()),
@@ -427,11 +428,4 @@ fn policy_ids_match_the_lean_model() {
     gents_lean_vocab::families::document_acp_choice_policy_ids::replay::<super::PolicyIds, Provider>(
         |input| super::policy_ids(document_acp(input.provider)),
     );
-}
-
-#[test]
-fn deployment_role_and_anchor_match_the_model() {
-    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
-        super::accepts_deployment(input.follows, input.hosted, input.same_anchor)
-    });
 }

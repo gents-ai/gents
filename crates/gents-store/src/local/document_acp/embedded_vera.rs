@@ -170,83 +170,6 @@ pub(super) fn delegation_audience(
     })
 }
 
-impl super::VeraDeploymentAnchor {
-    /// Read the hosted provider's locally verified genesis. A remote provider
-    /// cannot export an anchor through this entry point.
-    pub fn from_host(
-        node: &defra_node::Node,
-        data: &Path,
-    ) -> Result<Option<Self>, super::DocumentAcpError> {
-        use acp::RemotePolicies as _;
-        let Some(deployment) = super::recorded_deployment(data)? else {
-            return Ok(None);
-        };
-        let super::VeraConnection::Host { account, .. } = deployment.connection else {
-            return Ok(None);
-        };
-        let Some(scope) = deployment.transport else {
-            return Ok(None);
-        };
-        if scope.account != account || scope.host_node != scope.device_node {
-            return Err(super::DocumentAcpError::DeploymentReplaced {
-                path: data.join(super::DEPLOYMENT_RECORD),
-            });
-        }
-        let Some(hosted) = node.embedded_vera_trust() else {
-            return Ok(None);
-        };
-        if deployment.consensus_key != hosted.consensus_key {
-            return Err(super::DocumentAcpError::DeploymentReplaced {
-                path: data.join(super::DEPLOYMENT_RECORD),
-            });
-        }
-        let audience = node
-            .vera_acp()
-            .and_then(|provider| provider.light_client_status().ok()?.delegation);
-        Ok(audience.and_then(|audience| {
-            let genesis_id = audience.genesis_id?;
-            (audience.deployment == hosted.chain_id).then(|| Self {
-                account,
-                host_node: scope.host_node,
-                group: scope.group,
-                deployment: hosted.chain_id,
-                consensus_key: hosted.consensus_key.clone(),
-                genesis_id,
-            })
-        }))
-    }
-
-    /// Configure the paired device's own signer, worker journal and encrypted
-    /// keyring. The local port terminates a private route to the active device.
-    pub fn configure_follower(
-        &self,
-        builder: defra_node::NodeBuilder,
-        local_port: std::num::NonZeroU16,
-        data: &Path,
-        key: &StoreKey,
-        node: &Arc<dyn NodeIdentity>,
-    ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-        if !super::signs_for_vera(node.as_ref()) {
-            return Err(super::DocumentAcpError::NodeKeyCannotSign {
-                node: node.did().to_owned(),
-            });
-        }
-        let root = super::vera_dir(data);
-        Ok(builder.with_vera(defra_node::VeraConfig {
-            rpc_address: format!("http://{}:{local_port}", Ipv4Addr::LOCALHOST),
-            consensus_key: self.consensus_key.clone(),
-            deployment_id: self.deployment,
-            genesis_id: Some(self.genesis_id),
-            actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {
-                node: Arc::clone(node),
-            })),
-            worker_dir: root.join(WORKER_DIR_NAME),
-            keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
-            tuning: vera::AcpTuning::default(),
-        }))
-    }
-}
-
 /// Where the embedded node's signing material comes from.
 pub(super) enum Keys {
     /// Dealt for a new home, and kept by [`keep_keys`] once the node runs.
@@ -255,39 +178,53 @@ pub(super) enum Keys {
     Held(super::HeldKeys),
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The part the embedded node takes in its home.
+pub(super) enum Role {
+    /// Validates the home with its signing material.
+    Active(Keys),
+    /// Follows the active device it reaches at `active`, from the home's
+    /// genesis `record`.
+    Backup { record: Vec<u8>, active: SocketAddr },
+}
+
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
     node_dir: &Path,
     root: &Path,
-    port: Option<std::num::NonZeroU16>,
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-    keys: Keys,
+    role: Role,
 ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
     let listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let identity = deployment(node.did(), account);
-    let held = match keys {
-        Keys::Deal => identity
-            .deal(listen)
-            .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
-        Keys::Held(held) => held_keys::load(held, key, root)?,
+    let device = match role {
+        Role::Active(keys) => EmbeddedVeraDevice::Active {
+            deployment: Box::new(match keys {
+                Keys::Deal => identity
+                    .deal(listen)
+                    .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
+                Keys::Held(held) => held_keys::load(held, key, root)?,
+            }),
+            switching: None,
+        },
+        Role::Backup { record, active } => EmbeddedVeraDevice::Backup {
+            record,
+            active,
+            switching: None,
+        },
     };
     Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
         deployment: identity,
-        device: EmbeddedVeraDevice::Active {
-            deployment: Box::new(held),
-            switching: None,
-        },
+        device,
         listen,
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {
             node: Arc::clone(node),
         })),
-        rpc_listen: port.map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port.get()))),
+        rpc_listen: None,
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),
