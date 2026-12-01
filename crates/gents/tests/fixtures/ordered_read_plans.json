@@ -454,17 +454,19 @@
     "read": {
       "path": "crates/gents-session/src/session/message/inspection.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_scope$$GENTS_bounds$$GENTS_role$}, order: {sequence: DESC}, limit: $GENTS_0$"
+      "arguments": "filter: {$GENTS_scope$$GENTS_request_filter$$GENTS_bounds$$GENTS_role$}, order: {sequence: DESC}, limit: $GENTS_0$"
     },
     "bindings": [
       {
         "scope": "@session",
+        "request_filter": "",
         "bounds": ", sequence: {_lt: 100}",
         "role": ", role: {_eq: \"assistant\"}",
         "0": "1"
       },
       {
         "scope": "@session-absent",
+        "request_filter": "",
         "bounds": ", sequence: {_lt: 100}",
         "role": ", role: {_eq: \"assistant\"}",
         "0": "1"
