@@ -119,17 +119,25 @@ impl Tool for DiscoverToolsTool {
         }))
         .await;
         let mut output = String::new();
+        let mut unavailable_skipped = 0usize;
         for (service, result) in services.iter().zip(results) {
             let sid = &service.service_id;
             let name = service.display_name.as_deref().unwrap_or(sid);
+            let description = service.description.as_deref().unwrap_or_default();
             match result {
                 Err(error) => {
+                    if has_query {
+                        let haystack = format!("{sid} {name} {description}").to_lowercase();
+                        if !query.split_whitespace().all(|word| haystack.contains(word)) {
+                            unavailable_skipped += 1;
+                            continue;
+                        }
+                    }
                     output.push_str(&format!(
                         "## {name} ({sid})\nStatus: unavailable: {error:#}\n\n"
                     ));
                 }
                 Ok((health, unreachable, names)) => {
-                    let description = service.description.as_deref().unwrap_or_default();
                     if has_query {
                         let haystack = format!(
                             "{sid} {name} {description} {}",
@@ -158,16 +166,18 @@ impl Tool for DiscoverToolsTool {
                 }
             }
         }
-        Ok(if output.is_empty() && has_query {
-            format!(
-                "No services matched query {query:?}. {} service(s) are enabled.",
-                services.len()
-            )
-        } else if output.is_empty() {
-            format!(
-                "No allowed data services are currently available. {} service(s) are enabled.",
-                services.len()
-            )
+        Ok(if output.is_empty() {
+            if unavailable_skipped > 0 {
+                format!(
+                    "No services matched query {query:?}. {} service(s) are enabled ({unavailable_skipped} unavailable).",
+                    services.len()
+                )
+            } else {
+                format!(
+                    "No services matched query {query:?}. {} service(s) are enabled.",
+                    services.len()
+                )
+            }
         } else {
             output
         })
@@ -445,6 +455,37 @@ mod tests {
             "empty query must never be blamed for a lookup_service error: {output}"
         );
 
+        let unrelated_query = tool
+            .call(
+                DiscoverToolsArgs {
+                    query: Some("nonexistent".to_string()),
+                },
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("discover returns model-readable text");
+        assert_eq!(
+            unrelated_query,
+            r#"No services matched query "nonexistent". 1 service(s) are enabled (1 unavailable)."#,
+            "unrelated query must not dump an unmatched unavailable service: {unrelated_query}"
+        );
+
+        let matching_query = tool
+            .call(
+                DiscoverToolsArgs {
+                    query: Some("x-data".to_string()),
+                },
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("discover returns model-readable text");
+        assert!(
+            matching_query.contains(
+                "## x-data (x-data)\nStatus: unavailable: MCP configuration chain is unavailable"
+            ),
+            "query matching an unavailable service must surface its lookup_service error: {matching_query}"
+        );
+
         let resolved_tool = DiscoverToolsTool::new(test_context(
             Arc::clone(&node),
             McpPool::new_with_list_tools_handler(|_service_id, _endpoint| async move {
@@ -463,8 +504,8 @@ mod tests {
             )
             .await
             .expect("discover returns model-readable text");
-        assert!(
-            unmatched.contains(r#"No services matched query "nonexistent"."#),
+        assert_eq!(
+            unmatched, r#"No services matched query "nonexistent". 1 service(s) are enabled."#,
             "non-empty query with no resolved matches should report no match: {unmatched}"
         );
     }

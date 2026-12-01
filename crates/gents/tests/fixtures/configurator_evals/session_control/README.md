@@ -31,10 +31,10 @@ the mechanism, so the suite grades it:
   part;
 - `spawned_now`: no background process started by the stage's own request, where the user said "just check".
 
-The prompts ask for a question ("ask me whether ...") rather than a note, and only questions are counted. A request
-files at most one open note: a second plain note from the same request, or from a background process that request
-started, returns the first one (`NotificationIdentity::Event` keyed by the filing request,
-`crates/gents-session/src/session/mailbox.rs`). A question is keyed by its own title and text, so a watcher can ask
+The prompts ask for a question ("ask me whether ...") rather than a note, and only questions are counted. Plain notes
+(`mailbox file`) under `NotificationIdentity::Event` are keyed by `{request_id}:notice:{digest(title, summary, payload)}`
+(`crates/gents-session/src/session/mailbox/tool.rs`), so distinct notices in one request create distinct items while
+exact retries reuse the same item; a question (`mailbox ask`) is keyed by its own title and text, so a watcher can ask
 once per arrival. Where the question is asked from does not matter: from inside the background process, or by the
 Engineer in the turn the process's completion notice starts. One process per item, one process for all of them, a
 cancelled and restarted process or one that rereads a list the Engineer edits all pass, and so does a watcher run
