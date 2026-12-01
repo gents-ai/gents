@@ -144,9 +144,7 @@ describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
       const toolCalls = session.timelineItems.flatMap((item) =>
         item.kind === "toolGroup" ? item.tools : [],
       );
-      const bashCall = toolCalls.find((tool) =>
-        /^bash$/i.test(tool.toolName),
-      );
+      const bashCall = toolCalls.find((tool) => /^bash$/i.test(tool.toolName));
       expect(
         bashCall,
         `expected a bash tool call; saw tool names=${JSON.stringify(

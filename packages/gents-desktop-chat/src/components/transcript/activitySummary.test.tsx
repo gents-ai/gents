@@ -106,10 +106,9 @@ it("prioritizes confirmed edits and orders mixed summaries consistently without 
 });
 
 it("does not claim successful file reads or edits from a failed action", () => {
-  const tools = [
-    tool(read("read"), "read"),
-    tool(edit(false), "edit"),
-  ].map((entry) => ({ ...entry, statusKind: "error" }));
+  const tools = [tool(read("read"), "read"), tool(edit(false), "edit")].map(
+    (entry) => ({ ...entry, statusKind: "error" }),
+  );
   const html = renderToStaticMarkup(<CompactToolGroup tools={tools} />);
   expect(html).toContain("Ran 2 file actions");
   expect(html).toContain("2 actions failed");

@@ -890,7 +890,7 @@ async fn read_only_workspace_authority_denies_file_writes() {
         .await
     }
     .await
-    .expect_err("ReadOnly workspace authority must deny write_file");
+    .expect_err("ReadOnly workspace authority must deny write");
     assert!(
         error.to_string().contains("does not allow file writes"),
         "{error}"
