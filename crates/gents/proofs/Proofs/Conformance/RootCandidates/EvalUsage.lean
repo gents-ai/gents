@@ -37,21 +37,21 @@ private def delegated : Home :=
       turn 4 1 (some (1600, 20)) (some 8100) (some 8900) (some 8700),
       turn 5 1 (some (1500, 80)) (some 9300) (some 9800) (some 9500)]
     tools := [tool 1 "agent" "completed" false (some 1600) (some 2900),
-      tool 3 "write_file" "failed" false (some 3100) (some 3200)] }
+      tool 3 "write" "failed" false (some 3100) (some 3200)] }
 
 private def scripted : Home :=
   { session := "trial", stages := [1]
     requests := [stage]
     calls := [turn 1 1 (some (900, 40)) (some 100) (some 1600) (some 1300),
       turn 1 2 (some (1200, 60)) (some 2000) (some 3000) none]
-    tools := [tool 1 "read_file" "completed" false (some 1600) (some 1800),
+    tools := [tool 1 "read" "completed" false (some 1600) (some 1800),
       tool 1 "script" "completed" false (some 1700) (some 2000),
-      tool 1 "read_file" "completed" true (some 1750) (some 1800),
+      tool 1 "read" "completed" true (some 1750) (some 1800),
       tool 1 "grep" "failed" true (some 1800) (some 1900),
-      tool 1 "write_file" "timedOut" false (some 7100) (some 7600),
+      tool 1 "write" "timedOut" false (some 7100) (some 7600),
       { tool 1 "bash" "failed" false (some 7200) (some 7300) with spawned := true },
       tool 1 "process" "completed" false (some 7150) (some 7200),
-      tool 1 "read_file" "cancelled" false none none] }
+      tool 1 "read" "cancelled" false none none] }
 
 private def unreported : Home :=
   { session := "trial", stages := [1]
@@ -70,7 +70,7 @@ private def unfinished : Home :=
     calls := [turn 1 1 (some (900, 40)) (some 100) (some 1600) (some 160),
       turn 4 1 none (some 9200) none (some 9900),
       turn 4 2 none none none (some 9950)]
-    tools := [tool 1 "read_file" "running" false (some 1600) none] }
+    tools := [tool 1 "read" "running" false (some 1600) none] }
 
 private def elsewhere : Home :=
   { session := "trial", stages := [6]
@@ -83,7 +83,7 @@ private def elsewhere : Home :=
       turn 7 1 (some (80, 8)) (some 610) (some 690) (some 650),
       turn 8 1 (some (90, 9)) (some 810) (some 890) (some 830),
       { turn 6 4 (some (10, 1)) none none (some 900) with request := none }]
-    tools := [tool 8 "write_file" "completed" false (some 820) (some 830)] }
+    tools := [tool 8 "write" "completed" false (some 820) (some 830)] }
 
 private def idle : Home :=
   { session := "trial", stages := [1], requests := [stage], calls := [], tools := [] }

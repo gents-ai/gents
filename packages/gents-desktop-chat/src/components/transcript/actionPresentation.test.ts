@@ -20,7 +20,7 @@ function pair(): RenderedToolCallView[] {
       presentation: {
         kind: "process",
         action: "spawn",
-        target: "bash_unrestricted",
+        target: "bash",
         description: JSON.stringify({ command: "cargo test -p vera-app" }),
         output: JSON.stringify({
           tool_call_id: "spawned:launch",
@@ -32,13 +32,13 @@ function pair(): RenderedToolCallView[] {
       itemKey: "child",
       requestId: "request",
       toolCallId: "spawned:launch",
-      toolName: "bash_unrestricted",
+      toolName: "bash",
       statusKind: "running",
       awaitMode: "background",
       reconstruction: { state: "loading" },
       presentation: {
         kind: "command",
-        command: "bash_unrestricted",
+        command: "bash",
         exitCode: null,
         timedOut: false,
         failed: false,
@@ -55,7 +55,7 @@ function pair(): RenderedToolCallView[] {
 }
 
 describe("action presentation", () => {
-  it.each([null, "bash_unrestricted"])(
+  it.each([null, "bash"])(
     "classifies a reconstructed command with display text %s from its native kind",
     (command) => {
       const tool = pair()[1]!;

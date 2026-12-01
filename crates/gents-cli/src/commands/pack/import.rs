@@ -524,7 +524,7 @@ mod tests {
             ".claude-plugin/plugin.json",
             r#"{"name":"review-kit","description":"Review helpers","version":"1.2.0","license":"MIT"}"#,
         );
-        write(root, "skills/extract-tables/SKILL.md", "---\nname: extract-tables\ndescription: Pull tables out of PDFs\nallowed-tools: read_file grep\n---\nUse this when a PDF has tables.\n");
+        write(root, "skills/extract-tables/SKILL.md", "---\nname: extract-tables\ndescription: Pull tables out of PDFs\nallowed-tools: read grep\n---\nUse this when a PDF has tables.\n");
         write(
             root,
             "skills/extract-tables/references/Table-Guide.md",
@@ -568,10 +568,7 @@ mod tests {
         assert!(!assets.contains("scripts"), "{assets}");
         let config: Value =
             serde_json::from_slice(&std::fs::read(dir.join("pack_config.json")).unwrap()).unwrap();
-        assert_eq!(
-            config["skills"][0]["tool_refs"],
-            json!(["read_file", "grep"])
-        );
+        assert_eq!(config["skills"][0]["tool_refs"], json!(["read", "grep"]));
         assert!(config["tasks"].to_string().contains("summarize"));
         assert!(config["agents"].to_string().contains("security-reviewer"));
         let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();

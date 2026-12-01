@@ -192,7 +192,7 @@ async fn check_turn_chronology(retry: bool) -> Option<Vec<u64>> {
         &fixture.node_did,
         AcceptedFixtureCall {
             turn: 0,
-            tool_name: "write_file",
+            tool_name: "write",
             tool_call_id: "successor-edit",
             arguments: serde_json::json!({"path":"repeated.rs"}),
             await_mode: gents_protocol::tool_call::AwaitMode::Foreground,

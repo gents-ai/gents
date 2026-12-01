@@ -292,8 +292,7 @@ impl AgentToolSurfaceConfig {
                 .filter_background_tools(backgroundable_tool_names)
                 .into_iter()
                 .filter_map(|name| match (name.as_str(), bash) {
-                    ("bash_unrestricted", BashMode::ReadOnly) => Some("bash".to_owned()),
-                    ("bash_unrestricted" | "bash", BashMode::Off) => None,
+                    ("bash", BashMode::Off) => None,
                     _ => Some(name),
                 })
                 .collect(),

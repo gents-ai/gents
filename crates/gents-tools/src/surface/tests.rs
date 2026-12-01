@@ -521,10 +521,7 @@ fn background_tool_allowlist_registers_r6_tools() {
             bash: BashMode::Unrestricted,
             enable_meta_tools: false,
             enable_goal_tools: false,
-            backgroundable_tool_names: vec![
-                "bash_unrestricted".to_string(),
-                "bash_unrestricted".to_string(),
-            ],
+            backgroundable_tool_names: vec!["bash".to_string(), "bash".to_string()],
             enable_session_history_tool: false,
             enable_memory_tool: false,
             ..Default::default()
@@ -549,7 +546,7 @@ fn background_tool_allowlist_rejects_non_backgroundable_tools() {
             bash: BashMode::ReadOnly,
             enable_meta_tools: false,
             enable_goal_tools: false,
-            backgroundable_tool_names: vec!["read_file".to_string()],
+            backgroundable_tool_names: vec!["read".to_string()],
             enable_session_history_tool: false,
             enable_memory_tool: false,
             ..Default::default()
@@ -557,7 +554,7 @@ fn background_tool_allowlist_rejects_non_backgroundable_tools() {
         &ToolCeiling::readonly(),
         Vec::new(),
     )
-    .expect_err("read_file is intentionally not backgroundable");
+    .expect_err("read is intentionally not backgroundable");
 
     assert!(
         error
@@ -1620,7 +1617,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget"],
-            absent_tool_names: vec!["call_tool", "query", "read_file", "process"],
+            absent_tool_names: vec!["call_tool", "query", "read", "process"],
             expected_warnings: vec!["host_ceiling_not_global"],
             host_ceiling_warning: true,
         },
@@ -1630,7 +1627,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget", "query"],
-            absent_tool_names: vec!["call_tool", "read_file", "process"],
+            absent_tool_names: vec!["call_tool", "read", "process"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
         },
@@ -1640,13 +1637,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: true,
             expected_tool_names: vec!["context_budget", "query"],
-            absent_tool_names: vec![
-                "discover_tools",
-                "call_tool",
-                "read_file",
-                "process",
-                "agent",
-            ],
+            absent_tool_names: vec!["discover_tools", "call_tool", "read", "process", "agent"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
         },
@@ -1657,7 +1648,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             mcp_services_online: true,
             expected_tool_names: vec![
                 "list_files",
-                "read_file",
+                "read",
                 "glob",
                 "grep",
                 "bash",
@@ -1666,8 +1657,8 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             absent_tool_names: vec![
                 "discover_tools",
                 "call_tool",
-                "write_file",
-                "bash_unrestricted",
+                "write",
+                "edit",
                 "process",
                 "query",
             ],
@@ -1681,16 +1672,16 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             mcp_services_online: true,
             expected_tool_names: vec![
                 "list_files",
-                "read_file",
+                "read",
                 "glob",
                 "grep",
-                "write_file",
-                "edit_file",
-                "bash_unrestricted",
+                "write",
+                "edit",
+                "bash",
                 "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "query"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "agent", "query"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -1813,14 +1804,7 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
     );
     let explanation = ToolSurfaceExplanation::from_resolved(&config, &surface);
 
-    for name in [
-        "read_file",
-        "bash",
-        "call_tool",
-        "process",
-        "agent",
-        "query",
-    ] {
+    for name in ["read", "bash", "call_tool", "process", "agent", "query"] {
         assert!(
             explanation.tool_names.contains(&name.to_string()),
             "complex surface should expose {name}; got {:?}",
@@ -2137,7 +2121,7 @@ async fn configured_command_output_caps_bound_bash_and_cli_results() {
     };
 
     let bash = call(
-        "bash_unrestricted",
+        "bash",
         serde_json::json!({"command": "printf '%100s' x", "raw_json": true}),
     )
     .await
@@ -2269,7 +2253,7 @@ fn configured_tool_timeouts_reach_built_tools_within_host_ceilings() {
     assert_eq!(cli, vec![("git", 45), ("rg", 900), ("jq", 10)]);
 
     let background = &config.background_tools().timeouts;
-    let bash = background.for_execution("bash_unrestricted", None);
+    let bash = background.for_execution("bash", None);
     assert_eq!(bash.lifetime.as_secs(), 90);
     assert_eq!(
         (bash.wait.default.as_secs(), bash.wait.maximum.as_secs()),
@@ -2348,10 +2332,7 @@ async fn bash_schema_advertises_the_configured_background_lifetime() {
         )
         .unwrap();
         let built = config.host_tools().build_native_tools().unwrap();
-        let bash = built
-            .iter()
-            .find(|tool| tool.name() == "bash_unrestricted")
-            .unwrap();
+        let bash = built.iter().find(|tool| tool.name() == "bash").unwrap();
         let schema = bash.definition(String::new()).await.parameters;
         let description = schema["properties"]["timeout_secs"]["description"]
             .as_str()
@@ -2386,7 +2367,7 @@ async fn configured_file_limits_reach_file_tools_as_default_and_maximum() {
         .iter()
         .map(|tool| match tool {
             crate::native::NativeTool::ListFiles { max_entries } => ("list_files", *max_entries),
-            crate::native::NativeTool::ReadFile { max_chars } => ("read_file", *max_chars),
+            crate::native::NativeTool::ReadFile { max_chars } => ("read", *max_chars),
             crate::native::NativeTool::Glob { max_matches } => ("glob", *max_matches),
             crate::native::NativeTool::Grep { max_matches } => ("grep", *max_matches),
             other => panic!("unexpected tool {other:?}"),
@@ -2394,23 +2375,18 @@ async fn configured_file_limits_reach_file_tools_as_default_and_maximum() {
         .collect::<Vec<_>>();
     assert_eq!(
         limits,
-        vec![
-            ("list_files", 3),
-            ("read_file", 10),
-            ("glob", 2),
-            ("grep", 2)
-        ]
+        vec![("list_files", 3), ("read", 10), ("glob", 2), ("grep", 2)]
     );
     let built = config.host_tools().build_native_tools().unwrap();
     let tool = |name: &str| built.iter().find(|tool| tool.name() == name).unwrap();
-    let schema = tool("read_file").definition(String::new()).await.parameters;
+    let schema = tool("read").definition(String::new()).await.parameters;
     assert_eq!(schema["properties"]["max_chars"]["default"], 10);
     assert_eq!(schema["properties"]["max_chars"]["maximum"], 10);
     for args in [
         serde_json::json!({"path": "big.txt", "raw_json": true}),
         serde_json::json!({"path": "big.txt", "max_chars": 1000, "raw_json": true}),
     ] {
-        let raw = tool("read_file")
+        let raw = tool("read")
             .call(
                 args.to_string(),
                 &gents_loop::tool::ToolCallEnvelope::default(),

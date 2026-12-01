@@ -827,15 +827,15 @@ mod tests {
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "edit_file",
+                name: "edit_doc",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "read_file",
+                name: "read_doc",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "write_file",
+                name: "write_doc",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
@@ -846,7 +846,7 @@ mod tests {
         let envelope = ToolCallEnvelope::default();
 
         // Prefix/substring match suggests the related tools.
-        let outcome = dispatch_tool(&tools, "file", "{}".into(), None, None, &envelope).await;
+        let outcome = dispatch_tool(&tools, "doc", "{}".into(), None, None, &envelope).await;
         let ToolOutcome::Failed { class, text, .. } = outcome else {
             panic!("unknown tool must fail");
         };
@@ -854,16 +854,15 @@ mod tests {
             class,
             crate::tool_call_lifecycle::FailureClass::ArgumentInvalid
         );
-        assert!(text.starts_with("error: unknown tool 'file'"), "{text}");
-        assert!(text.contains("edit_file, read_file, write_file"), "{text}");
+        assert!(text.starts_with("error: unknown tool 'doc'"), "{text}");
+        assert!(text.contains("edit_doc, read_doc, write_doc"), "{text}");
 
         // Token match suggests tools sharing a segment.
-        let outcome =
-            dispatch_tool(&tools, "delete_file", "{}".into(), None, None, &envelope).await;
+        let outcome = dispatch_tool(&tools, "delete_doc", "{}".into(), None, None, &envelope).await;
         let ToolOutcome::Failed { text, .. } = outcome else {
             panic!("unknown tool must fail");
         };
-        assert!(text.contains("edit_file, read_file, write_file"), "{text}");
+        assert!(text.contains("edit_doc, read_doc, write_doc"), "{text}");
 
         // Unmatched tool lists available tools so the model sees bash is off.
         let outcome = dispatch_tool(&tools, "bash", "{}".into(), None, None, &envelope).await;
@@ -872,7 +871,7 @@ mod tests {
         };
         assert!(text.starts_with("error: unknown tool 'bash'"), "{text}");
         assert!(
-            text.contains("available tools: config, edit_file, query, read_file, write_file"),
+            text.contains("available tools: config, edit_doc, query, read_doc, write_doc"),
             "{text}"
         );
 

@@ -26,13 +26,13 @@ const edit = (
 ): RenderedToolCallView =>
   ({
     itemKey: `t${++seq}`,
-    toolName: "edit_file",
+    toolName: "edit",
     statusKind: "success",
     requestId: "r1",
     toolCallDocId: `call-${seq}`,
     presentation: {
       kind: "fileEdit",
-      operation: "edit_file",
+      operation: "edit",
       path,
       applied,
       created: false,

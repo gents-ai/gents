@@ -46,11 +46,11 @@ describe("Transcript cancel cause surfacing", () => {
         tools: [
           {
             itemKey: "tool-2",
-            toolName: "read_file",
+            toolName: "read",
             statusKind: "success",
             presentation: {
               kind: "fileRead",
-              operation: "read_file",
+              operation: "read",
               target: null,
               returnedCount: null,
               totalCount: null,

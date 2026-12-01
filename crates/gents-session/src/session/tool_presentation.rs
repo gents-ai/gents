@@ -685,26 +685,15 @@ mod tests {
             status: Some("completed".into()),
             ..Default::default()
         };
-        let rendered_ok = format_transcript_tool_result(
-            "read_file",
-            "call-ok",
-            "sub-1",
-            &large_ok,
-            Some(&ok_row),
-        );
-        assert!(rendered_ok.starts_with("[tool: read_file, call_id: call-ok, 2048 bytes"));
+        let rendered_ok =
+            format_transcript_tool_result("read", "call-ok", "sub-1", &large_ok, Some(&ok_row));
+        assert!(rendered_ok.starts_with("[tool: read, call_id: call-ok, 2048 bytes"));
         assert!(rendered_ok.contains("full output: sessions"));
         assert!(!rendered_ok.contains(&"a".repeat(50)));
 
         let small_ok = "ok";
         assert_eq!(
-            format_transcript_tool_result(
-                "read_file",
-                "call-small",
-                "sub-1",
-                small_ok,
-                Some(&ok_row)
-            ),
+            format_transcript_tool_result("read", "call-small", "sub-1", small_ok, Some(&ok_row)),
             "ok"
         );
 

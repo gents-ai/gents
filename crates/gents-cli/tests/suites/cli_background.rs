@@ -201,7 +201,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
                 request_id: "req-background",
                 session_id: "session-background",
                 message_sequence: 2,
-                tool_name: "read_file",
+                tool_name: "read",
                 tool_call_id: "call-background-completed",
                 status: "completed",
                 lifecycle_state: "completed",

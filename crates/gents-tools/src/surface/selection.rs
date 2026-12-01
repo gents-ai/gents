@@ -179,10 +179,8 @@ impl ResolvedToolSelection {
         }
         if let Some(bash) = bash_group {
             if bash.background_enabled && !matches!(bash.mode, BashMode::Off) {
-                backgroundable_tool_names.push(match bash.mode {
-                    BashMode::Unrestricted => "bash_unrestricted".to_string(),
-                    BashMode::Off | BashMode::ReadOnly => "bash".to_string(),
-                });
+                backgroundable_tool_names
+                    .push(gents_protocol::tool_names::BASH_TOOL_NAME.to_string());
             }
         }
         for service in remote_services {

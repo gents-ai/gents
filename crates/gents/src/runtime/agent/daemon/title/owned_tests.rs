@@ -456,7 +456,7 @@ async fn configured_review_task_and_callers_ledger(launch: bool) {
         let output = gents_tools::native::run_command_for_test(
             &approval_call,
             &tool_context,
-            "bash_unrestricted",
+            "bash",
             gents_tools::native::CommandRequest {
                 command_name: program,
                 args: &arguments,
@@ -633,7 +633,7 @@ async fn selected_review_policy_survives_configuration_edits(launch: bool) {
             gents_tools::native::run_command_for_test(
                 &approval_call,
                 &tool_context,
-                "bash_unrestricted",
+                "bash",
                 gents_tools::native::CommandRequest {
                     command_name: &program,
                     args: &arguments,
@@ -927,7 +927,7 @@ async fn access_review_never_dispatches_a_requested_tool() {
         vec![
             RawStreamingChoice::ToolCall(rig::streaming::RawStreamingToolCall::new(
                 "call-1".into(),
-                "write_file".into(),
+                "write".into(),
                 serde_json::json!({ "path": "unexpected", "content": "changed" }),
             )),
             RawStreamingChoice::FinalResponse(()),

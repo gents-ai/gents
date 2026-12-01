@@ -50,7 +50,7 @@ fn binding(
                 policy: crate::native::CommandExecutionPolicy::write_capable(),
             },
             policy::ApprovalKind::FileMutation => workspace::BindingAction::FileMutation {
-                tool: "write_file".into(),
+                tool: "write".into(),
                 input_digest: format!("input-{}", value.action),
                 path: resolved.target.clone(),
                 root: root.to_owned(),

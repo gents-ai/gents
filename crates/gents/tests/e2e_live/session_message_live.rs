@@ -124,7 +124,7 @@ fn blocked_worker_prompt(
 ) -> String {
     format!(
         "You are agent {name} in an integration test. Your code word is {code}. When the latest \
-request is exactly {trigger}, call bash_unrestricted exactly once with these arguments: {args}. \
+request is exactly {trigger}, call bash exactly once with these arguments: {args}. \
 Wait for that command to finish, then reply with only your code word. If the latest request \
 begins STEER:, do not call any tool: reply exactly STEERED followed by the text after STEER:. \
 Never call any other tool."
@@ -470,9 +470,9 @@ async fn live_standard_backgrounding_uses_real_inference() -> Result<()> {
     let parent_system_prompt = "Follow the user's requested tool and arguments. Do not await a background job unless the user explicitly requests process wait. After the requested tool returns, acknowledge briefly and call no other tool. When a background completion notification arrives, acknowledge it without calling tools.";
     let child_system_prompt = format!(
         r#"You are the deterministic background worker in an integration test.
-When the latest request is exactly RUN_CHILD_BACKGROUND_JOB, call bash_unrestricted exactly once with these arguments: {child_tool_args}
+When the latest request is exactly RUN_CHILD_BACKGROUND_JOB, call bash exactly once with these arguments: {child_tool_args}
 Wait for that foreground tool call to finish, then reply exactly CHILD_BACKGROUND_DONE. Do not call any other tool.
-When the latest request is exactly RUN_MANAGED_CHILD_BACKGROUND_JOB, call bash_unrestricted exactly once with these arguments: {managed_child_tool_args}
+When the latest request is exactly RUN_MANAGED_CHILD_BACKGROUND_JOB, call bash exactly once with these arguments: {managed_child_tool_args}
 Wait for that foreground tool call to finish, then reply exactly CHILD_MANAGED_STARTED CHILD_MANAGED_DONE. Do not call any other tool.
 If you receive a message STEERING_NOTE, do not call any tool for it; append STEERING_ACK to your final reply."#
     );
@@ -604,7 +604,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         tool_request_id,
         tool_session_id,
-        &format!("Call process with argv [\"spawn\", \"bash_unrestricted\"] and options {{\"arguments\": {native_tool_args}}}. After its running receipt, acknowledge briefly without waiting or calling other tools."),
+        &format!("Call process with argv [\"spawn\", \"bash\"] and options {{\"arguments\": {native_tool_args}}}. After its running receipt, acknowledge briefly without waiting or calling other tools."),
     )
     .await;
 
@@ -612,7 +612,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         tool_request_id,
         tool_session_id,
-        "bash_unrestricted",
+        "bash",
         Duration::from_secs(180),
     )
     .await;
@@ -690,7 +690,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         &managed_caused.request_id,
         &managed_caused.session_id,
-        "bash_unrestricted",
+        "bash",
         Duration::from_secs(180),
     )
     .await;
@@ -821,7 +821,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_tool_request_id,
         managed_tool_session_id,
         &format!(
-            "MANAGE_BACKGROUND_TOOL_SPAWN: Call process exactly once now with argv [\"spawn\", \"bash_unrestricted\"] and options {{\"arguments\": {managed_native_tool_args}}}. Do not call any other tool."
+            "MANAGE_BACKGROUND_TOOL_SPAWN: Call process exactly once now with argv [\"spawn\", \"bash\"] and options {{\"arguments\": {managed_native_tool_args}}}. Do not call any other tool."
         ),
     )
     .await;
@@ -830,7 +830,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_tool_request_id,
         managed_tool_session_id,
-        "bash_unrestricted",
+        "bash",
         Duration::from_secs(180),
     )
     .await;
@@ -851,7 +851,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_tool_list_request_id,
         managed_tool_session_id,
-        &[managed_process_handle.as_str(), "bash_unrestricted"],
+        &[managed_process_handle.as_str(), "bash"],
         Duration::from_secs(180),
     )
     .await;
@@ -1227,7 +1227,7 @@ async fn live_agent_interrupt_is_spawner_only() -> Result<()> {
             BLOCKER_AGENT_NAME,
             &format!(
                 "You are a worker in an integration test. When asked to run the blocked job, call \
-bash_unrestricted exactly once with these arguments: {blocked_args}. Wait for it to finish, then \
+bash exactly once with these arguments: {blocked_args}. Wait for it to finish, then \
 reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
             ),
             "Runs a blocked job.",
@@ -1267,7 +1267,7 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
         &fx.live,
         &worker.request_id,
         &worker.session_id,
-        "bash_unrestricted",
+        "bash",
         Duration::from_secs(240),
     )
     .await;
@@ -1545,7 +1545,7 @@ async fn live_interrupt_does_not_cascade() -> Result<()> {
             &format!(
                 "You are agent middle in an integration test. When the latest request is exactly \
 RUN_MIDDLE, do two steps in order: first call agent exactly once with argv [\"new\", \"leaf\"] and \
-options {{\"prompt\": \"RUN_LEAF\"}}; after its running receipt arrives, call bash_unrestricted exactly once with \
+options {{\"prompt\": \"RUN_LEAF\"}}; after its running receipt arrives, call bash exactly once with \
 these arguments: {middle_args}. Wait for that command to finish, then reply exactly MIDDLE_DONE. \
 When background completion notifications arrive, do not call any tool: reply with one short \
 sentence that repeats, verbatim, every code word reported in the notifications."
@@ -1664,7 +1664,7 @@ sentence that repeats, verbatim, every code word reported in the notifications."
     let middle_bash = timeline_tools(&fx.live, &middle.request_id)
         .await
         .into_iter()
-        .find(|row| row.session_id == middle.session_id && row.tool_name == "bash_unrestricted")
+        .find(|row| row.session_id == middle.session_id && row.tool_name == "bash")
         .map(tool_row)
         .expect("middle ran its blocked command");
     wait_for_tool_call_state(
@@ -2136,7 +2136,7 @@ async fn live_randomized_soak() -> Result<()> {
         .enumerate()
         .map(|(gate, release)| {
             format!(
-                "When the latest request is exactly BLOCK_GATE_{gate}, call bash_unrestricted exactly once with these arguments: {}. Wait for it to finish, then reply exactly GATE_{gate}_PASSED.",
+                "When the latest request is exactly BLOCK_GATE_{gate}, call bash exactly once with these arguments: {}. Wait for it to finish, then reply exactly GATE_{gate}_PASSED.",
                 blocked_bash_args(
                     &format!("GATE_{gate}_STARTED"),
                     release,
@@ -2721,7 +2721,7 @@ async fn wait_for_started_marker(node: &LiveUser, marker: &str, timeout: Duratio
         || async {
             let data = node
                 .read_data(
-                    r#"{ AgentToolCall(filter: {tool_name: {_eq: "bash_unrestricted"}}) {
+                    r#"{ AgentToolCall(filter: {tool_name: {_eq: "bash"}}) {
                     _docID request_doc_id session_id node_did requester_did
                 } }"#,
                 )

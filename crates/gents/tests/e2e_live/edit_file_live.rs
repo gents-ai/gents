@@ -71,9 +71,9 @@ async fn edit_file_live_model_preserves_other_content_and_line_endings() {
         request_id,
         "edit-file-live-session-1",
         "interactive",
-        "In profile.json, change max_turns from 20 to 250. Use read_file first, \
-         then make the change with edit_file, passing the content_hash from the \
-         read as expected_content_hash. Do not use write_file. Reply DONE when \
+        "In profile.json, change max_turns from 20 to 250. Use read first, \
+         then make the change with edit, passing the content_hash from the \
+         read as expected_content_hash. Do not use write. Reply DONE when \
          the edit is applied.",
     )
     .await;
@@ -104,10 +104,10 @@ async fn edit_file_live_model_preserves_other_content_and_line_endings() {
     assert!(!calls.is_empty(), "tool calls must be persisted");
     let edit_completed = calls
         .iter()
-        .any(|c| c.tool_name == "edit_file" && c.lifecycle_state.as_deref() == Some("completed"));
+        .any(|c| c.tool_name == "edit" && c.lifecycle_state.as_deref() == Some("completed"));
     assert!(
         edit_completed,
-        "a completed edit_file call with match_strategy metadata is required; calls: {:?}",
+        "a completed edit call with match_strategy metadata is required; calls: {:?}",
         calls
             .iter()
             .map(|c| (c.tool_name.clone(), c.lifecycle_state.clone()))

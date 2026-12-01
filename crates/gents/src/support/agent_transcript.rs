@@ -198,7 +198,7 @@ pub async fn tool_call(
         "node_did": actors.node_did(),
         "requester_did": source.requester,
         "message_sequence": message_sequence,
-        "tool_name": "read_file",
+        "tool_name": "read",
         "tool_call_id": tool_call_id,
         "status": "completed",
         "lifecycle_state": "completed",

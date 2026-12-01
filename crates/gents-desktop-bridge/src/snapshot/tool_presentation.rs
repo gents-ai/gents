@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 
 use super::super::types::{ToolCallView, ToolDiffLineKind, ToolDiffLineView, ToolPresentationView};
 
-const COMMAND_TOOLS: &[&str] = &["bash", "bash_unrestricted", "gents_exec", "exec_command"];
-const FILE_READ_TOOLS: &[&str] = &["read_file", "grep", "glob", "list_files"];
-const FILE_EDIT_TOOLS: &[&str] = &["write_file", "edit_file"];
+const COMMAND_TOOLS: &[&str] = &["bash", "gents_exec", "exec_command"];
+const FILE_READ_TOOLS: &[&str] = &["read", "grep", "glob", "list_files"];
+const FILE_EDIT_TOOLS: &[&str] = &["write", "edit"];
 
 pub(super) fn project_tool_presentation(tool: &ToolCallView) -> ToolPresentationView {
     let name = normalized_tool_name(tool.tool_name.as_deref().unwrap_or("tool"));
@@ -282,7 +282,7 @@ fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationVi
         .or_else(|| string_field(meta.as_ref(), "diff"))
         .map(|body| applied_diff(&body))
         .unwrap_or_default();
-    let diff = if operation == "write_file" {
+    let diff = if operation == "write" {
         string_field(args.as_ref(), "content")
             .map(|content| {
                 text_lines(&content)
@@ -515,18 +515,18 @@ mod tests {
     #[test]
     fn file_reveal_uses_resolved_result_path_without_changing_display_path() {
         for result in [
-            r#"gents_fs: {"ok":true,"status":"success","tool":"write_file","path":"file.txt","resolved_path":"/root/work/file.txt","returned_count":0,"total_count":0,"truncated":false,"bytes_written":4,"created":true,"content_hash":"hash"}
-write_file: wrote 4 bytes to file.txt"#,
-            r#"{"ok":true,"status":"success","tool":"write_file","path":"file.txt","resolved_path":"/root/work/file.txt","returned_count":0,"total_count":0,"truncated":false,"bytes_written":4,"created":true,"content_hash":"hash"}"#,
+            r#"gents_fs: {"ok":true,"status":"success","tool":"write","path":"file.txt","resolved_path":"/root/work/file.txt","returned_count":0,"total_count":0,"truncated":false,"bytes_written":4,"created":true,"content_hash":"hash"}
+write: wrote 4 bytes to file.txt"#,
+            r#"{"ok":true,"status":"success","tool":"write","path":"file.txt","resolved_path":"/root/work/file.txt","returned_count":0,"total_count":0,"truncated":false,"bytes_written":4,"created":true,"content_hash":"hash"}"#,
         ] {
             let projected = project_file_edit(
                 &tool(
-                    "write_file",
+                    "write",
                     r#"{"path":"file.txt","resolved_path":"/wrong"}"#,
                     result,
                     "completed",
                 ),
-                "write_file",
+                "write",
             );
             let ToolPresentationView::FileEdit {
                 path, reveal_path, ..
@@ -547,12 +547,12 @@ write_file: wrote 4 bytes to file.txt"#,
     fn file_reveal_does_not_infer_a_resolved_path_from_arguments() {
         let projected = project_file_edit(
             &tool(
-                "write_file",
+                "write",
                 r#"{"path":"file.txt","resolved_path":"/wrong"}"#,
                 "write failed",
                 "failed",
             ),
-            "write_file",
+            "write",
         );
         let ToolPresentationView::FileEdit { reveal_path, .. } = projected else {
             panic!("expected file edit");
@@ -565,44 +565,44 @@ write_file: wrote 4 bytes to file.txt"#,
         for (state, result, expected) in [
             (
                 "completed",
-                r#"{"ok":true,"status":"success","tool":"edit_file","dry_run":false}"#,
+                r#"{"ok":true,"status":"success","tool":"edit","dry_run":false}"#,
                 Some(true),
             ),
             (
                 "completed",
-                r#"{"ok":true,"status":"success","tool":"edit_file","dry_run":true}"#,
+                r#"{"ok":true,"status":"success","tool":"edit","dry_run":true}"#,
                 Some(false),
             ),
             (
                 "completed",
-                r#"{"ok":false,"status":"failed","tool":"edit_file"}"#,
+                r#"{"ok":false,"status":"failed","tool":"edit"}"#,
                 Some(false),
             ),
             (
                 "completed",
-                r#"{"ok":true,"status":"success","tool":"read_file"}"#,
+                r#"{"ok":true,"status":"success","tool":"read"}"#,
                 Some(false),
             ),
             (
                 "failed",
-                r#"{"ok":true,"status":"success","tool":"edit_file"}"#,
+                r#"{"ok":true,"status":"success","tool":"edit"}"#,
                 Some(false),
             ),
             (
                 "running",
-                r#"{"ok":true,"status":"success","tool":"edit_file"}"#,
+                r#"{"ok":true,"status":"success","tool":"edit"}"#,
                 Some(false),
             ),
             ("completed", "edited file.txt", None),
         ] {
             let ToolPresentationView::FileEdit { applied, .. } = project_file_edit(
                 &tool(
-                    "edit_file",
+                    "edit",
                     r#"{"path":"file.txt","old_text":"old","new_text":"new"}"#,
                     result,
                     state,
                 ),
-                "edit_file",
+                "edit",
             ) else {
                 panic!("expected file edit");
             };

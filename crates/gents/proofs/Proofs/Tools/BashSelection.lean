@@ -36,7 +36,6 @@ def select (input : Input) : Observation :=
     some ⟨mode, [], [], "inherit",
       if mode == "read_only" then allowlist.getD CommandPolicy.defaultReadOnlyAllowlist else [],
       false, false⟩
-  ⟨policy, if input.background && input.mode != "off" then
-    [if input.mode == "unrestricted" then "bash_unrestricted" else "bash"] else []⟩
+  ⟨policy, if input.background && input.mode != "off" then ["bash"] else []⟩
 
 end Tools.BashSelection

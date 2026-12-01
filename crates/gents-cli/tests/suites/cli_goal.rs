@@ -25,7 +25,7 @@ async fn start_paused_goal(
         "command": format!("IFS= read -r line < '{}'; printf 'goal fixture released'", fifo.display()),
         "args": [],
     });
-    let hold = format!("Call bash_unrestricted directly, exactly once, with these arguments: {args}. Do not call process or any other tool. Wait for the result, then acknowledge briefly.");
+    let hold = format!("Call bash directly, exactly once, with these arguments: {args}. Do not call process or any other tool. Wait for the result, then acknowledge briefly.");
     let started = live
         .json(&[
             "automation",
@@ -44,7 +44,7 @@ async fn start_paused_goal(
         .context("goal start request")?
         .to_owned();
     let query = format!(
-        r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash_unrestricted"}}}}) {{lifecycle_state}}}}"#,
+        r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash"}}}}) {{lifecycle_state}}}}"#,
         crate::support::escape_graphql_string(&predecessor)
     );
     gents_store::test_support::rows_when(&live.access, "AgentToolCall", &query, |data| {

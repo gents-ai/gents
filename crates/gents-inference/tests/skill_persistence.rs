@@ -15,7 +15,7 @@ async fn skill_crud_mutations_round_trip() {
             gents_store::collection::Collection::Skill,
             serde_json::json!({
                 "skill_id": "s1", "node_did": db.node_identity.did(),
-                "name": "S", "tool_refs": ["read_file"], "enabled": true,
+                "name": "S", "tool_refs": ["read"], "enabled": true,
             }),
         )],
     )

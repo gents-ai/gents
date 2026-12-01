@@ -103,7 +103,7 @@
         "description": "Review code",
         "untrusted_instructions_excerpt": "\nReview carefully. token: [REDACTED]\n",
         "allowed_tools": [
-          "read_file"
+          "read"
         ],
         "declared_model": null
       },

@@ -171,7 +171,7 @@ pub fn reply(request: &Value, options: Options) -> Option<StreamResponse> {
         .iter()
         .any(|message| message["role"] == "tool" && message["tool_call_id"] == ACTION_CALL_ID);
     let response = if options.profile && turn == 1 && !action_completed {
-        StreamResponse::tool_call(ACTION_CALL_ID, "read_file", r#"{"path":"AGENTS.md"}"#)
+        StreamResponse::tool_call(ACTION_CALL_ID, "read", r#"{"path":"AGENTS.md"}"#)
     } else {
         StreamResponse::text(format!("History reply {turn:02}."))
     };
@@ -327,7 +327,7 @@ pub async fn populate(
                     tool["toolCallId"] == ACTION_CALL_ID
                         && tool["requestId"].as_str()
                             == action_request.map(|row| row.request_id.as_str())
-                        && tool["toolName"] == "read_file"
+                        && tool["toolName"] == "read"
                         && tool["statusKind"] == "success"
                         && tool["reconstruction"]["state"] == "ready"
                         && presentation["kind"] == "fileRead"
@@ -438,7 +438,7 @@ async fn canonical_action_doc_id(
             && row.request_id.as_deref() == Some(request.request_id.as_str())
             && row.requester_did == request.requester_did
             && row.tool_call_id.as_deref() == Some(ACTION_CALL_ID)
-            && row.tool_name.as_deref() == Some("read_file")
+            && row.tool_name.as_deref() == Some("read")
             && row.lifecycle_state.as_deref() == Some("completed")
             && rendered["itemKey"].as_str() == Some(row.tool_call_key.as_str()),
         "profile action crossed its canonical request, tool, or renderer identity: {row:?}"
@@ -584,7 +584,7 @@ fn history_profile_can_answer_one_followup_after_the_seeded_turns() {
 }
 
 #[test]
-fn history_profile_calls_read_file_until_its_exact_result_then_completes() {
+fn history_profile_calls_read_until_its_exact_result_then_completes() {
     let profile = Options::parse(Some("120"), Some("1")).unwrap();
     let ordinary = Options::parse(None, None).unwrap();
     let mut request = json!({"messages":[{"role":"user","content":"History fixture turn 01"}]});
@@ -595,7 +595,7 @@ fn history_profile_calls_read_file_until_its_exact_result_then_completes() {
         response
     };
     let completion = StreamResponse::text("History reply 01.");
-    let call = StreamResponse::tool_call(ACTION_CALL_ID, "read_file", r#"{"path":"AGENTS.md"}"#);
+    let call = StreamResponse::tool_call(ACTION_CALL_ID, "read", r#"{"path":"AGENTS.md"}"#);
     assert_eq!(response(&request, ordinary), completion);
     assert_eq!(response(&request, profile), call);
     request["messages"].as_array_mut().unwrap().push(json!({

@@ -44,12 +44,12 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
                 .get("host")
                 .into_iter()
                 .flatten()
-                .filter(|name| matches!(name.as_str(), "bash" | "bash_unrestricted")),
+                .filter(|name| name.as_str() == "bash"),
         )
         .map(String::as_str)
         .collect();
     assert!(
-        command_tools.contains(&"bash_unrestricted") && command_tools.len() > 1,
+        command_tools.contains(&"bash") && command_tools.len() > 1,
         "a fresh Engineer runs commands and background processes: {:?}",
         default.tool_names
     );

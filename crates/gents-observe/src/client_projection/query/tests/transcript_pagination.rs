@@ -658,7 +658,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
         call: create_AgentToolCall(input: {
             tool_call_key:"running-tool", node_did:"node", requester_did:"reader",
             request_doc_id:"request", request_id:"request-id", session_id:"live-page",
-            tool_call_id:"call", tool_name:"bash_unrestricted", message_sequence:1,
+            tool_call_id:"call", tool_name:"bash", message_sequence:1,
             spawned_by_tool_call_doc_id:"parent-call",
             status:"running", lifecycle_state:"running"
         }) { _docID }

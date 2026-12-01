@@ -188,8 +188,11 @@ mod tests {
         )
         .unwrap();
         std::fs::create_dir(root.path().join("agents")).unwrap();
-        std::fs::write(root.path().join("agents/openai.yaml"),
-            "interface:\n  display_name: Code Review\ndependencies:\n  tools:\n    - value: read_file\n").unwrap();
+        std::fs::write(
+            root.path().join("agents/openai.yaml"),
+            "interface:\n  display_name: Code Review\ndependencies:\n  tools:\n    - value: read\n",
+        )
+        .unwrap();
         let directory = load_skill_source(root.path(), "review", "did:test", resolve).unwrap();
         let file = load_skill_source(&root.path().join("SKILL.md"), "review", "did:test", resolve)
             .unwrap();
@@ -200,7 +203,7 @@ mod tests {
         );
         assert_eq!(file.name.as_deref(), Some("Review"));
         assert_eq!(file.display_name.as_deref(), Some("Code Review"));
-        assert_eq!(file.tool_refs, vec!["read_file"]);
+        assert_eq!(file.tool_refs, vec!["read"]);
         assert_eq!(
             file.instructions.as_deref(),
             Some("Read references/checklist.md.")

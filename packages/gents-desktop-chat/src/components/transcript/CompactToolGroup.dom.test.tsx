@@ -144,10 +144,10 @@ it.each([
       { length: actions },
       (_, index): RenderedToolCallView => ({
         ...tool(`action-${index}`, "error"),
-        toolName: "read_file",
+        toolName: "read",
         presentation: {
           kind: "fileRead",
-          operation: "read_file",
+          operation: "read",
           target: "file.rs",
           returnedCount: 0,
           totalCount: 0,

@@ -130,7 +130,7 @@ pub struct FileTools {
     #[cfg_attr(feature = "typescript", ts(as = "Option<FileToolMode>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
     pub mode: FileToolMode,
-    /// UTF-8 bytes of content `read_file` returns (cut on a character
+    /// UTF-8 bytes of content `read` returns (cut on a character
     /// boundary) when a call omits `max_chars`, and the most a call can
     /// request. Unset uses 32,000. Must be between 1 and 1,000,000.
     #[serde(skip_serializing_if = "Option::is_none")]

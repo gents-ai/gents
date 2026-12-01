@@ -1032,7 +1032,7 @@ pub(super) mod tests {
                             signature: None,
                             additional_params: None,
                             function: ToolFunction {
-                                name: "read_file".into(),
+                                name: "read".into(),
                                 arguments: serde_json::json!({"path":"source.rs"}),
                             },
                         })],

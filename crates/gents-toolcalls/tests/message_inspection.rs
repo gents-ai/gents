@@ -424,7 +424,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         identity.did(),
         AcceptedFixtureCall {
             turn: 0,
-            tool_name: "read_file",
+            tool_name: "read",
             tool_call_id: "worker-ok",
             arguments: json!({"path": "rules.json"}),
             await_mode: AwaitMode::Foreground,
@@ -572,8 +572,8 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         .filter(|msg| msg["role"] == "TOOL")
         .filter_map(|msg| msg["tools"]["items"].as_array())
         .flatten()
-        .find(|tool| tool["name"] == "read_file")
-        .expect("successful read_file summary");
+        .find(|tool| tool["name"] == "read")
+        .expect("successful read summary");
     assert_eq!(ok_result["status"], "completed");
     assert_eq!(ok_result["result_preview"], "S".repeat(TOOL_PREVIEW_CHARS));
     assert_eq!(ok_result["preview_truncated"], true);

@@ -1599,7 +1599,7 @@
               {
                 "_docID": "bae-971b7a25-8f9a-aa65-69fc-a3f74355390d",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1622,7 +1622,7 @@
               {
                 "_docID": "bae-971b7a25-8f9a-aa65-69fc-a3f74355390d",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1655,7 +1655,7 @@
               {
                 "_docID": "bae-971b7a25-8f9a-aa65-69fc-a3f74355390d",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1688,7 +1688,7 @@
               {
                 "_docID": "bae-afb6207a-b11e-57cc-76ac-467d11322f3c",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -2396,28 +2396,28 @@
               {
                 "_docID": "bae-971b7a25-8f9a-aa65-69fc-a3f74355390d",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-2afa482f-3014-4522-7f7f-6675e68df5f6",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-d5744579-0a0f-6fe7-0d18-571a293ac788",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-bea55979-ae7b-d379-26ed-cbd62912a79e",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }

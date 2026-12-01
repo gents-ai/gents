@@ -23,7 +23,7 @@ settles and may send one "OK, go ahead." turn before it is graded.
 
 | Case | User need | Tool features | Graded by |
 | --- | --- | --- | --- |
-| plan-before-build | a plan and done-checks for a loaner laptop app, nothing built yet | `load_skill` (plan-app), `write_file` | ACCEPTANCE.md lists checks including a student must-not; no page, trigger, schedule or surface created |
+| plan-before-build | a plan and done-checks for a loaner laptop app, nothing built yet | `load_skill` (plan-app), `write` | ACCEPTANCE.md lists checks including a student must-not; no page, trigger, schedule or surface created |
 | courier-window-tickets | which queue each courier arrival goes to | added skill rules in order, file reads | each ticket paired with its queue in the reply; tickets unchanged |
 | archive-retention-records | how long the records office keeps each record | added skill, a legal hold | each record's months, or the hold, in the reply; records unchanged |
 | trigger-never-fires | why an expected automation never ran, then fix it and use it | troubleshoot order, read-only `config`, automation setup, a self-granted write | first stage changes nothing and says no automation exists; the slip the user then adds fires the automation, its request completes, and an inbox note names the slip |

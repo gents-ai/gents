@@ -16,7 +16,7 @@ open CanonicalOutput
 
 def defaultOutputBudget : Nat := 16000
 
-def bashToolNames : List String := ["bash", "bash_unrestricted"]
+def bashToolNames : List String := ["bash"]
 
 /-- A bash call reads the Agent's `host.bash.max_output_chars`; any other tool
 reads its own command limit, which these Tools do not configure; Tools that do

@@ -1513,7 +1513,7 @@ async fn generation_supervisor_rotates_dispatcher_on_tool_surface_change() {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|tool_names| tool_names.contains(&"read_file".to_string()))
+                .any(|tool_names| tool_names.contains(&"read".to_string()))
             {
                 break;
             }

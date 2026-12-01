@@ -1038,8 +1038,8 @@ mod pack_page_tests {
     fn engineer_prompt_steers_to_native_tools_over_cli_or_home_internals() {
         let prompt = gents_protocol::ENGINEER_PROMPT;
         for phrase in [
-            "`read_file`, `edit_file`, `grep`, `glob`, `list_files`",
-            "`config`, `schema`, `query`, `script`",
+            "`read`, `edit`, `write`",
+            "`script`",
             "do not shell out to the `gents` CLI",
             "`~/.gents/` internals",
         ] {

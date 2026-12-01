@@ -16,7 +16,7 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
         let mut harness = admission_harness(|_, root, _, _| {
             BackgroundToolRegistry::from_tools(
                 vec![gents_tools::native::write_capable_bash_for_test(root)],
-                &["bash_unrestricted".into()],
+                &["bash".into()],
             )
         })
         .await;
@@ -64,7 +64,7 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
                 std::future::pending().await
             })
         }));
-        let args = json!({"argv": ["spawn", "bash_unrestricted"], "options": {"arguments": {"command": "/bin/sh", "args": ["-c", "exit 0"]}}}).to_string();
+        let args = json!({"argv": ["spawn", "bash"], "options": {"arguments": {"command": "/bin/sh", "args": ["-c", "exit 0"]}}}).to_string();
         accept_hook_tool_call(&harness.hook, "approval-stop", "process", &args, None).await;
         let approval_call = gents_tools::runtime_context::ToolHostContext {
             approval: Some(context.clone()),
@@ -188,7 +188,7 @@ async fn background_command_consent(
     let mut harness = admission_harness(|_, root, _, _| {
         BackgroundToolRegistry::from_tools(
             vec![gents_tools::native::write_capable_bash_for_test(root)],
-            &["bash_unrestricted".into()],
+            &["bash".into()],
         )
     })
     .await;
@@ -254,7 +254,7 @@ async fn background_command_consent(
         }));
     }
     let marker = root.join("approved-marker");
-    let args = json!({"argv": ["spawn", "bash_unrestricted"], "options": {"arguments": {
+    let args = json!({"argv": ["spawn", "bash"], "options": {"arguments": {
         "command": "/bin/sh",
         "args": ["-c", "printf approved > \"$1\"", "fixture", marker],
     }}})

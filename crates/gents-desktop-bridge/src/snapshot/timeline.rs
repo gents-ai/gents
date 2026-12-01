@@ -483,8 +483,8 @@ mod tests {
     #[test]
     fn internal_completions_retain_inspectable_inputs_when_their_origin_is_known() {
         for text in [
-            "<tool-completion tool_call_id=\"spawned:call\" tool_name=\"bash_unrestricted\" status=\"completed\"><result>finished</result></tool-completion>",
-            "<tool-completion tool_call_id=\"spawned:call\" tool_name=\"bash_unrestricted\" status=\"failed\"><result>error: no bin target named `verad`</result><reason>tool_failed</reason></tool-completion>",
+            "<tool-completion tool_call_id=\"spawned:call\" tool_name=\"bash\" status=\"completed\"><result>finished</result></tool-completion>",
+            "<tool-completion tool_call_id=\"spawned:call\" tool_name=\"bash\" status=\"failed\"><result>error: no bin target named `verad`</result><reason>tool_failed</reason></tool-completion>",
             gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
         ] {
             let message = MessageView {

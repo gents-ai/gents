@@ -1500,7 +1500,7 @@
               {
                 "_docID": "bae-3e3c149d-49e5-01a3-2fbc-cd76178e9b1b",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1523,7 +1523,7 @@
               {
                 "_docID": "bae-3e3c149d-49e5-01a3-2fbc-cd76178e9b1b",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1556,7 +1556,7 @@
               {
                 "_docID": "bae-3e3c149d-49e5-01a3-2fbc-cd76178e9b1b",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -1589,7 +1589,7 @@
               {
                 "_docID": "bae-14ccee21-aadd-3103-19fb-00ce4c6bbd36",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -2297,35 +2297,35 @@
               {
                 "_docID": "bae-3e3c149d-49e5-01a3-2fbc-cd76178e9b1b",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-3a85998b-24e2-b00b-1762-d8fd750646bb",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-85c47d3e-28b7-9ae5-c4eb-ece0edb26387",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-517f84e5-8f93-0457-34e9-75c3d9725b80",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "_docID": "bae-db0bb8df-95a1-a119-f434-f8a3e017a3f8",
                 "agent_did": "did:key:test-engineer",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:z6MkTrialHome"
               }

@@ -10,7 +10,7 @@ fn chat_body() -> Value {
     json!({
         "model": "test-model",
         "messages": [{"role": "user", "content": "hi"}],
-        "tools": [{"type": "function", "function": {"name": "read_file"}}],
+        "tools": [{"type": "function", "function": {"name": "read"}}],
         "temperature": 0.2,
         "max_tokens": 512,
     })
@@ -68,7 +68,7 @@ fn assistant_with_tool_call(id: Option<&str>, tool_call_id: &str) -> Message {
         content: vec![AssistantContent::ToolCall(ToolCall::new(
             tool_call_id.to_string(),
             ToolFunction {
-                name: "read_file".to_string(),
+                name: "read".to_string(),
                 arguments: json!({"path": "a.txt"}),
             },
         ))],

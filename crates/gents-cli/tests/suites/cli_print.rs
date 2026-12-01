@@ -12,7 +12,7 @@ async fn request_for(live: &LiveCli, content: &str) -> Result<Value> {
 
 async fn assert_file_read(live: &LiveCli, id: &str, token: &str) -> Result<()> {
     let calls = live.access.execute(&format!(
-        r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "read_file"}}, lifecycle_state: {{_eq: "completed"}}}}) {{_docID node_did requester_did request_doc_id session_id}}}}"#,
+        r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "read"}}, lifecycle_state: {{_eq: "completed"}}}}) {{_docID node_did requester_did request_doc_id session_id}}}}"#,
         crate::support::escape_graphql_string(id),
     )).await?;
     let mut found = false;
@@ -45,7 +45,7 @@ async fn print_writes_only_the_reply_to_stdout() -> Result<()> {
     let result = async {
         let token = format!("file-token-{}", uuid::Uuid::new_v4());
         tokio::fs::write(live.home.join("notes.txt"), format!("{token}\n")).await?;
-        let prompt = "Call read_file for notes.txt, then acknowledge briefly.";
+        let prompt = "Call read for notes.txt, then acknowledge briefly.";
         let stdout = live.text(&["-p", prompt]).await?;
         let request = request_for(&live, prompt).await?;
         let id = request["request_id"].as_str().context("print request id")?;
@@ -103,7 +103,7 @@ async fn yolo_reuses_the_default_agent_without_creating_another_or_mutating_tool
 
         let token = format!("reader-token-{}", uuid::Uuid::new_v4());
         tokio::fs::write(live.home.join("reader.txt"), &token).await?;
-        let second_prompt = "Call read_file for reader.txt, then acknowledge briefly.";
+        let second_prompt = "Call read for reader.txt, then acknowledge briefly.";
         ensure!(
             !live.text(&["--yolo", "-p", second_prompt]).await?.trim().is_empty(),
             "second yolo turn has no reply"

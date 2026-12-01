@@ -1464,17 +1464,10 @@ async fn read_file_result_persists_raw_output() {
     .await;
 
     let tool_args = r#"{"path":"notes.txt","start_line":2,"end_line":3}"#;
-    accept_hook_tool_call(
-        &hook,
-        "internal-read",
-        "read_file",
-        tool_args,
-        Some("call-read"),
-    )
-    .await;
+    accept_hook_tool_call(&hook, "internal-read", "read", tool_args, Some("call-read")).await;
     assert!(matches!(
         hook.on_tool_call(
-            "read_file",
+            "read",
             Some("call-read".to_string()),
             "internal-read",
             tool_args,
@@ -1485,12 +1478,12 @@ async fn read_file_result_persists_raw_output() {
     ));
 
     let raw_read_output = concat!(
-        r#"gents_fs: {"ok":true,"status":"success","tool":"read_file","path":"notes.txt","returned_count":2,"total_count":3,"truncated":false,"start_line":2,"end_line":3}"#,
+        r#"gents_fs: {"ok":true,"status":"success","tool":"read","path":"notes.txt","returned_count":2,"total_count":3,"truncated":false,"start_line":2,"end_line":3}"#,
         "\ncontent:\nL2: beta\nL3: gamma"
     );
     assert!(matches!(
         hook.on_tool_result(
-            "read_file",
+            "read",
             Some("call-read".to_string()),
             "internal-read",
             tool_args,

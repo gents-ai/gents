@@ -94,10 +94,7 @@ async fn hiding_keeps_the_tool_callable_and_names_it_once_in_script() {
         shown[0].definition(String::new()).await.description,
         "contract"
     );
-    let tools = present_tools(
-        surface(&["script", "query", "read_file"]),
-        &["query".into()],
-    );
+    let tools = present_tools(surface(&["script", "query", "read"]), &["query".into()]);
     assert!(!tools[0].hidden());
     assert!(tools[1].hidden());
     assert!(!tools[2].hidden());

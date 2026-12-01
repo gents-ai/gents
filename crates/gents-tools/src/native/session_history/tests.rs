@@ -130,7 +130,7 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
                     request_id: "request-a-new",
                     session_id: "session-a",
                     node_did: "did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
-                    tool_name: "read_file",
+                    tool_name: "read",
                     status: "completed",
                     lifecycle_state: "completed",
                     latency_ms: 25
