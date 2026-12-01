@@ -798,7 +798,7 @@ pub(crate) async fn persistent_node_builder(
     Ok(gents_store::local::store_key::persistent_builder(
         data_dir,
         &key,
-        gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        gents_store::local::storage_backend::StoreMemory::SERVER,
     )?)
 }
 

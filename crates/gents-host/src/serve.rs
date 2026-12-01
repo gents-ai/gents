@@ -15,6 +15,7 @@ use axum::{routing::get, Router};
 use gents::defra_node::Node as EmbeddedNode;
 use gents::{DocumentRuntimeOptions, Gents, ProcessLifecycleObserver, ProcessLifecycleState};
 use gents_p2p::p2p_reconcile::intervals::P2pIntervals;
+use gents_store::local::storage_backend::StoreMemory;
 use gents_store::{identity::KeyIdentity, identity::NodeIdentity};
 use gents_tools::mcp::pool::McpPool;
 use serde_json::{json, Value};
@@ -643,7 +644,7 @@ async fn serve_foreground(
             args.transport_account.as_ref(),
         )
         .await?
-        .with_block_cache_bytes(block_cache_bytes(args.block_cache_mb)?);
+        .with_store_memory(store_memory(&args)?);
     let effective_tool_ceiling = args
         .tool_ceiling
         .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
@@ -1732,14 +1733,34 @@ fn p2p_intervals(args: &ServeArgs) -> P2pIntervals {
     )
 }
 
-fn block_cache_bytes(mib: Option<u64>) -> Result<usize> {
+fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
+    let preset = match args.store_memory.unwrap_or_default() {
+        StoreMemoryArg::Server => StoreMemory::SERVER,
+        StoreMemoryArg::Desktop => StoreMemory::DESKTOP,
+    };
+    Ok(StoreMemory {
+        block_cache_bytes: mib_or(
+            args.block_cache_mb,
+            "--block-cache-mb",
+            preset.block_cache_bytes,
+        )?,
+        write_buffer_bytes: mib_or(
+            args.write_buffer_mb,
+            "--write-buffer-mb",
+            preset.write_buffer_bytes,
+        )?,
+        write_buffers: args.write_buffers.map_or(preset.write_buffers, usize::from),
+    })
+}
+
+fn mib_or(mib: Option<u64>, flag: &str, preset: usize) -> Result<usize> {
     let Some(mib) = mib else {
-        return Ok(gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES);
+        return Ok(preset);
     };
     usize::try_from(mib)
         .ok()
         .and_then(|mib| mib.checked_mul(1024 * 1024))
-        .with_context(|| format!("--block-cache-mb {mib} exceeds the addressable size"))
+        .with_context(|| format!("{flag} {mib} exceeds the addressable size"))
 }
 
 #[cfg(all(test, unix))]
@@ -1786,18 +1807,46 @@ mod server_key_tests {
     }
 
     #[test]
-    fn block_cache_flag_defaults_and_refuses_zero() {
-        let unset = parse_server(&[]);
+    fn store_memory_flags_override_their_preset_and_refuse_zero() {
         assert_eq!(
-            block_cache_bytes(unset.block_cache_mb).unwrap(),
-            gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES
+            store_memory(&parse_server(&[])).unwrap(),
+            StoreMemory::SERVER
         );
-        let sized = parse_server(&["--block-cache-mb", "128"]);
         assert_eq!(
-            block_cache_bytes(sized.block_cache_mb).unwrap(),
-            128 * 1024 * 1024
+            store_memory(&parse_server(&["--store-memory", "desktop"])).unwrap(),
+            StoreMemory::DESKTOP
         );
-        assert!(Cli::try_parse_from(["gents", "server", "--block-cache-mb", "0"]).is_err());
+        assert_eq!(
+            store_memory(&parse_server(&[
+                "--store-memory",
+                "desktop",
+                "--block-cache-mb",
+                "128",
+                "--write-buffer-mb",
+                "4",
+                "--write-buffers",
+                "3",
+            ]))
+            .unwrap(),
+            StoreMemory {
+                block_cache_bytes: 128 * 1024 * 1024,
+                write_buffer_bytes: 4 * 1024 * 1024,
+                write_buffers: 3,
+            }
+        );
+        for flag in ["--block-cache-mb", "--write-buffer-mb", "--write-buffers"] {
+            assert!(
+                Cli::try_parse_from(["gents", "server", flag, "0"]).is_err(),
+                "{flag}"
+            );
+        }
+        assert_eq!(
+            <StoreMemoryArg as clap::ValueEnum>::from_str(
+                gents_service::native_service::DESKTOP_STORE_MEMORY,
+                false
+            ),
+            Ok(StoreMemoryArg::Desktop)
+        );
     }
 
     #[cfg(unix)]

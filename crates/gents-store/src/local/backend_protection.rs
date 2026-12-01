@@ -384,7 +384,7 @@ impl<'a> FreshBackendStore<'a> {
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
@@ -632,7 +632,7 @@ impl<'a> ProtectedBackendStore<'a> {
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
@@ -676,7 +676,7 @@ impl<'a> ProtectedBackendStore<'a> {
             transport_replica,
             node_did: did,
             document_acp,
-            block_cache_bytes: crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            memory: crate::local::storage_backend::StoreMemory::SERVER,
         })
     }
 }
@@ -686,15 +686,15 @@ pub struct PreflightProtectedBackendStore<'a> {
     transport_replica: Option<crate::config_client::transport_replica::TransportReplica>,
     node_did: String,
     document_acp: DocumentAcp,
-    block_cache_bytes: usize,
+    memory: crate::local::storage_backend::StoreMemory,
 }
 
 impl PreflightProtectedBackendStore<'_> {
-    /// Size the served node's block cache; the preflight check itself
-    /// always opens with the default.
+    /// Size the served node's store memory; the preflight check itself
+    /// always opens with the server preset.
     #[must_use]
-    pub fn with_block_cache_bytes(mut self, block_cache_bytes: usize) -> Self {
-        self.block_cache_bytes = block_cache_bytes;
+    pub fn with_store_memory(mut self, memory: crate::local::storage_backend::StoreMemory) -> Self {
+        self.memory = memory;
         self
     }
 
@@ -749,13 +749,12 @@ impl PreflightProtectedBackendStore<'_> {
             document_acp::recorded_policy_ids(&self.store.data)?,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?;
-        let builder =
-            super::store_key::persistent_builder(&self.store.data, key, self.block_cache_bytes)
-                .map_err(|error| BackendProtectionError::Schema(error.into()))?
-                .with_storage_durability(self.store.durability)
-                .with_document_projector(projection)
-                .with_node_identity_did(self.node_did)
-                .with_node_acp_enabled();
+        let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?
+            .with_storage_durability(self.store.durability)
+            .with_document_projector(projection)
+            .with_node_identity_did(self.node_did)
+            .with_node_acp_enabled();
         let builder =
             document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)?;
         let builder = configure(builder);

@@ -6,6 +6,14 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- `gents server` sizes its store with `--store-memory server|desktop`, and
+  `--write-buffer-mb` and `--write-buffers` now sit beside `--block-cache-mb`
+  (also `GENTS_STORE_MEMORY`, `GENTS_BLOCK_CACHE_MB`, `GENTS_WRITE_BUFFER_MB`
+  and `GENTS_WRITE_BUFFERS`, settable through a service environment file).
+  The desktop client's store and the runtime service the desktop app installs
+  on macOS use the desktop preset: a 64 MiB block cache and two 16 MiB
+  memtables, against 512 MiB and two 32 MiB for servers (#4409).
+
 ## 1.0.0-rc3 - 2026-11-30
 
 - Embedded core packs ship with the runtime: `pack_builder`, `web`,

@@ -5,7 +5,8 @@ use std::time::Duration;
 use anyhow::Result;
 use gents_service::native_service::{
     runtime_error_log, wait_for_process_exit, BackgroundItemStatus, CommandOutput,
-    NativeServiceConfig, NativeServiceManager, NativeServicePlatform, StartOutcome, SYSTEMD_UNIT,
+    NativeServiceConfig, NativeServiceManager, NativeServicePlatform, StartOutcome,
+    DESKTOP_STORE_MEMORY, STORE_MEMORY_ENV, SYSTEMD_UNIT,
 };
 use gents_service::test_support::ScriptedRunner;
 
@@ -608,6 +609,51 @@ fn refreshing_keeps_everything_but_the_log_path() -> Result<()> {
     assert!(text.contains("ai.gents.desktop"));
     assert!(text.contains("/desktop/bin:/usr/bin"));
     assert!(text.contains("runtime-errors.log"));
+    Ok(())
+}
+
+#[test]
+fn the_desktop_runtime_service_keeps_the_desktop_store_memory_preset() -> Result<()> {
+    fn store_memory(definition: &Path) -> Result<Option<String>> {
+        let plist = plist::Value::from_file(definition)?;
+        Ok(plist
+            .as_dictionary()
+            .and_then(|root| root.get("EnvironmentVariables"))
+            .and_then(plist::Value::as_dictionary)
+            .and_then(|environment| environment.get(STORE_MEMORY_ENV))
+            .and_then(plist::Value::as_string)
+            .map(str::to_owned))
+    }
+    let temp = tempfile::tempdir()?;
+    let cli = config(temp.path(), "gents");
+    manager(
+        cli.clone(),
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install()?;
+    let definition = cli.definition_path(NativeServicePlatform::Macos);
+    assert_eq!(store_memory(&definition)?, None);
+
+    let mut desktop = cli.clone();
+    desktop.associated_bundle_id = Some("ai.gents.desktop".into());
+    fs::remove_file(&definition)?;
+    manager(
+        desktop,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install()?;
+    assert_eq!(
+        store_memory(&definition)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+    let installed = fs::read(&definition)?;
+    assert!(
+        !manager(cli, NativeServicePlatform::Macos, ScriptedRunner::default())
+            .refresh_definition_file()?
+    );
+    assert_eq!(fs::read(&definition)?, installed);
     Ok(())
 }
 

@@ -99,7 +99,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
         persistent_builder(
             &data,
             &key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .unwrap()
         .with_node_identity_did(node_did)
@@ -137,7 +137,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
         persistent_builder(
             &data,
             &key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .unwrap()
         .with_node_identity_did(node_did)
@@ -162,7 +162,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
     let plain = temp.path().join("plain");
     reject_unrecorded_store(&plain).expect("an absent store has nothing to refuse");
     let mut plain_options = crate::local::storage_backend::regolith_options(
-        crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        crate::local::storage_backend::StoreMemory::SERVER,
     );
     plain_options.engine = plain_options
         .engine
@@ -259,7 +259,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let plaintext_store = storage::RegolithStore::open_with_options(
         &data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         ),
     )
     .unwrap();
@@ -294,7 +294,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let encrypted = persistent_builder(
         &data,
         &key,
-        crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        crate::local::storage_backend::StoreMemory::SERVER,
     )
     .unwrap()
     .with_node_identity_did(node_did)
@@ -314,7 +314,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let encrypted_store = storage::RegolithStore::open_with_options(
         &data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0),
     )

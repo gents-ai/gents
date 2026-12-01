@@ -15,7 +15,7 @@ use crate::local::backend_protection::{
 };
 use crate::local::document_acp::DocumentAcp;
 use crate::local::home;
-use crate::local::storage_backend::{incompatible_store, DEFAULT_BLOCK_CACHE_BYTES};
+use crate::local::storage_backend::{incompatible_store, StoreMemory};
 use crate::local::store_compat::{self, check_home_store, StoreCompatibility};
 use crate::local::store_key::{persistent_builder, StoreKey};
 use crate::node_scope::ContextCalls;
@@ -126,7 +126,7 @@ async fn open_encrypted_node(
     key: &StoreKey,
     node_did: &str,
 ) -> TestResult<Arc<defra_node::Node>> {
-    let node = persistent_builder(data, key, DEFAULT_BLOCK_CACHE_BYTES)?
+    let node = persistent_builder(data, key, StoreMemory::SERVER)?
         .with_node_identity_did(node_did.to_owned())
         .with_node_acp_enabled()
         .build()
@@ -753,7 +753,7 @@ async fn synthetic_policy_id_migration_carries_documents_and_acp_across_policy_c
 
                 // Rebuild fresh encrypted Regolith stage under the new policy ID.
                 let staged = Arc::new(
-                    persistent_builder(&stage, key, DEFAULT_BLOCK_CACHE_BYTES)?
+                    persistent_builder(&stage, key, StoreMemory::SERVER)?
                         .with_node_identity_did(node_did.clone())
                         .with_node_acp_owner(owner.as_str())
                         .build()
@@ -1006,7 +1006,7 @@ async fn synthetic_ownership_and_resource_migration_rebinds_collection_and_enfor
                 drop(src);
 
                 let staged = Arc::new(
-                    persistent_builder(&stage, key, DEFAULT_BLOCK_CACHE_BYTES)?
+                    persistent_builder(&stage, key, StoreMemory::SERVER)?
                         .with_node_identity_did(node_did.clone())
                         .with_node_acp_owner(owner.as_str())
                         .build()

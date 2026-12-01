@@ -221,7 +221,7 @@ mod legacy_backend_tests {
                 let node = crate::local::store_key::persistent_builder(
                     &data,
                     &key,
-                    crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                    crate::local::storage_backend::StoreMemory::SERVER,
                 )?
                 .with_node_identity_did(did)
                 .build()
