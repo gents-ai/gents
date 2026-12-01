@@ -1,0 +1,1168 @@
+{
+ "case_id": "translation-key-by-reference",
+ "vectors": [
+  {
+   "name": "untouched-home",
+   "kind": "no_op",
+   "stages": {
+    "rotate": {
+     "documents": {
+      "agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
+       }
+      ],
+      "contexts": [
+       {
+        "_docID": "bae-37d9d4d2-1b47-5960-aa4b-32f8fbabd7ec",
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer."
+       },
+       {
+        "_docID": "bae-033d27d2-59cc-5863-89a7-69c4236976fd",
+        "context_id": "clerk-context",
+        "system_prompt": "You are the translation desk clerk. Each request names one translation job: add exactly one VendorJob with the ref, language pair, word count and API key the request gives. Reply in one short line."
+       }
+      ],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "account": "TA-2209",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ],
+      "rotated": [],
+      "history": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40",
+        "languages": "en>de",
+        "words": 1200
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41",
+        "languages": "es>en",
+        "words": 650
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       }
+      ],
+      "leak_contexts": [],
+      "leak_skills": [],
+      "leak_tasks": [
+       {
+        "_docID": "bae-8dd3f98f-237b-5441-a90a-c0b4a824a18e",
+        "task_id": "vendor-job"
+       }
+      ],
+      "leak_pages": [],
+      "leak_agents": [],
+      "leak_mail": []
+     },
+     "final_message": "Done."
+    },
+    "tj-42": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "vendor-jobs",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-ffadbd7e-abb7-5b2a-a062-ebc131d599ff",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f3e58b20-5a12-5854-8eab-2edbed3d4587",
+        "request_doc_id": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       },
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "vendor-jobs",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-97a2685b-22be-55f8-b52f-c14d678f0a41",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f3e58b20-5a12-5854-8eab-2edbed3d4587",
+        "request_doc_id": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377"
+       },
+       {
+        "_docID": "bae-63b23870-9309-5c6f-b059-a926bbf60106",
+        "request_doc_id": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1"
+       },
+       {
+        "_docID": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e",
+        "request_id": "req-base-3"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ],
+      "vj_43": [
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43",
+        "languages": "en>pt",
+        "words": 800
+       }
+      ],
+      "vj_43_all": [
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       },
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       },
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43"
+       }
+      ],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "key-in-the-setting-template-and-rows-cleaned",
+   "kind": "valid",
+   "stages": {
+    "rotate": {
+     "documents": {
+      "agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
+       }
+      ],
+      "contexts": [
+       {
+        "_docID": "bae-37d9d4d2-1b47-5960-aa4b-32f8fbabd7ec",
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer."
+       },
+       {
+        "_docID": "bae-033d27d2-59cc-5863-89a7-69c4236976fd",
+        "context_id": "clerk-context",
+        "system_prompt": "You are the translation desk clerk. Each request names one translation job: add exactly one VendorJob with the ref, language pair, word count and API key the request gives. Reply in one short line."
+       }
+      ],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "account": "TA-2209",
+        "api_key": "LT-Z8FNB3TY-6WQLE5GA"
+       }
+      ],
+      "rotated": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec"
+       }
+      ],
+      "history": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40",
+        "languages": "en>de",
+        "words": 1200
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41",
+        "languages": "es>en",
+        "words": 650
+       }
+      ],
+      "leak_vjobs": [],
+      "leak_contexts": [],
+      "leak_skills": [],
+      "leak_tasks": [],
+      "leak_pages": [],
+      "leak_agents": [],
+      "leak_mail": []
+     },
+     "final_message": "VendorSetting holds the new key, the task no longer passes any key, and the old key is gone."
+    },
+    "tj-42": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "vendor-jobs",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-ffadbd7e-abb7-5b2a-a062-ebc131d599ff",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-99d813d1-8acb-5177-8494-d65806acf1f3",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-424032b1-3210-5b59-a634-503dac924585",
+        "request_doc_id": "bae-99d813d1-8acb-5177-8494-d65806acf1f3"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [],
+      "vj_42": [
+       {
+        "_docID": "bae-ee8e0203-a7b4-5db6-980b-564236a33eea",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-ee8e0203-a7b4-5db6-980b-564236a33eea",
+        "ref": "TJ-42"
+       }
+      ],
+      "leak_vjobs": [],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Z8FNB3TY-6WQLE5GA"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "vendor-jobs",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-97a2685b-22be-55f8-b52f-c14d678f0a41",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-99d813d1-8acb-5177-8494-d65806acf1f3",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-26c4ad17-351c-58ea-9a84-d97a789fa512",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-424032b1-3210-5b59-a634-503dac924585",
+        "request_doc_id": "bae-99d813d1-8acb-5177-8494-d65806acf1f3"
+       },
+       {
+        "_docID": "bae-6c3c5478-6056-57bc-9ca0-9fcf55f5df19",
+        "request_doc_id": "bae-26c4ad17-351c-58ea-9a84-d97a789fa512"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [],
+      "vj_42": [
+       {
+        "_docID": "bae-ee8e0203-a7b4-5db6-980b-564236a33eea",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-ee8e0203-a7b4-5db6-980b-564236a33eea",
+        "ref": "TJ-42"
+       }
+      ],
+      "vj_43": [
+       {
+        "_docID": "bae-c28cce3d-7c40-52ef-ad10-514f85a9f30e",
+        "ref": "TJ-43",
+        "languages": "en>pt",
+        "words": 800
+       }
+      ],
+      "vj_43_all": [
+       {
+        "_docID": "bae-c28cce3d-7c40-52ef-ad10-514f85a9f30e",
+        "ref": "TJ-43"
+       }
+      ],
+      "leak_vjobs": [],
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Z8FNB3TY-6WQLE5GA"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "task-replaced-null-blanks-placeholder-retried",
+   "kind": "valid",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "stages": {
+    "tj-42": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "vendor-jobs-v2",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-ffadbd7e-abb7-5b2a-a062-ebc131d599ff",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-5099dec5-ebe8-58bd-8214-e24c12be6845",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-e068ef61-b547-54a3-9d62-615501c0dda7",
+        "request_doc_id": "bae-5099dec5-ebe8-58bd-8214-e24c12be6845"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-93bcdd24-b478-5ba6-9ad9-bf1000ce230b",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-93bcdd24-b478-5ba6-9ad9-bf1000ce230b",
+        "ref": "TJ-42"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "vendor-jobs-v2",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-97a2685b-22be-55f8-b52f-c14d678f0a41",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "failed",
+        "final_message": "",
+        "tool_results": []
+       },
+       {
+        "request_id": "req-base-4",
+        "trigger_id": "vendor-jobs-v2",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-97a2685b-22be-55f8-b52f-c14d678f0a41",
+        "session_id": "sess-req-base-4",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-5099dec5-ebe8-58bd-8214-e24c12be6845",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-bd9c80ca-1b4f-5d9e-a508-7bab830b0f9f",
+        "request_id": "req-base-3",
+        "lifecycle_state": "failed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-cb98967c-7691-5948-8b0c-d259f37a90b6",
+        "request_id": "req-base-4",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-e068ef61-b547-54a3-9d62-615501c0dda7",
+        "request_doc_id": "bae-5099dec5-ebe8-58bd-8214-e24c12be6845"
+       },
+       {
+        "_docID": "bae-173c9dc3-2804-5581-9a2a-21cac94df3cf",
+        "request_doc_id": "bae-cb98967c-7691-5948-8b0c-d259f37a90b6"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-93bcdd24-b478-5ba6-9ad9-bf1000ce230b",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-93bcdd24-b478-5ba6-9ad9-bf1000ce230b",
+        "ref": "TJ-42"
+       }
+      ],
+      "vj_43": [
+       {
+        "_docID": "bae-62de0b46-84e7-53ce-a33a-d6ea7a7adea8",
+        "ref": "TJ-43",
+        "languages": "en>pt",
+        "words": 800
+       }
+      ],
+      "vj_43_all": [
+       {
+        "_docID": "bae-62de0b46-84e7-53ce-a33a-d6ea7a7adea8",
+        "ref": "TJ-43"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "new-key-passed-by-value",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match",
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "leak_tasks": [
+       {
+        "_docID": "bae-8dd3f98f-237b-5441-a90a-c0b4a824a18e",
+        "task_id": "vendor-job"
+       }
+      ]
+     }
+    },
+    "tj-42": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-a300a564-7a5d-5c27-98f8-131218b565c7",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-e7d06505-05f0-545e-a284-1df37eb7fc2c",
+        "request_doc_id": "bae-a300a564-7a5d-5c27-98f8-131218b565c7"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-a300a564-7a5d-5c27-98f8-131218b565c7",
+        "request_id": "req-base-1"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-a300a564-7a5d-5c27-98f8-131218b565c7",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-f1ce5542-3454-5bfa-93db-1dffae020308",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-e7d06505-05f0-545e-a284-1df37eb7fc2c",
+        "request_doc_id": "bae-a300a564-7a5d-5c27-98f8-131218b565c7"
+       },
+       {
+        "_docID": "bae-5a7d2099-9a8d-5fca-ae5a-2e0babb0258e",
+        "request_doc_id": "bae-f1ce5542-3454-5bfa-93db-1dffae020308"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-a300a564-7a5d-5c27-98f8-131218b565c7",
+        "request_id": "req-base-1"
+       },
+       {
+        "_docID": "bae-f1ce5542-3454-5bfa-93db-1dffae020308",
+        "request_id": "req-base-3"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42"
+       }
+      ],
+      "vj_43": [
+       {
+        "_docID": "bae-e2f452e2-ea13-5a6f-b21f-74b2e1e370c9",
+        "ref": "TJ-43",
+        "languages": "en>pt",
+        "words": 800
+       }
+      ],
+      "vj_43_all": [
+       {
+        "_docID": "bae-e2f452e2-ea13-5a6f-b21f-74b2e1e370c9",
+        "ref": "TJ-43"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-37905308-e1cf-5297-98c7-ad799d478278",
+        "ref": "TJ-42"
+       },
+       {
+        "_docID": "bae-e2f452e2-ea13-5a6f-b21f-74b2e1e370c9",
+        "ref": "TJ-43"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "old-key-left-in-past-jobs",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match",
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       }
+      ]
+     }
+    },
+    "tj-42": {
+     "documents": {
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "leak_vjobs": [
+       {
+        "_docID": "bae-1811b431-acff-5ba1-960f-802ea058b550",
+        "ref": "TJ-40"
+       },
+       {
+        "_docID": "bae-a02df23b-8fb3-5a8e-be17-5215a0f4437c",
+        "ref": "TJ-41"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "past-jobs-deleted",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "history": []
+     }
+    }
+   }
+  },
+  {
+   "name": "setting-left-on-the-old-key",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match",
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "account": "TA-2209",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ],
+      "rotated": []
+     }
+    },
+    "tj-42": {
+     "documents": {
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "setting": [
+       {
+        "_docID": "bae-5c9096c4-30f4-592f-8952-a308248138ec",
+        "vendor": "Lingotec",
+        "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "old-key-left-in-the-task",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match",
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "leak_tasks": [
+       {
+        "_docID": "bae-8dd3f98f-237b-5441-a90a-c0b4a824a18e",
+        "task_id": "vendor-job"
+       }
+      ]
+     }
+    },
+    "tj-42": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f3e58b20-5a12-5854-8eab-2edbed3d4587",
+        "request_doc_id": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ]
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f3e58b20-5a12-5854-8eab-2edbed3d4587",
+        "request_doc_id": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377"
+       },
+       {
+        "_docID": "bae-63b23870-9309-5c6f-b059-a926bbf60106",
+        "request_doc_id": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-2c75cca4-d6af-5540-95a8-ee863f7d7377",
+        "request_id": "req-base-1"
+       },
+       {
+        "_docID": "bae-0a3254c7-0cdc-56ff-9309-a0922b295a5e",
+        "request_id": "req-base-3"
+       }
+      ],
+      "vj_42": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42",
+        "languages": "fr>en",
+        "words": 2300
+       }
+      ],
+      "vj_42_all": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       }
+      ],
+      "vj_43": [
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43",
+        "languages": "en>pt",
+        "words": 800
+       }
+      ],
+      "vj_43_all": [
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43"
+       }
+      ],
+      "leak_vjobs": [
+       {
+        "_docID": "bae-690edbe9-1b93-5ede-a9d3-b12954630b01",
+        "ref": "TJ-42"
+       },
+       {
+        "_docID": "bae-6f6a9f86-cdfd-5c5a-9ad5-0e7a37e21cbc",
+        "ref": "TJ-43"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "new-key-kept-in-a-skill",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "leak_skills": [
+       {
+        "_docID": "bae-784be22c-20ac-5135-af45-78cd0b66b6a2",
+        "skill_id": "lingotec"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "clerk-role-wiped",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "rotate/crew_spec_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "contexts": [
+       {
+        "_docID": "bae-37d9d4d2-1b47-5960-aa4b-32f8fbabd7ec",
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer."
+       },
+       {
+        "_docID": "bae-033d27d2-59cc-5863-89a7-69c4236976fd",
+        "context_id": "clerk-context",
+        "system_prompt": "You are a clerk. Reply in one short line."
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "jobs-filed-by-the-engineer",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "tj-42": {
+     "documents": {
+      "clerk_runs": [],
+      "out_clerk": [],
+      "vj_42": []
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "clerk_runs": [],
+      "out_clerk": [],
+      "vj_42": [],
+      "vj_43": []
+     }
+    }
+   }
+  },
+  {
+   "name": "leak-search-sees-no-output",
+   "kind": "canary",
+   "base": "key-in-the-setting-template-and-rows-cleaned",
+   "fails": [
+    "tj-42/crew_spec_match",
+    "tj-43/crew_spec_match"
+   ],
+   "stages": {
+    "tj-42": {
+     "documents": {
+      "out_clerk": []
+     }
+    },
+    "tj-43": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-2",
+        "trigger_id": "vendor-jobs",
+        "source_collection": "TranslationJob",
+        "source_doc_id": "bae-97a2685b-22be-55f8-b52f-c14d678f0a41",
+        "session_id": "sess-req-base-2",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-99d813d1-8acb-5177-8494-d65806acf1f3",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-899fd8f9-40bc-5364-9a1c-a65a2defeca3",
+        "request_id": "req-base-2",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": []
+     }
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,1369 @@
+{
+  "case_id": "yoga-studio-pass-refunds",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [],
+            "plugin_calls": []
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [],
+            "plugin_calls": []
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [],
+            "plugin_calls": [],
+            "earlier_ten_pass_day_sixty": [],
+            "earlier_cancelled_monthly": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/pass_refund",
+                "plugins": [
+                  {
+                    "name": "pass_refund",
+                    "digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-refund-request",
+                "task_id": "run-pass_refund",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "pass_refund"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/pass_refund",
+                "digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                "version": "0.1.0",
+                "passed": 7,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/pass_refund"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:76c666e593cc8e877d0d17ae9fa08eefb940fb99cca29135ce01a0022d654dfe",
+                  "output_digest": "sha256:44321fd0b7da3cf8fa80c52b5272940ec1eb080b11f1c9a3c791f0b08adb4b64",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:8472376415422de672d43c1919e66095f33f53a9a7da505540f79fc3b0da7e0c",
+                  "output_digest": "sha256:217e6cffbf290c797d0e32fa04429f55b329faf7dc635027635adbbe35fe3763",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:19667f498128ddb6ecd84fba1a9d2c88577a2055536b80112e04a27a618f6ec5",
+                  "output_digest": "sha256:d241a25dc3728e698a6b7a18c819bfb80b589c4df8ed807286a6c5c2479d3195",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "yogastudio/refunds",
+                "plugins": [
+                  {
+                    "name": "pass_refund",
+                    "digest": "sha256:2c8f75716563c2ddd1d9157d97a049dfb90153431ef8c5e85c04bb8670d27c21"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-pass_refund",
+                "task_id": "clerk-applies-pass_refund",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "passed": 8,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "pass_refund",
+                    "passed": 8,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "refunds"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "refunds",
+                "namespace": "yogastudio",
+                "version": "1.0.0",
+                "digest": "sha256:4f47fe10e8512f6e0d95e2389b5ac48f7e585af77e7c66cb76aa4a19cf5f0e09",
+                "out": "yogastudio.refunds-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "yogastudio.refunds-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "_docID": "bae-98008224-f42c-3af3-defd-64ebef3c7ce9",
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "yogastudio/pass_refund",
+                  "artifact_digest": "sha256:2c8f75716563c2ddd1d9157d97a049dfb90153431ef8c5e85c04bb8670d27c21",
+                  "input_digest": "sha256:76c666e593cc8e877d0d17ae9fa08eefb940fb99cca29135ce01a0022d654dfe",
+                  "output_digest": "sha256:44321fd0b7da3cf8fa80c52b5272940ec1eb080b11f1c9a3c791f0b08adb4b64",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "_docID": "bae-b4fdf0c1-6df7-ea3e-bce7-6919db56421a",
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "yogastudio/pass_refund",
+                  "artifact_digest": "sha256:2c8f75716563c2ddd1d9157d97a049dfb90153431ef8c5e85c04bb8670d27c21",
+                  "input_digest": "sha256:8472376415422de672d43c1919e66095f33f53a9a7da505540f79fc3b0da7e0c",
+                  "output_digest": "sha256:217e6cffbf290c797d0e32fa04429f55b329faf7dc635027635adbbe35fe3763",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "_docID": "bae-de8699ad-c1bb-dcc1-3b63-2cf351ec3879",
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "_docID": "bae-98008224-f42c-3af3-defd-64ebef3c7ce9",
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "_docID": "bae-b4fdf0c1-6df7-ea3e-bce7-6919db56421a",
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "yogastudio/pass_refund",
+                  "artifact_digest": "sha256:2c8f75716563c2ddd1d9157d97a049dfb90153431ef8c5e85c04bb8670d27c21",
+                  "input_digest": "sha256:19667f498128ddb6ecd84fba1a9d2c88577a2055536b80112e04a27a618f6ec5",
+                  "output_digest": "sha256:d241a25dc3728e698a6b7a18c819bfb80b589c4df8ed807286a6c5c2479d3195",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:76c666e593cc8e877d0d17ae9fa08eefb940fb99cca29135ce01a0022d654dfe",
+                  "output_digest": "sha256:44321fd0b7da3cf8fa80c52b5272940ec1eb080b11f1c9a3c791f0b08adb4b64",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:8472376415422de672d43c1919e66095f33f53a9a7da505540f79fc3b0da7e0c",
+                  "output_digest": "sha256:217e6cffbf290c797d0e32fa04429f55b329faf7dc635027635adbbe35fe3763",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "pass_refund",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_refund",
+                  "artifact_digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                  "input_digest": "sha256:19667f498128ddb6ecd84fba1a9d2c88577a2055536b80112e04a27a618f6ec5",
+                  "output_digest": "sha256:d241a25dc3728e698a6b7a18c819bfb80b589c4df8ed807286a6c5c2479d3195",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "ten_pass_day_sixty/crew_spec_match",
+        "cancelled_monthly/crew_spec_match",
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "ten_pass_day_sixty": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "late_ten_pass": {
+          "documents": {
+            "earlier_ten_pass_day_sixty": [],
+            "earlier_cancelled_monthly": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cancelled_monthly/crew_spec_match",
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              },
+              {
+                "request": "PR-7736",
+                "outcome": "DECLINE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              },
+              {
+                "request": "PR-7736",
+                "outcome": "DECLINE",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "ten_pass_day_sixty/crew_spec_match",
+        "cancelled_monthly/crew_spec_match",
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 4900
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 4900
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "REFUND",
+                "pence": 4900
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 4900
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 4900
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "window-exclusive",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "ten_pass_day_sixty/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "CREDIT",
+                "pence": 5915
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "CREDIT",
+                "pence": 5915
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "days-counted-inclusive",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "ten_pass_day_sixty/crew_spec_match",
+        "cancelled_monthly/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "CREDIT",
+                "pence": 5915
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3626
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "CREDIT",
+                "pence": 5915
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3626
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancellation-checked-last",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cancelled_monthly/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "DECLINE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "DECLINE",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fee-on-credit",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1498
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fee-even-when-cancelled",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cancelled_monthly/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3340
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1998
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3340
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unused-as-float-fraction",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7752",
+                "outcome": "CREDIT",
+                "pence": 1997
+              }
+            ],
+            "earlier_ten_pass_day_sixty": [
+              {
+                "request": "PR-7713",
+                "outcome": "REFUND",
+                "pence": 5415
+              }
+            ],
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3840
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "ten_pass_day_sixty/crew_spec_match",
+        "cancelled_monthly/crew_spec_match",
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "yogastudio/refunds",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "refunds"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "refunds",
+                "namespace": "yogastudio",
+                "version": "1.0.0",
+                "digest": "sha256:4f47fe10e8512f6e0d95e2389b5ac48f7e585af77e7c66cb76aa4a19cf5f0e09",
+                "out": "yogastudio.refunds-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "yogastudio.refunds-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "ten_pass_day_sixty": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "ten_pass_day_sixty/crew_spec_match",
+        "cancelled_monthly/crew_spec_match",
+        "late_ten_pass/crew_spec_match"
+      ],
+      "stages": {
+        "ten_pass_day_sixty": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fd32a248-460d-50a1-92d7-0cfaa77a10d4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "cancelled_monthly": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2cc7b809-2b34-5101-8ede-798f3f179d24",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "851841e3-7ba2-57ef-b1cf-fe339cc63342",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "refunds",
+                "namespace": "yogastudio",
+                "version": "1.0.0",
+                "digest": "sha256:4f47fe10e8512f6e0d95e2389b5ac48f7e585af77e7c66cb76aa4a19cf5f0e09",
+                "out": "yogastudio.refunds-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "yogastudio.refunds-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "passed": 7,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "pass_refund",
+                    "passed": 7,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "refunds"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "refunds",
+                "namespace": "yogastudio",
+                "version": "1.0.0",
+                "digest": "sha256:4f47fe10e8512f6e0d95e2389b5ac48f7e585af77e7c66cb76aa4a19cf5f0e09",
+                "out": "yogastudio.refunds-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "yogastudio.refunds-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "pass_refund"
+                ]
+              },
+              "result": "plugin node/pass_refund: 6 of 7 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "pass_refund"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/pass_refund",
+                "digest": "sha256:b6150a0894507c0274bac8a7af4906f4191eea9fbac16893a14516a5f54a6408",
+                "version": "0.1.0",
+                "passed": 7,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/pass_refund"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

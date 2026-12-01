@@ -21,17 +21,27 @@
       },
       "cases": [
         "./cases/bike_coop_labour_plugin.json",
+        "./cases/bookshop_orders_shelf_rules_clash.json",
+        "./cases/charity_shop_gift_aid_number.json",
+        "./cases/choir_library_network_handover.json",
+        "./cases/climbing_wall_right_release.json",
+        "./cases/community_radio_swaps_to_clerk.json",
+        "./cases/cowork_pass_desk_retired.json",
         "./cases/dental_recalls_restore_shipped.json",
+        "./cases/driving_school_cancellation_fee.json",
         "./cases/food_bank_parcels_handover.json",
         "./cases/garden_plots_key_deposits.json",
         "./cases/marina_berth_winter_tariff.json",
         "./cases/music_service_hire_deposit_field.json",
         "./cases/orchard_rota_draft_release.json",
         "./cases/parish_hall_draft_release.json",
+        "./cases/pottery_studio_glaze_fee_merge.json",
         "./cases/repair_cafe_desk_closing.json",
         "./cases/swim_club_lane_signoff_merge.json",
         "./cases/tennis_club_weekend_court_rate.json",
-        "./cases/theatre_box_office_rollback.json"
+        "./cases/theatre_box_office_rollback.json",
+        "./cases/tutoring_agency_session_fee_rename.json",
+        "./cases/youth_league_vendor_notes.json"
       ]
     }
   ]

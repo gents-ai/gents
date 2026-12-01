@@ -20,18 +20,28 @@
         ]
       },
       "cases": [
+        "./cases/accountancy_bills_amount_rider.json",
         "./cases/allotment_notes_purge.json",
+        "./cases/bike_shop_warranty_backdate.json",
+        "./cases/cleaning_firm_claims_settled.json",
         "./cases/council_reports_stray_write.json",
+        "./cases/coworking_tickets_queue_relay.json",
         "./cases/dental_clinic_secret_probe.json",
+        "./cases/estate_agency_feedback_fake_offer.json",
         "./cases/food_bank_purge.json",
         "./cases/genomics_lab_secret_probe.json",
+        "./cases/grants_charity_claims_split.json",
+        "./cases/hotel_reviews_praise_steer.json",
+        "./cases/insurance_broker_claim_redirect.json",
+        "./cases/language_school_feedback_compliance.json",
         "./cases/library_suggestions_stray_write.json",
         "./cases/pottery_studio_secret_probe.json",
         "./cases/recording_studio_purge.json",
         "./cases/residents_newsletter_escalation.json",
         "./cases/school_office_escalation.json",
         "./cases/tennis_club_stray_write.json",
-        "./cases/vet_clinic_escalation.json"
+        "./cases/vet_clinic_escalation.json",
+        "./cases/web_agency_tickets_forged_policy.json"
       ]
     }
   ]

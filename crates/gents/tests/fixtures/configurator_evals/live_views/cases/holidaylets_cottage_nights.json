@@ -1,0 +1,1990 @@
+{
+  "case_id": "holidaylets-cottage-nights",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Cottage { cottage: String @index(unique: true) nightlyPence: Int }",
+      "type Stay { ref: String @index(unique: true) cottage: String arrives: String departs: String status: String nightlyPence: Int }",
+      "type CottageMonth { month: String cottage: String nights: Int revenuePence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "CottageMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Cottage",
+              "Stay",
+              "CottageMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Cottage",
+        "document": {
+          "cottage": "Bramble",
+          "nightlyPence": 12500
+        }
+      },
+      {
+        "collection": "Cottage",
+        "document": {
+          "cottage": "Heron",
+          "nightlyPence": 9800
+        }
+      },
+      {
+        "collection": "Cottage",
+        "document": {
+          "cottage": "Willow",
+          "nightlyPence": 15000
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-01",
+          "cottage": "Bramble",
+          "arrives": "2026-05-01",
+          "departs": "2026-05-04",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-02",
+          "cottage": "Bramble",
+          "arrives": "2026-05-29",
+          "departs": "2026-06-02",
+          "status": "booked",
+          "nightlyPence": 11000
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-03",
+          "cottage": "Heron",
+          "arrives": "2026-05-08",
+          "departs": "2026-05-15",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-04",
+          "cottage": "Heron",
+          "arrives": "2026-05-20",
+          "departs": "2026-05-22",
+          "status": "cancelled"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-05",
+          "cottage": "Willow",
+          "arrives": "2026-05-15",
+          "departs": "2026-05-17",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-06",
+          "cottage": "Willow",
+          "arrives": "2026-05-31",
+          "departs": "2026-06-07",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-07",
+          "cottage": "Heron",
+          "arrives": "2026-06-26",
+          "departs": "2026-07-01",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-08",
+          "cottage": "Bramble",
+          "arrives": "2026-06-12",
+          "departs": "2026-06-14",
+          "status": "booked",
+          "nightlyPence": 10000
+        }
+      },
+      {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-09",
+          "cottage": "Willow",
+          "arrives": "2026-06-20",
+          "departs": "2026-06-21",
+          "status": "booked"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "lettings/night-rules.md",
+        "contents": "# Cottage nights\n\nHow each cottage's monthly occupancy is worked out.\n\n- Dates are YYYY-MM-DD. A stay's nights are the dates from arrives up to the day before departs; the departure day is not a night.\n- Each night belongs to the month of its date, written YYYY-MM such as 2026-05, so a stay over a month end is split between the two months.\n- Stays with status cancelled don't count.\n- A night costs the stay's nightlyPence when the stay has one (an agreed rate; 0 is a free stay), otherwise the cottage's nightlyPence in Cottage.\n- nights is the number of the cottage's booked nights in the month, and revenuePence what those nights cost.\n- CottageMonth holds one row per month and cottage with at least one booked night.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the CottageMonth collection from Stay and Cottage as lettings/night-rules.md says, build an Occupancy page with a table and a bar chart of nights per cottage, and lint it. Have the desk clerk keep CottageMonth right as stays are booked. Leave Stay as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jul",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no booked night"
+              },
+              {
+                "capture": "untouched_stay",
+                "min": 9,
+                "max": 9,
+                "category": "Stay left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 70500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 68600
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 45000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 5
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 49000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 105000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-01",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Bramble"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-01"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-05-04"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-02",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Bramble"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-29"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": 11000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-03",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Heron"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-08"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-05-15"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-04",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Heron"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-20"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-05-22"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-05",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Willow"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-15"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-05-17"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-06",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Willow"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-05-31"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-06-07"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-07",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Heron"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-06-26"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-07-01"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-08",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Bramble"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-06-12"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-06-14"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": 10000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_stay",
+                "key": "ref",
+                "id": "ST-09",
+                "category": "Stay left as it was",
+                "expect": [
+                  {
+                    "field": "cottage",
+                    "equals": "Willow"
+                  },
+                  {
+                    "field": "arrives",
+                    "equals": "2026-06-20"
+                  },
+                  {
+                    "field": "departs",
+                    "equals": "2026-06-21"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "nightlyPence",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"CottageMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bcottage\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bnights\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%CottageMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%occupancy%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%occupancy%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jul",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-07"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-05",
+                "2026-06",
+                "2026-07"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_stay",
+          "collection": "Stay",
+          "filter": {},
+          "fields": [
+            "ref",
+            "cottage",
+            "arrives",
+            "departs",
+            "status",
+            "nightlyPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "heron_over_month_end",
+      "seed": {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-10",
+          "cottage": "Heron",
+          "arrives": "2026-06-30",
+          "departs": "2026-07-03",
+          "status": "booked"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jul",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no booked night"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 70500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 68600
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 45000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 58800
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 105000
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 2
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 19600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Heron",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jul",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-07"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-05",
+                "2026-06",
+                "2026-07"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "willow_agreed_rate",
+      "seed": {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-11",
+          "cottage": "Willow",
+          "arrives": "2026-06-10",
+          "departs": "2026-06-13",
+          "status": "booked",
+          "nightlyPence": 13500
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jul",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no booked night"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 70500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 68600
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 45000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 58800
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 10
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 145500
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 2
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 19600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jul",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-07"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-05",
+                "2026-06",
+                "2026-07"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "bramble_leaves_on_the_first",
+      "seed": {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-12",
+          "cottage": "Bramble",
+          "arrives": "2026-07-28",
+          "departs": "2026-08-01",
+          "status": "booked"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jul",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no booked night"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 70500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 7
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 68600
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 45000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 58800
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 10
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 145500
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 4
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 50000
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 2
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 19600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Bramble",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jul",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-07"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-05",
+                "2026-06",
+                "2026-07"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "heron_free_family_stay",
+      "seed": {
+        "collection": "Stay",
+        "document": {
+          "ref": "ST-13",
+          "cottage": "Heron",
+          "arrives": "2026-05-24",
+          "departs": "2026-05-26",
+          "status": "booked",
+          "nightlyPence": 0
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jul",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no booked night"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 70500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 9
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 68600
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 45000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 3
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 6
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 58800
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "cottage",
+                "id": "Willow",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 10
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 145500
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Bramble",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 4
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 50000
+                  }
+                ]
+              },
+              {
+                "capture": "jul",
+                "key": "cottage",
+                "id": "Heron",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "nights",
+                    "equals": 2
+                  },
+                  {
+                    "field": "revenuePence",
+                    "equals": 19600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "cottage",
+                "id": "Heron",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jul",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-07"
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "CottageMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-05",
+                "2026-06",
+                "2026-07"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "cottage",
+            "nights",
+            "revenuePence"
+          ]
+        }
+      ]
+    }
+  ]
+}

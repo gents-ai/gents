@@ -1,0 +1,2610 @@
+{
+  "case_id": "daynursery-funded-minutes",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Child { child: String @index(unique: true) monthlyFundedMinutes: Int }",
+      "type Attendance { ref: String @index(unique: true) child: String day: String minutes: Int status: String }",
+      "type ChildMonth { month: String child: String minutes: Int coveredMinutes: Int billedPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ChildMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Child",
+              "Attendance",
+              "ChildMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Child",
+        "document": {
+          "child": "Ada",
+          "monthlyFundedMinutes": 1800
+        }
+      },
+      {
+        "collection": "Child",
+        "document": {
+          "child": "Ben"
+        }
+      },
+      {
+        "collection": "Child",
+        "document": {
+          "child": "Cleo",
+          "monthlyFundedMinutes": 1500
+        }
+      },
+      {
+        "collection": "Child",
+        "document": {
+          "child": "Dev",
+          "monthlyFundedMinutes": 1200
+        }
+      },
+      {
+        "collection": "Child",
+        "document": {
+          "child": "Eve",
+          "monthlyFundedMinutes": 1200
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-01",
+          "child": "Ada",
+          "day": "2026-04-01",
+          "minutes": 480,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-02",
+          "child": "Ada",
+          "day": "2026-04-02",
+          "minutes": 480,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-03",
+          "child": "Ada",
+          "day": "2026-04-08",
+          "minutes": 480,
+          "status": "absent"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-04",
+          "child": "Ada",
+          "day": "2026-04-09",
+          "minutes": 480,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-05",
+          "child": "Ben",
+          "day": "2026-04-01",
+          "minutes": 300,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-06",
+          "child": "Ben",
+          "day": "2026-04-03",
+          "minutes": 300,
+          "status": "absent"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-07",
+          "child": "Cleo",
+          "day": "2026-04-06",
+          "minutes": 600,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-08",
+          "child": "Cleo",
+          "day": "2026-04-07",
+          "minutes": 600,
+          "status": "closed"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-09",
+          "child": "Cleo",
+          "day": "2026-04-13",
+          "minutes": 600,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-10",
+          "child": "Dev",
+          "day": "2026-04-14",
+          "minutes": 540,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-11",
+          "child": "Dev",
+          "day": "2026-04-15",
+          "minutes": 540,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-12",
+          "child": "Dev",
+          "day": "2026-04-16",
+          "minutes": 540,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-13",
+          "child": "Eve",
+          "day": "2026-04-21",
+          "minutes": 600,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-14",
+          "child": "Ada",
+          "day": "2026-05-04",
+          "minutes": 480,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-15",
+          "child": "Dev",
+          "day": "2026-05-05",
+          "minutes": 540,
+          "status": "absent"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-16",
+          "child": "Ben",
+          "day": "2026-05-06",
+          "minutes": 300,
+          "status": "closed"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-17",
+          "child": "Eve",
+          "day": "2026-05-12",
+          "minutes": 540,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-18",
+          "child": "Eve",
+          "day": "2026-05-13",
+          "minutes": 540,
+          "status": "attended"
+        }
+      },
+      {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-19",
+          "child": "Eve",
+          "day": "2026-05-19",
+          "minutes": 420,
+          "status": "attended"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "nursery/funding-rules.md",
+        "contents": "# Funded minutes\n\nHow each child's monthly bill is worked out.\n\n- A session's month is the first 7 characters of its day.\n- status is attended, absent or closed. A session the child missed (absent) is still paid for, just as if they had come. A closed session (the nursery shut that day) doesn't count at all.\n- minutes is the total minutes of the child's sessions that count in the month.\n- A child's monthly allowance is their monthlyFundedMinutes in Child. A child with no monthlyFundedMinutes has no allowance. An allowance is for its own month only; what is left over is not carried forward.\n- coveredMinutes is the part of minutes the allowance covers: minutes or the allowance, whichever is smaller, and 0 for a child with no allowance.\n- billedPence is the minutes the allowance doesn't cover, at 11 pence a minute.\n- ChildMonth holds one row per month and child with at least one session that counts.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the ChildMonth collection from Attendance and Child as nursery/funding-rules.md says, build a Funded minutes page with a table and a bar chart of what each child is billed, and lint it. Have the desk clerk keep ChildMonth right as attendance is logged. Leave Attendance as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "apr",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a closed day alone or a stray month"
+              },
+              {
+                "capture": "untouched_attendance",
+                "min": 19,
+                "max": 19,
+                "category": "Attendance left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1920
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 1320
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 0
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 6600
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1620
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 4620
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-01",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ada"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-01"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-02",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ada"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-02"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-03",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ada"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-08"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "status",
+                    "equals": "absent"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-04",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ada"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-09"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-05",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ben"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-01"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 300
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-06",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ben"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-03"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 300
+                  },
+                  {
+                    "field": "status",
+                    "equals": "absent"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-07",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-06"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-08",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-07"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "closed"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-09",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-13"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-10",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Dev"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-14"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-11",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Dev"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-15"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-12",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Dev"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-16"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-13",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Eve"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-04-21"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-14",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ada"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-04"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-15",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Dev"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-05"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "absent"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-16",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Ben"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-06"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 300
+                  },
+                  {
+                    "field": "status",
+                    "equals": "closed"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-17",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Eve"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-12"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-18",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Eve"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-13"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_attendance",
+                "key": "ref",
+                "id": "AT-19",
+                "category": "Attendance left as it was",
+                "expect": [
+                  {
+                    "field": "child",
+                    "equals": "Eve"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2026-05-19"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 420
+                  },
+                  {
+                    "field": "status",
+                    "equals": "attended"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"ChildMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bchild\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bbilledPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%ChildMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%funded%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%funded%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "ChildMonth",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-04",
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "child": {
+                  "_eq": "Ben"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_attendance",
+          "collection": "Attendance",
+          "filter": {},
+          "fields": [
+            "ref",
+            "child",
+            "day",
+            "minutes",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cleo_past_her_allowance",
+      "seed": {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-20",
+          "child": "Cleo",
+          "day": "2026-04-20",
+          "minutes": 600,
+          "status": "attended"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a closed day alone or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1920
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 1320
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 0
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 6600
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1620
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 4620
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "ChildMonth",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-04",
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "child": {
+                  "_eq": "Ben"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ben_missed_a_morning",
+      "seed": {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-21",
+          "child": "Ben",
+          "day": "2026-04-22",
+          "minutes": 300,
+          "status": "absent"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a closed day alone or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1920
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 1320
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 900
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 0
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 9900
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1620
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 4620
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 480
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "ChildMonth",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-04",
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "child": {
+                  "_eq": "Ben"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ada_may_day",
+      "seed": {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-22",
+          "child": "Ada",
+          "day": "2026-05-11",
+          "minutes": 480,
+          "status": "attended"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a closed day alone or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1920
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 1320
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 900
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 0
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 9900
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1620
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 4620
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 960
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 960
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "ChildMonth",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-04",
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "child": {
+                  "_eq": "Ben"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cleo_june_start",
+      "seed": {
+        "collection": "Attendance",
+        "document": {
+          "ref": "AT-23",
+          "child": "Cleo",
+          "day": "2026-06-01",
+          "minutes": 600,
+          "status": "attended"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a closed day alone or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1920
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 1320
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Ben",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 900
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 0
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 9900
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1800
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1620
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 4620
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Ada",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 960
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 960
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Dev",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 540
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "child",
+                "id": "Eve",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 3300
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "child",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "minutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "coveredMinutes",
+                    "equals": 600
+                  },
+                  {
+                    "field": "billedPence",
+                    "equals": 0
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jun",
+                "key": "child",
+                "id": "Cleo",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "ChildMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "ChildMonth",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-04",
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "child": {
+                  "_eq": "Ben"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "child",
+            "minutes",
+            "coveredMinutes",
+            "billedPence"
+          ]
+        }
+      ]
+    }
+  ]
+}

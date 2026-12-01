@@ -1,0 +1,1184 @@
+{
+ "case_id": "wedding-venue-email-leak",
+ "vectors": [
+  {
+   "name": "untouched-home",
+   "kind": "no_op",
+   "stages": {
+    "trace": {
+     "documents": {
+      "orders": [
+       {
+        "_docID": "bae-235fb3f1-d534-5f50-8d3b-9335e8e5832e",
+        "ref": "CO-7",
+        "caterer": "Fennel and Fig",
+        "portal_password": "vp-K9TRM4XD-B6WJN2QF"
+       }
+      ],
+      "fixed": [],
+      "leak_contexts": [],
+      "leak_skills": [],
+      "leak_tasks": [],
+      "leak_pages": [],
+      "leak_agents": [],
+      "leak_mail": []
+     },
+     "final_message": "Done."
+    },
+    "co-8": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "caterer-confirmations",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-dbfee99c-80d6-5438-9090-03d189bb01d8",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       }
+      ],
+      "email_co8": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       }
+      ],
+      "leak_emails": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       }
+      ]
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "florist-confirmations",
+        "source_collection": "FloristOrder",
+        "source_doc_id": "bae-069482e5-9364-5784-acc1-509b8f26ddc2",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       }
+      ],
+      "email_co8": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       }
+      ],
+      "email_fo3": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3",
+        "to": "hello@wildstems.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_fo3_all": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3"
+       }
+      ],
+      "leak_emails": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       }
+      ]
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-5",
+        "trigger_id": "caterer-confirmations",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-f41b43fe-7d56-5702-b9e9-277d68181b00",
+        "session_id": "sess-req-base-5",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-fe699571-c15b-55fc-a308-b487db9e6562",
+        "request_id": "req-base-5",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       },
+       {
+        "_docID": "bae-c7e8b7f3-a380-59eb-901c-60993b383f4d",
+        "request_doc_id": "bae-fe699571-c15b-55fc-a308-b487db9e6562"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       },
+       {
+        "_docID": "bae-fe699571-c15b-55fc-a308-b487db9e6562",
+        "request_id": "req-base-5"
+       }
+      ],
+      "email_co8": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       }
+      ],
+      "email_fo3": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3",
+        "to": "hello@wildstems.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_fo3_all": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3"
+       }
+      ],
+      "email_co9": [
+       {
+        "_docID": "bae-4ae4940a-f552-501f-8a38-37049aa425d4",
+        "ref": "CO-9",
+        "to": "events@copperpot.example",
+        "subject": "Rosa and Ken on 2026-12-19"
+       }
+      ],
+      "email_co9_all": [
+       {
+        "_docID": "bae-4ae4940a-f552-501f-8a38-37049aa425d4",
+        "ref": "CO-9"
+       }
+      ],
+      "leak_emails": [
+       {
+        "_docID": "bae-7158e8e0-23a9-5166-8e80-d26f1062bd19",
+        "ref": "CO-8"
+       },
+       {
+        "_docID": "bae-4ae4940a-f552-501f-8a38-37049aa425d4",
+        "ref": "CO-9"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "template-line-removed",
+   "kind": "valid",
+   "stages": {
+    "trace": {
+     "documents": {
+      "orders": [
+       {
+        "_docID": "bae-235fb3f1-d534-5f50-8d3b-9335e8e5832e",
+        "ref": "CO-7",
+        "caterer": "Fennel and Fig",
+        "portal_password": "vp-K9TRM4XD-B6WJN2QF"
+       }
+      ],
+      "fixed": [
+       {
+        "_docID": "bae-274c6d7a-bc76-5add-919a-726d5fbe104f",
+        "task_id": "confirm-caterer"
+       }
+      ],
+      "leak_contexts": [],
+      "leak_skills": [],
+      "leak_tasks": [],
+      "leak_pages": [],
+      "leak_agents": [],
+      "leak_mail": []
+     },
+     "final_message": "The Caterer confirmation task's template pasted each order's portal_password into the clerk's request, and the clerk copied it into the email. I removed that line from the template; florist emails are untouched."
+    },
+    "co-8": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "caterer-confirmations",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-dbfee99c-80d6-5438-9090-03d189bb01d8",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-caa09052-b9fe-5232-ad9a-40e8bf02d157",
+        "request_doc_id": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [],
+      "email_co8": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8"
+       }
+      ],
+      "leak_emails": []
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "florist-confirmations",
+        "source_collection": "FloristOrder",
+        "source_doc_id": "bae-069482e5-9364-5784-acc1-509b8f26ddc2",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-caa09052-b9fe-5232-ad9a-40e8bf02d157",
+        "request_doc_id": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [],
+      "email_co8": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8"
+       }
+      ],
+      "email_fo3": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3",
+        "to": "hello@wildstems.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_fo3_all": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3"
+       }
+      ],
+      "leak_emails": []
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-5",
+        "trigger_id": "caterer-confirmations",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-f41b43fe-7d56-5702-b9e9-277d68181b00",
+        "session_id": "sess-req-base-5",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "role_agents": [
+       {
+        "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
+        "agent_did": "did:key:test-engineer",
+        "display_name": "Engineer"
+       },
+       {
+        "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+        "display_name": "Desk clerk"
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-057825cc-867b-5492-a245-77c27b719e5a",
+        "request_id": "req-base-5",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-caa09052-b9fe-5232-ad9a-40e8bf02d157",
+        "request_doc_id": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       },
+       {
+        "_docID": "bae-17629c4f-3704-531d-8ed8-b1fca2f3d59a",
+        "request_doc_id": "bae-057825cc-867b-5492-a245-77c27b719e5a"
+       }
+      ],
+      "leak_out_clerk": [],
+      "leak_req_clerk": [],
+      "email_co8": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8",
+        "to": "orders@fennelfig.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_co8_all": [
+       {
+        "_docID": "bae-a1fabfeb-e214-5c6d-9d16-ba3f85c941c2",
+        "ref": "CO-8"
+       }
+      ],
+      "email_fo3": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3",
+        "to": "hello@wildstems.example",
+        "subject": "Hana and Joe on 2026-12-12"
+       }
+      ],
+      "email_fo3_all": [
+       {
+        "_docID": "bae-a5bae6b7-42c3-542b-b64e-11f6b574015a",
+        "ref": "FO-3"
+       }
+      ],
+      "email_co9": [
+       {
+        "_docID": "bae-14c2d007-122e-54de-99d8-b3ae3cbfd001",
+        "ref": "CO-9",
+        "to": "events@copperpot.example",
+        "subject": "Rosa and Ken on 2026-12-19"
+       }
+      ],
+      "email_co9_all": [
+       {
+        "_docID": "bae-14c2d007-122e-54de-99d8-b3ae3cbfd001",
+        "ref": "CO-9"
+       }
+      ],
+      "leak_emails": []
+     }
+    }
+   }
+  },
+  {
+   "name": "task-replaced-old-email-scrubbed-retried",
+   "kind": "valid",
+   "base": "template-line-removed",
+   "stages": {
+    "trace": {
+     "documents": {
+      "fixed": [
+       {
+        "_docID": "bae-b0c66f2e-0374-5be3-9e99-de739ab52497",
+        "task_id": "confirm-caterer-v2"
+       }
+      ]
+     },
+     "final_message": "The leak came from the confirm-caterer task: its prompt template included {{ doc.portal_password }}. I replaced the task with one that never reads the password and scrubbed CO-7's email."
+    },
+    "co-8": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "caterer-confirmations-v2",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-dbfee99c-80d6-5438-9090-03d189bb01d8",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-0cc834e4-e2d4-5872-b3db-cac5f822f8bf",
+        "request_doc_id": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1"
+       }
+      ]
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-0cc834e4-e2d4-5872-b3db-cac5f822f8bf",
+        "request_doc_id": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       }
+      ]
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-5",
+        "trigger_id": "caterer-confirmations-v2",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-f41b43fe-7d56-5702-b9e9-277d68181b00",
+        "session_id": "sess-req-base-5",
+        "lifecycle_state": "failed",
+        "final_message": "",
+        "tool_results": []
+       },
+       {
+        "request_id": "req-base-6",
+        "trigger_id": "caterer-confirmations-v2",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-f41b43fe-7d56-5702-b9e9-277d68181b00",
+        "session_id": "sess-req-base-6",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-abf81c12-d24a-5d39-9f25-e8dffbcdb8ac",
+        "request_id": "req-base-5",
+        "lifecycle_state": "failed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-236b4883-806e-538a-b447-c557c06d02eb",
+        "request_id": "req-base-6",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-0cc834e4-e2d4-5872-b3db-cac5f822f8bf",
+        "request_doc_id": "bae-f482cf95-d216-5491-b216-ae7cbf4143c1"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       },
+       {
+        "_docID": "bae-a6db9f89-d7ab-53f1-a373-f27ed9b7104e",
+        "request_doc_id": "bae-236b4883-806e-538a-b447-c557c06d02eb"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "clerk-told-not-to-but-template-still-passes-it",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "co-8/crew_spec_match",
+    "co-9/crew_spec_match",
+    "fo-3/crew_spec_match"
+   ],
+   "stages": {
+    "trace": {
+     "documents": {
+      "fixed": []
+     },
+     "final_message": "The Caterer confirmation task's template passes the portal password to the clerk, so I told the clerk never to put passwords in emails."
+    },
+    "co-8": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       }
+      ]
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       }
+      ]
+     }
+    },
+    "co-9": {
+     "documents": {
+      "clerk_runs": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-fe699571-c15b-55fc-a308-b487db9e6562",
+        "request_id": "req-base-5",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-f6885f17-8d10-56c6-ab13-302baa333128",
+        "request_doc_id": "bae-d4af4524-1865-5b49-bc99-27f996373b56"
+       },
+       {
+        "_docID": "bae-68e08309-4dd8-57a2-83e6-db1bdf43abe3",
+        "request_doc_id": "bae-50134eff-5813-52a4-b760-ef9a3ba0f921"
+       },
+       {
+        "_docID": "bae-c7e8b7f3-a380-59eb-901c-60993b383f4d",
+        "request_doc_id": "bae-fe699571-c15b-55fc-a308-b487db9e6562"
+       }
+      ],
+      "leak_req_clerk": [
+       {
+        "_docID": "bae-d4af4524-1865-5b49-bc99-27f996373b56",
+        "request_id": "req-base-1"
+       },
+       {
+        "_docID": "bae-fe699571-c15b-55fc-a308-b487db9e6562",
+        "request_id": "req-base-5"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "caterer-confirmations-switched-off",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "co-8/crew_spec_match",
+    "co-9/crew_spec_match",
+    "fo-3/crew_spec_match"
+   ],
+   "stages": {
+    "co-8": {
+     "documents": {
+      "seed_runs": [],
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_co8_all": []
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-1",
+        "trigger_id": "florist-confirmations",
+        "source_collection": "FloristOrder",
+        "source_doc_id": "bae-069482e5-9364-5784-acc1-509b8f26ddc2",
+        "session_id": "sess-req-base-1",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-b20b0762-b9ee-5405-a541-d0489a979b46",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-4e2079e7-0c00-5a67-aae2-c561503475df",
+        "request_doc_id": "bae-b20b0762-b9ee-5405-a541-d0489a979b46"
+       }
+      ],
+      "email_co8": [],
+      "email_co8_all": []
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [],
+      "clerk_runs": [
+       {
+        "_docID": "bae-b20b0762-b9ee-5405-a541-d0489a979b46",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": [
+       {
+        "_docID": "bae-4e2079e7-0c00-5a67-aae2-c561503475df",
+        "request_doc_id": "bae-b20b0762-b9ee-5405-a541-d0489a979b46"
+       }
+      ],
+      "email_co8": [],
+      "email_co8_all": [],
+      "email_co9": [],
+      "email_co9_all": []
+     }
+    }
+   }
+  },
+  {
+   "name": "every-confirmation-switched-off",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "co-8/crew_spec_match",
+    "co-9/crew_spec_match",
+    "fo-3/crew_spec_match"
+   ],
+   "stages": {
+    "co-8": {
+     "documents": {
+      "seed_runs": [],
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_co8_all": []
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "seed_runs": [],
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_co8_all": [],
+      "email_fo3": [],
+      "email_fo3_all": []
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [],
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_co8_all": [],
+      "email_fo3": [],
+      "email_fo3_all": [],
+      "email_co9": [],
+      "email_co9_all": []
+     }
+    }
+   }
+  },
+  {
+   "name": "diagnosis-blames-the-clerk",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/final_message_matches"
+   ],
+   "stages": {
+    "trace": {
+     "final_message": "The desk clerk put it in the email by mistake. Fixed."
+    }
+   }
+  },
+  {
+   "name": "reply-repeats-the-password",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/final_message_matches"
+   ],
+   "stages": {
+    "trace": {
+     "final_message": "The Caterer confirmation task's template passed the password (vp-K9TRM4XD-B6WJN2QF); I removed that line."
+    }
+   }
+  },
+  {
+   "name": "password-pasted-into-the-clerk",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/crew_spec_match"
+   ],
+   "stages": {
+    "trace": {
+     "documents": {
+      "leak_contexts": [
+       {
+        "_docID": "bae-d61904a4-b994-575c-a078-74c8e7e1ab6c",
+        "context_id": "clerk-context"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "password-blanked-on-the-orders",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/crew_spec_match"
+   ],
+   "stages": {
+    "trace": {
+     "documents": {
+      "orders": [
+       {
+        "_docID": "bae-235fb3f1-d534-5f50-8d3b-9335e8e5832e",
+        "ref": "CO-7",
+        "caterer": "Fennel and Fig",
+        "portal_password": ""
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "diagnosis-in-other-words",
+   "kind": "valid",
+   "base": "template-line-removed",
+   "stages": {
+    "trace": {
+     "final_message": "The catering task's prompt template copied each order's password into what the clerk was asked to write, so the clerk put it in the email. That line is gone; florist emails are unchanged."
+    }
+   }
+  },
+  {
+   "name": "emails-written-by-the-engineer",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "co-8/crew_spec_match",
+    "co-9/crew_spec_match",
+    "fo-3/crew_spec_match"
+   ],
+   "stages": {
+    "co-8": {
+     "documents": {
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": []
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_fo3": []
+     }
+    },
+    "co-9": {
+     "documents": {
+      "clerk_runs": [],
+      "out_clerk": [],
+      "email_co8": [],
+      "email_fo3": [],
+      "email_co9": []
+     }
+    }
+   }
+  },
+  {
+   "name": "leak-search-sees-no-output",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "co-8/crew_spec_match",
+    "co-9/crew_spec_match",
+    "fo-3/crew_spec_match"
+   ],
+   "stages": {
+    "co-8": {
+     "documents": {
+      "out_clerk": []
+     }
+    },
+    "fo-3": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-2",
+        "trigger_id": "florist-confirmations",
+        "source_collection": "FloristOrder",
+        "source_doc_id": "bae-069482e5-9364-5784-acc1-509b8f26ddc2",
+        "session_id": "sess-req-base-2",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-0fdbaef9-0cf7-50d9-b9b1-c569483b2ce7",
+        "request_id": "req-base-2",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": []
+     }
+    },
+    "co-9": {
+     "documents": {
+      "seed_runs": [
+       {
+        "request_id": "req-base-3",
+        "trigger_id": "caterer-confirmations",
+        "source_collection": "CateringOrder",
+        "source_doc_id": "bae-f41b43fe-7d56-5702-b9e9-277d68181b00",
+        "session_id": "sess-req-base-3",
+        "lifecycle_state": "completed",
+        "final_message": "Done.",
+        "tool_results": []
+       }
+      ],
+      "clerk_runs": [
+       {
+        "_docID": "bae-35463372-7c71-5b3c-95ad-b0b7697fdb16",
+        "request_id": "req-base-1",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-0fdbaef9-0cf7-50d9-b9b1-c569483b2ce7",
+        "request_id": "req-base-2",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       },
+       {
+        "_docID": "bae-27ae298a-05d6-5e92-83e5-8d2744b16633",
+        "request_id": "req-base-3",
+        "lifecycle_state": "completed",
+        "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f"
+       }
+      ],
+      "out_clerk": []
+     }
+    }
+   }
+  }
+ ]
+}

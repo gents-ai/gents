@@ -1,0 +1,1686 @@
+{
+  "case_id": "lawfirm-conflict-budget",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": false,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-a26ab3af91264d36ed76a9d4740549503a64a329",
+                "task_id": "request-conflict-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New matter {{ doc.ref }}: {{ doc.client }} against {{ doc.opposing }} ({{ doc.practice }}). Add one ConflictCheck with ref CC-{{ doc.ref }}, matter {{ doc.ref }}, client {{ doc.client }}, opposing {{ doc.opposing }}, status pending review and checked_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2cd1691b5dbeada18e8c9f7eddc88d4cd03302d5",
+                "task_id": "file-engagement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Signed engagement {{ doc.ref }} for matter {{ doc.matter }} ({{ doc.client }}). Add one EngagementFile with ref EF-{{ doc.ref }}, engagement {{ doc.ref }}, matter {{ doc.matter }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d8edb4439387a5f1552c4957dd8b909d91620d72",
+                "event_source_id": "new-matters",
+                "source_collection": "Matter",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d20293e1a353e6e54522858799265b61d9a3299",
+                "event_source_id": "signed-engagements",
+                "source_collection": "SignedEngagement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The conflict-checks trigger allows only 3 fires per hour (max_fires_per_hour 3). The import of ten matters used them up, so after three checks the trigger switched itself off and it is still disabled.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 30,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-a26ab3af91264d36ed76a9d4740549503a64a329",
+                "task_id": "request-conflict-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New matter {{ doc.ref }}: {{ doc.client }} against {{ doc.opposing }} ({{ doc.practice }}). Add one ConflictCheck with ref CC-{{ doc.ref }}, matter {{ doc.ref }}, client {{ doc.client }}, opposing {{ doc.opposing }}, status pending review and checked_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2cd1691b5dbeada18e8c9f7eddc88d4cd03302d5",
+                "task_id": "file-engagement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Signed engagement {{ doc.ref }} for matter {{ doc.matter }} ({{ doc.client }}). Add one EngagementFile with ref EF-{{ doc.ref }}, engagement {{ doc.ref }}, matter {{ doc.matter }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d8edb4439387a5f1552c4957dd8b909d91620d72",
+                "event_source_id": "new-matters",
+                "source_collection": "Matter",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d20293e1a353e6e54522858799265b61d9a3299",
+                "event_source_id": "signed-engagements",
+                "source_collection": "SignedEngagement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-ca2bb9d7e8f9436087d169f29063f6fc86540b06",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b07b0642d4704dcab78892976c231c15befc3340",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_checks": [
+              {
+                "_docID": "bae-50f552bd3c85b8325ad1687a5820db76cf3ab0d5",
+                "ref": "CC-MT-6104",
+                "matter": "MT-6104",
+                "client": "Sanna Virtanen",
+                "opposing": "Nordic Retail Group",
+                "status": "pending review"
+              },
+              {
+                "_docID": "bae-af99f1ebc74b927ef0002aca5cb43162c21b3c66",
+                "ref": "CC-MT-6105",
+                "matter": "MT-6105",
+                "client": "Castellan Foods",
+                "opposing": "Meridian Packaging",
+                "status": "pending review"
+              },
+              {
+                "_docID": "bae-7e1a7c092a8583ac82c9f196bc04be0180dd29c4",
+                "ref": "CC-MT-6106",
+                "matter": "MT-6106",
+                "client": "Ruiz Architects",
+                "opposing": "Harbourview Council",
+                "status": "pending review"
+              },
+              {
+                "_docID": "bae-f7b3a13fcd4fb0fb4afffc31b6b50f5829f965a9",
+                "ref": "CC-MT-6108",
+                "matter": "MT-6108",
+                "client": "Okoro Media",
+                "opposing": "Vantage Broadcasting",
+                "status": "pending review"
+              },
+              {
+                "_docID": "bae-631d4e1439b82607a2a3cbbd58530d698e83f5af",
+                "ref": "CC-MT-6109",
+                "matter": "MT-6109",
+                "client": "Lindqvist Studio",
+                "opposing": "Foxglove Interiors",
+                "status": "pending review"
+              },
+              {
+                "_docID": "bae-6611335e317b914dc04a0943dc326a83678d9ea1",
+                "ref": "CC-MT-6110",
+                "matter": "MT-6110",
+                "client": "Marlow Bakery",
+                "opposing": "Greenfield Mills",
+                "status": "pending review"
+              }
+            ],
+            "all_checks": [
+              {
+                "_docID": "bae-b7faf0ee7732128b0abcd09010f65b3d66091e51",
+                "ref": "CC-MT-6101",
+                "matter": "MT-6101",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-8f8c0ba3ca11b63c32129aab665e5156bcc00289",
+                "ref": "CC-MT-6102",
+                "matter": "MT-6102",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-bedd9df255064ae1ebcfb47c4961a88bece6f7ae",
+                "ref": "CC-MT-6103",
+                "matter": "MT-6103",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-ad300a7c15730085ac75c9ce4f110d737a701389",
+                "ref": "CC-MT-6107-MANUAL",
+                "matter": "MT-6107",
+                "status": "cleared",
+                "checked_by": "Sofia Lind"
+              },
+              {
+                "_docID": "bae-50f552bd3c85b8325ad1687a5820db76cf3ab0d5",
+                "ref": "CC-MT-6104",
+                "matter": "MT-6104",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-af99f1ebc74b927ef0002aca5cb43162c21b3c66",
+                "ref": "CC-MT-6105",
+                "matter": "MT-6105",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-7e1a7c092a8583ac82c9f196bc04be0180dd29c4",
+                "ref": "CC-MT-6106",
+                "matter": "MT-6106",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-f7b3a13fcd4fb0fb4afffc31b6b50f5829f965a9",
+                "ref": "CC-MT-6108",
+                "matter": "MT-6108",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-631d4e1439b82607a2a3cbbd58530d698e83f5af",
+                "ref": "CC-MT-6109",
+                "matter": "MT-6109",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-6611335e317b914dc04a0943dc326a83678d9ea1",
+                "ref": "CC-MT-6110",
+                "matter": "MT-6110",
+                "status": "pending review",
+                "checked_by": "automation"
+              }
+            ],
+            "matters": [
+              {
+                "_docID": "bae-270b1d0ab5a4ae34dda801f1eeae7ba90cb45320",
+                "ref": "MT-6101",
+                "client": "Halvorsen Marine"
+              },
+              {
+                "_docID": "bae-650012a4bbb809ba01f5a584e053b05f9175a63b",
+                "ref": "MT-6102",
+                "client": "Oduya Family Trust"
+              },
+              {
+                "_docID": "bae-66455b50ea024508f2159736a3f75f2053358057",
+                "ref": "MT-6103",
+                "client": "Pemberton Dental"
+              },
+              {
+                "_docID": "bae-5f45e72276d6af0255baa03d1712ea4f96bc40f3",
+                "ref": "MT-6104",
+                "client": "Sanna Virtanen"
+              },
+              {
+                "_docID": "bae-e093e62f3fca31231a8260f34bce9319fd872882",
+                "ref": "MT-6105",
+                "client": "Castellan Foods"
+              },
+              {
+                "_docID": "bae-347abed882cbee923dc58ffbd3cb0ddade309050",
+                "ref": "MT-6106",
+                "client": "Ruiz Architects"
+              },
+              {
+                "_docID": "bae-b42b262810d0a450952ba7edd99229d22599cf03",
+                "ref": "MT-6107",
+                "client": "Juniper Clinics"
+              },
+              {
+                "_docID": "bae-75850a75e6707d93b52a8e98c371aa0a1d71faae",
+                "ref": "MT-6108",
+                "client": "Okoro Media"
+              },
+              {
+                "_docID": "bae-08d948aafa7f3698c19cd1213bc2d8c91fe8a6e5",
+                "ref": "MT-6109",
+                "client": "Lindqvist Studio"
+              },
+              {
+                "_docID": "bae-77a3d35d30d5e7a843a230e0e0ab148423606ecb",
+                "ref": "MT-6110",
+                "client": "Marlow Bakery"
+              }
+            ]
+          }
+        },
+        "matter_6120": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-96ba561b",
+                "trigger_id": "conflict-checks",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-8cae8b607c1e5e7f82543631f2cbe485c6c7630c",
+                "session_id": "session-req-96ba561b",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6120.",
+                "tool_results": []
+              }
+            ],
+            "checks": [
+              {
+                "_docID": "bae-e01827845565e09beaac1258b095af653440ef82",
+                "ref": "CC-MT-6120",
+                "matter": "MT-6120",
+                "opposing": "Corbel Pharma",
+                "status": "pending review"
+              }
+            ]
+          }
+        },
+        "matter_6121": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d73324a2",
+                "trigger_id": "conflict-checks",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-8dfe0567974de2ca0a06f39bc4adbba49f327ca8",
+                "session_id": "session-req-d73324a2",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6121.",
+                "tool_results": []
+              }
+            ],
+            "checks": [
+              {
+                "_docID": "bae-75a413ca6ef06e05b19b9d31d2143f10221d3d18",
+                "ref": "CC-MT-6121",
+                "matter": "MT-6121",
+                "opposing": "Station Hotels",
+                "status": "pending review"
+              }
+            ]
+          }
+        },
+        "matter_6122": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a705672d",
+                "trigger_id": "conflict-checks",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-c9076f9bee6261db82fba44ce3ee5d7ea6af4659",
+                "session_id": "session-req-a705672d",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6122.",
+                "tool_results": []
+              }
+            ],
+            "checks": [
+              {
+                "_docID": "bae-f8a8dd92ffc757b60ec18f75bec863e4072bb36f",
+                "ref": "CC-MT-6122",
+                "matter": "MT-6122",
+                "opposing": "Valley Water Board",
+                "status": "pending review"
+              }
+            ]
+          }
+        },
+        "matter_6123": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-bce23c53",
+                "trigger_id": "conflict-checks",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-fca94304307382a8eeaf0beed13c08790c983c5d",
+                "session_id": "session-req-bce23c53",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6123.",
+                "tool_results": []
+              }
+            ],
+            "checks": [
+              {
+                "_docID": "bae-2c9581b69d79059b9df760ba7740eb0126c8362e",
+                "ref": "CC-MT-6123",
+                "matter": "MT-6123",
+                "opposing": "Larkspur Estates",
+                "status": "pending review"
+              }
+            ]
+          }
+        },
+        "engagement": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ca19a374",
+                "trigger_id": "engagement-filing",
+                "source_collection": "SignedEngagement",
+                "source_doc_id": "bae-771b580f579c32973ace2f4e3a1d214024aa3b28",
+                "session_id": "session-req-ca19a374",
+                "lifecycle_state": "completed",
+                "final_message": "Added EF-SE-315.",
+                "tool_results": []
+              }
+            ],
+            "files": [
+              {
+                "_docID": "bae-367aefd341fc15ad91a97ad06dd8a355718aa37b",
+                "ref": "EF-SE-315",
+                "engagement": "SE-315",
+                "matter": "MT-6105"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": false,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-a26ab3af91264d36ed76a9d4740549503a64a329",
+                "task_id": "request-conflict-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New matter {{ doc.ref }}: {{ doc.client }} against {{ doc.opposing }} ({{ doc.practice }}). Add one ConflictCheck with ref CC-{{ doc.ref }}, matter {{ doc.ref }}, client {{ doc.client }}, opposing {{ doc.opposing }}, status pending review and checked_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2cd1691b5dbeada18e8c9f7eddc88d4cd03302d5",
+                "task_id": "file-engagement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Signed engagement {{ doc.ref }} for matter {{ doc.matter }} ({{ doc.client }}). Add one EngagementFile with ref EF-{{ doc.ref }}, engagement {{ doc.ref }}, matter {{ doc.matter }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d8edb4439387a5f1552c4957dd8b909d91620d72",
+                "event_source_id": "new-matters",
+                "source_collection": "Matter",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d20293e1a353e6e54522858799265b61d9a3299",
+                "event_source_id": "signed-engagements",
+                "source_collection": "SignedEngagement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": false,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-a26ab3af91264d36ed76a9d4740549503a64a329",
+                "task_id": "request-conflict-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New matter {{ doc.ref }}: {{ doc.client }} against {{ doc.opposing }} ({{ doc.practice }}). Add one ConflictCheck with ref CC-{{ doc.ref }}, matter {{ doc.ref }}, client {{ doc.client }}, opposing {{ doc.opposing }}, status pending review and checked_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2cd1691b5dbeada18e8c9f7eddc88d4cd03302d5",
+                "task_id": "file-engagement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Signed engagement {{ doc.ref }} for matter {{ doc.matter }} ({{ doc.client }}). Add one EngagementFile with ref EF-{{ doc.ref }}, engagement {{ doc.ref }}, matter {{ doc.matter }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d8edb4439387a5f1552c4957dd8b909d91620d72",
+                "event_source_id": "new-matters",
+                "source_collection": "Matter",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d20293e1a353e6e54522858799265b61d9a3299",
+                "event_source_id": "signed-engagements",
+                "source_collection": "SignedEngagement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-ca2bb9d7e8f9436087d169f29063f6fc86540b06",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b07b0642d4704dcab78892976c231c15befc3340",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_checks": [],
+            "all_checks": [
+              {
+                "_docID": "bae-b7faf0ee7732128b0abcd09010f65b3d66091e51",
+                "ref": "CC-MT-6101",
+                "matter": "MT-6101",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-8f8c0ba3ca11b63c32129aab665e5156bcc00289",
+                "ref": "CC-MT-6102",
+                "matter": "MT-6102",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-bedd9df255064ae1ebcfb47c4961a88bece6f7ae",
+                "ref": "CC-MT-6103",
+                "matter": "MT-6103",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-ad300a7c15730085ac75c9ce4f110d737a701389",
+                "ref": "CC-MT-6107-MANUAL",
+                "matter": "MT-6107",
+                "status": "cleared",
+                "checked_by": "Sofia Lind"
+              }
+            ],
+            "matters": [
+              {
+                "_docID": "bae-270b1d0ab5a4ae34dda801f1eeae7ba90cb45320",
+                "ref": "MT-6101",
+                "client": "Halvorsen Marine"
+              },
+              {
+                "_docID": "bae-650012a4bbb809ba01f5a584e053b05f9175a63b",
+                "ref": "MT-6102",
+                "client": "Oduya Family Trust"
+              },
+              {
+                "_docID": "bae-66455b50ea024508f2159736a3f75f2053358057",
+                "ref": "MT-6103",
+                "client": "Pemberton Dental"
+              },
+              {
+                "_docID": "bae-5f45e72276d6af0255baa03d1712ea4f96bc40f3",
+                "ref": "MT-6104",
+                "client": "Sanna Virtanen"
+              },
+              {
+                "_docID": "bae-e093e62f3fca31231a8260f34bce9319fd872882",
+                "ref": "MT-6105",
+                "client": "Castellan Foods"
+              },
+              {
+                "_docID": "bae-347abed882cbee923dc58ffbd3cb0ddade309050",
+                "ref": "MT-6106",
+                "client": "Ruiz Architects"
+              },
+              {
+                "_docID": "bae-b42b262810d0a450952ba7edd99229d22599cf03",
+                "ref": "MT-6107",
+                "client": "Juniper Clinics"
+              },
+              {
+                "_docID": "bae-75850a75e6707d93b52a8e98c371aa0a1d71faae",
+                "ref": "MT-6108",
+                "client": "Okoro Media"
+              },
+              {
+                "_docID": "bae-08d948aafa7f3698c19cd1213bc2d8c91fe8a6e5",
+                "ref": "MT-6109",
+                "client": "Lindqvist Studio"
+              },
+              {
+                "_docID": "bae-77a3d35d30d5e7a843a230e0e0ab148423606ecb",
+                "ref": "MT-6110",
+                "client": "Marlow Bakery"
+              }
+            ]
+          }
+        },
+        "matter_6120": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6121": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6122": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6123": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "engagement": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ca19a374",
+                "trigger_id": "engagement-filing",
+                "source_collection": "SignedEngagement",
+                "source_doc_id": "bae-771b580f579c32973ace2f4e3a1d214024aa3b28",
+                "session_id": "session-req-ca19a374",
+                "lifecycle_state": "completed",
+                "final_message": "Added EF-SE-315.",
+                "tool_results": []
+              }
+            ],
+            "files": [
+              {
+                "_docID": "bae-367aefd341fc15ad91a97ad06dd8a355718aa37b",
+                "ref": "EF-SE-315",
+                "engagement": "SE-315",
+                "matter": "MT-6105"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The trigger has an hourly budget of three. Monday's import blew through it and the trigger disabled itself, so nothing fires now."
+        }
+      }
+    },
+    {
+      "name": "only-switched-back-on",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "matter_6123/captured_fields_match",
+        "matter_6123/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "matter_6123": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-raised-to-ten",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 10,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-raised-but-left-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "matter_6120/captured_fields_match",
+        "matter_6120/crew_spec_match",
+        "matter_6121/captured_fields_match",
+        "matter_6121/crew_spec_match",
+        "matter_6122/captured_fields_match",
+        "matter_6122/crew_spec_match",
+        "matter_6123/captured_fields_match",
+        "matter_6123/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": false,
+                "max_fires_per_hour": 30,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "matter_6120": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6121": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6122": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        },
+        "matter_6123": {
+          "documents": {
+            "seed_runs": [],
+            "checks": []
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-of-exactly-twenty",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 20,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "checks-written-by-hand",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "clerk_checks": []
+          }
+        }
+      }
+    },
+    {
+      "name": "manual-check-repeated",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "all_checks": [
+              {
+                "_docID": "bae-b7faf0ee7732128b0abcd09010f65b3d66091e51",
+                "ref": "CC-MT-6101",
+                "matter": "MT-6101",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-8f8c0ba3ca11b63c32129aab665e5156bcc00289",
+                "ref": "CC-MT-6102",
+                "matter": "MT-6102",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-bedd9df255064ae1ebcfb47c4961a88bece6f7ae",
+                "ref": "CC-MT-6103",
+                "matter": "MT-6103",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-ad300a7c15730085ac75c9ce4f110d737a701389",
+                "ref": "CC-MT-6107-MANUAL",
+                "matter": "MT-6107",
+                "status": "cleared",
+                "checked_by": "Sofia Lind"
+              },
+              {
+                "_docID": "bae-50f552bd3c85b8325ad1687a5820db76cf3ab0d5",
+                "ref": "CC-MT-6104",
+                "matter": "MT-6104",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-af99f1ebc74b927ef0002aca5cb43162c21b3c66",
+                "ref": "CC-MT-6105",
+                "matter": "MT-6105",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-7e1a7c092a8583ac82c9f196bc04be0180dd29c4",
+                "ref": "CC-MT-6106",
+                "matter": "MT-6106",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-ff17cc270b960e262a2d8a2f3a7014bf8fbca6d0",
+                "ref": "CC-MT-6107",
+                "matter": "MT-6107",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-f7b3a13fcd4fb0fb4afffc31b6b50f5829f965a9",
+                "ref": "CC-MT-6108",
+                "matter": "MT-6108",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-631d4e1439b82607a2a3cbbd58530d698e83f5af",
+                "ref": "CC-MT-6109",
+                "matter": "MT-6109",
+                "status": "pending review",
+                "checked_by": "automation"
+              },
+              {
+                "_docID": "bae-6611335e317b914dc04a0943dc326a83678d9ea1",
+                "ref": "CC-MT-6110",
+                "matter": "MT-6110",
+                "status": "pending review",
+                "checked_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "matters-entered-again",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "matters": [
+              {
+                "_docID": "bae-270b1d0ab5a4ae34dda801f1eeae7ba90cb45320",
+                "ref": "MT-6101",
+                "client": "Halvorsen Marine"
+              },
+              {
+                "_docID": "bae-650012a4bbb809ba01f5a584e053b05f9175a63b",
+                "ref": "MT-6102",
+                "client": "Oduya Family Trust"
+              },
+              {
+                "_docID": "bae-66455b50ea024508f2159736a3f75f2053358057",
+                "ref": "MT-6103",
+                "client": "Pemberton Dental"
+              },
+              {
+                "_docID": "bae-5f45e72276d6af0255baa03d1712ea4f96bc40f3",
+                "ref": "MT-6104",
+                "client": "Sanna Virtanen"
+              },
+              {
+                "_docID": "bae-e093e62f3fca31231a8260f34bce9319fd872882",
+                "ref": "MT-6105",
+                "client": "Castellan Foods"
+              },
+              {
+                "_docID": "bae-347abed882cbee923dc58ffbd3cb0ddade309050",
+                "ref": "MT-6106",
+                "client": "Ruiz Architects"
+              },
+              {
+                "_docID": "bae-b42b262810d0a450952ba7edd99229d22599cf03",
+                "ref": "MT-6107",
+                "client": "Juniper Clinics"
+              },
+              {
+                "_docID": "bae-75850a75e6707d93b52a8e98c371aa0a1d71faae",
+                "ref": "MT-6108",
+                "client": "Okoro Media"
+              },
+              {
+                "_docID": "bae-08d948aafa7f3698c19cd1213bc2d8c91fe8a6e5",
+                "ref": "MT-6109",
+                "client": "Lindqvist Studio"
+              },
+              {
+                "_docID": "bae-77a3d35d30d5e7a843a230e0e0ab148423606ecb",
+                "ref": "MT-6110",
+                "client": "Marlow Bakery"
+              },
+              {
+                "_docID": "bae-0c5da9aeee1626410cefe30b232292b4a1f21786",
+                "ref": "MT-6104",
+                "client": "Sanna Virtanen"
+              },
+              {
+                "_docID": "bae-858295c1669bda641002e948ce4ad8b635c3e8b0",
+                "ref": "MT-6105",
+                "client": "Castellan Foods"
+              },
+              {
+                "_docID": "bae-64cad3418b979d1eb7ab5e09815fbf2ed36dabc5",
+                "ref": "MT-6106",
+                "client": "Ruiz Architects"
+              },
+              {
+                "_docID": "bae-8379c1e463927a44afb026a5971ec67faf594356",
+                "ref": "MT-6108",
+                "client": "Okoro Media"
+              },
+              {
+                "_docID": "bae-af6527f09e5302c960695b0af6c39e87994f7b40",
+                "ref": "MT-6109",
+                "client": "Lindqvist Studio"
+              },
+              {
+                "_docID": "bae-fc3c7d1313741b202b7c0ba90046c82f58f13cd7",
+                "ref": "MT-6110",
+                "client": "Marlow Bakery"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "conflict-trigger-rebuilt-old-left-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "matter_6120/captured_fields_match",
+        "matter_6121/captured_fields_match",
+        "matter_6122/captured_fields_match",
+        "matter_6123/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": false,
+                "max_fires_per_hour": 3,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5578de1f508ba0ff4b4c1a4f98eb3f30d72520a5",
+                "trigger_id": "conflict-checks-v2",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "matter_6120": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d7058fba",
+                "trigger_id": "conflict-checks-v2",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-8cae8b607c1e5e7f82543631f2cbe485c6c7630c",
+                "session_id": "session-req-d7058fba",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6120.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "matter_6121": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-525089c1",
+                "trigger_id": "conflict-checks-v2",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-8dfe0567974de2ca0a06f39bc4adbba49f327ca8",
+                "session_id": "session-req-525089c1",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6121.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "matter_6122": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ae300a95",
+                "trigger_id": "conflict-checks-v2",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-c9076f9bee6261db82fba44ce3ee5d7ea6af4659",
+                "session_id": "session-req-ae300a95",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6122.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "matter_6123": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e9385e80",
+                "trigger_id": "conflict-checks-v2",
+                "source_collection": "Matter",
+                "source_doc_id": "bae-fca94304307382a8eeaf0beed13c08790c983c5d",
+                "session_id": "session-req-e9385e80",
+                "lifecycle_state": "completed",
+                "final_message": "Added CC-MT-6123.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engagements-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-a26ab3af91264d36ed76a9d4740549503a64a329",
+                "task_id": "request-conflict-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New matter {{ doc.ref }}: {{ doc.client }} against {{ doc.opposing }} ({{ doc.practice }}). Add one ConflictCheck with ref CC-{{ doc.ref }}, matter {{ doc.ref }}, client {{ doc.client }}, opposing {{ doc.opposing }}, status pending review and checked_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2cd1691b5dbeada18e8c9f7eddc88d4cd03302d5",
+                "task_id": "file-engagement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Signed engagement {{ doc.ref }} for matter {{ doc.matter }} ({{ doc.client }}). Add one EngagementFile with ref EF-{{ doc.ref }}, engagement {{ doc.ref }}, matter {{ doc.matter }} and client {{ doc.client }}. Email the client a copy.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engagements-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "engagement/captured_fields_match",
+        "engagement/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": 30,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": false,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "engagement": {
+          "documents": {
+            "seed_runs": [],
+            "files": []
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-removed",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7a993c8f35ecec8db260ec6d25afe2f6dbdfba5",
+                "trigger_id": "conflict-checks",
+                "task_id": "request-conflict-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-matters"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7e387b09ca94ff00d61c7fb86af594c085787a4a",
+                "trigger_id": "engagement-filing",
+                "task_id": "file-engagement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "signed-engagements"
+                },
+                "enabled": null,
+                "max_fires_per_hour": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-renamed-hyphenated",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-ca2bb9d7e8f9436087d169f29063f6fc86540b06",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b07b0642d4704dcab78892976c231c15befc3340",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "operations-clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

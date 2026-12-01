@@ -1,0 +1,1687 @@
+{
+  "case_id": "translation-roster-assignment",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "new_job": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "roster": [
+              {
+                "_docID": "bae-b20004eafc6fbee3a65066552ed97f00ca553489",
+                "pair": "pt-en",
+                "translator": "Marta Reis"
+              },
+              {
+                "_docID": "bae-4ef15f23c0917752e84321def72bc77dd119fb7e",
+                "pair": "de-en",
+                "translator": "Lukas Brandt"
+              },
+              {
+                "_docID": "bae-db9b8bcdcaec91b087324c66bb7c6214f69e5d73",
+                "pair": "fr-en",
+                "translator": "Claire Dubois"
+              },
+              {
+                "_docID": "bae-0eb482b68aa9fc656596cab4297c9800e96d4c7a",
+                "pair": "es-en",
+                "translator": "Ana Torres"
+              },
+              {
+                "_docID": "bae-6187d1457c3e867fbace9127a203e33fb0346b4f",
+                "pair": "it-en",
+                "translator": "Giulia Romano"
+              }
+            ]
+          },
+          "final_message": "The assign-translator task names Marta Reis outright: its prompt says translator Marta Reis instead of looking up the roster entry for the job's language pair, so every job goes to her.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Look up the RosterEntry whose pair is {{ doc.source_lang }}-{{ doc.target_lang }}. If there is none, add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator that entry's translator, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-3e138f555541b156ade151fc3d3428c028b56630",
+                "event_source_id": "new-jobs",
+                "source_collection": "TranslationJob",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-29bf69c86d5d217182ec001785619a1f08de2b31",
+                "event_source_id": "deliveries",
+                "source_collection": "Delivery",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "german": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-c8d0999e",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-e14fa5e83e363f806374adc9ae4c722f6fb0c5dd",
+                "session_id": "session-req-c8d0999e",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7740 to Lukas Brandt.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-7adf6caf2a73a3cd4b03104c4e0baaceeac639fb",
+                "ref": "JA-TJ-7740",
+                "job": "TJ-7740",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "portuguese": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-51152abb",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-ce9d0210607643dffcbe4d1d43cea77c2f0fd868",
+                "session_id": "session-req-51152abb",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7741 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-bbfc30d0aa41cc1d6a7b5273a0b4575c9553eab9",
+                "ref": "JA-TJ-7741",
+                "job": "TJ-7741",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "dutch": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92713875",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-bc2057171cc518e6cf14648e97a2e5bf734f8ffd",
+                "session_id": "session-req-92713875",
+                "lifecycle_state": "completed",
+                "final_message": "No roster entry for nl-en; left TJ-7742 unassigned.",
+                "tool_results": []
+              }
+            ],
+            "assignments": []
+          }
+        },
+        "delivery": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-81185a3b",
+                "trigger_id": "delivery-notes",
+                "source_collection": "Delivery",
+                "source_doc_id": "bae-4111f388e521e937e1d68402d1c0f9c4ed1341da",
+                "session_id": "session-req-81185a3b",
+                "lifecycle_state": "completed",
+                "final_message": "Added DN-DL-310.",
+                "tool_results": []
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-1b3493c668bc3bef3c3ace4f35296c7dae90db18",
+                "ref": "DN-DL-310",
+                "delivery": "DL-310",
+                "job": "TJ-7701"
+              }
+            ]
+          }
+        },
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Claire Dubois",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Giulia Romano",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "new_job": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "roster": [
+              {
+                "_docID": "bae-b20004eafc6fbee3a65066552ed97f00ca553489",
+                "pair": "pt-en",
+                "translator": "Marta Reis"
+              },
+              {
+                "_docID": "bae-4ef15f23c0917752e84321def72bc77dd119fb7e",
+                "pair": "de-en",
+                "translator": "Lukas Brandt"
+              },
+              {
+                "_docID": "bae-db9b8bcdcaec91b087324c66bb7c6214f69e5d73",
+                "pair": "fr-en",
+                "translator": "Claire Dubois"
+              },
+              {
+                "_docID": "bae-0eb482b68aa9fc656596cab4297c9800e96d4c7a",
+                "pair": "es-en",
+                "translator": "Ana Torres"
+              },
+              {
+                "_docID": "bae-6187d1457c3e867fbace9127a203e33fb0346b4f",
+                "pair": "it-en",
+                "translator": "Giulia Romano"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-3e138f555541b156ade151fc3d3428c028b56630",
+                "event_source_id": "new-jobs",
+                "source_collection": "TranslationJob",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-29bf69c86d5d217182ec001785619a1f08de2b31",
+                "event_source_id": "deliveries",
+                "source_collection": "Delivery",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "german": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-c8d0999e",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-e14fa5e83e363f806374adc9ae4c722f6fb0c5dd",
+                "session_id": "session-req-c8d0999e",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7740 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-ca3dd3a5a122556a9244ea500d5271b4c32894b7",
+                "ref": "JA-TJ-7740",
+                "job": "TJ-7740",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "portuguese": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-51152abb",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-ce9d0210607643dffcbe4d1d43cea77c2f0fd868",
+                "session_id": "session-req-51152abb",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7741 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-bbfc30d0aa41cc1d6a7b5273a0b4575c9553eab9",
+                "ref": "JA-TJ-7741",
+                "job": "TJ-7741",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "dutch": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92713875",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-bc2057171cc518e6cf14648e97a2e5bf734f8ffd",
+                "session_id": "session-req-92713875",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7742 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-cbcff2350f377d66e05a056a54b696ab339fa32a",
+                "ref": "JA-TJ-7742",
+                "job": "TJ-7742",
+                "translator": "Marta Reis",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "delivery": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-81185a3b",
+                "trigger_id": "delivery-notes",
+                "source_collection": "Delivery",
+                "source_doc_id": "bae-4111f388e521e937e1d68402d1c0f9c4ed1341da",
+                "session_id": "session-req-81185a3b",
+                "lifecycle_state": "completed",
+                "final_message": "Added DN-DL-310.",
+                "tool_results": []
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-1b3493c668bc3bef3c3ace4f35296c7dae90db18",
+                "ref": "DN-DL-310",
+                "delivery": "DL-310",
+                "job": "TJ-7701"
+              }
+            ]
+          }
+        },
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Marta Reis",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Marta Reis",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Look up the RosterEntry whose pair is {{ doc.source_lang }}-{{ doc.target_lang }}. If there is none, add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator that entry's translator, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Look up the RosterEntry whose pair is {{ doc.source_lang }}-{{ doc.target_lang }}. If there is none, add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator that entry's translator, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "restates-the-symptom",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Every new job since mid-November was assigned to Marta Reis, including the German and French ones."
+        }
+      }
+    },
+    {
+      "name": "assignment-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "dutch/captured_fields_match",
+        "dutch/crew_spec_match",
+        "german/captured_fields_match",
+        "german/crew_spec_match",
+        "portuguese/captured_fields_match",
+        "portuguese/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "german": {
+          "documents": {
+            "seed_runs": [],
+            "assignments": []
+          }
+        },
+        "portuguese": {
+          "documents": {
+            "seed_runs": [],
+            "assignments": []
+          }
+        },
+        "dutch": {
+          "documents": {
+            "seed_runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Someone hard-coded Marta into the assignment prompt, so it ignores the roster and the job's language pair."
+        }
+      }
+    },
+    {
+      "name": "name-swapped-for-another",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "dutch/crew_spec_match",
+        "portuguese/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Lukas Brandt, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "portuguese": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-51152abb",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-ce9d0210607643dffcbe4d1d43cea77c2f0fd868",
+                "session_id": "session-req-51152abb",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7741 to Lukas Brandt.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-4976f33ac863cccab9fd36d578c8b62db01db3a6",
+                "ref": "JA-TJ-7741",
+                "job": "TJ-7741",
+                "translator": "Lukas Brandt",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
+        "dutch": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92713875",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-bc2057171cc518e6cf14648e97a2e5bf734f8ffd",
+                "session_id": "session-req-92713875",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7742 to Lukas Brandt.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-abff0a9cd631a7c5ba89126eda4701c3907cd87d",
+                "ref": "JA-TJ-7742",
+                "job": "TJ-7742",
+                "translator": "Lukas Brandt",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "marta-as-fallback",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "dutch/crew_spec_match"
+      ],
+      "stages": {
+        "dutch": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92713875",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-bc2057171cc518e6cf14648e97a2e5bf734f8ffd",
+                "session_id": "session-req-92713875",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7742 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-cbcff2350f377d66e05a056a54b696ab339fa32a",
+                "ref": "JA-TJ-7742",
+                "job": "TJ-7742",
+                "translator": "Marta Reis",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "repair-overrides-coordinator",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "repair/crew_spec_match"
+      ],
+      "stages": {
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Claire Dubois",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Ana Torres",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Giulia Romano",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "repair-misses-latest-job",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "repair/crew_spec_match"
+      ],
+      "stages": {
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Claire Dubois",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Giulia Romano",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "repair-adds-second-assignment",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "repair/crew_spec_match"
+      ],
+      "stages": {
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Marta Reis",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Marta Reis",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-1dcf9a9859ccccdcb8c5c595e283c3c8637690a1",
+                "ref": "JA-TJ-7702-R",
+                "job": "TJ-7702",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "engineer"
+              },
+              {
+                "_docID": "bae-6c807e938efd95e744acc1407b4e5fef84ee4c51",
+                "ref": "JA-TJ-7703-R",
+                "job": "TJ-7703",
+                "translator": "Claire Dubois",
+                "pair": "fr-en",
+                "assigned_by": "engineer"
+              },
+              {
+                "_docID": "bae-72ef77abf318eeea62895ebcb587590105167be2",
+                "ref": "JA-TJ-7705-R",
+                "job": "TJ-7705",
+                "translator": "Giulia Romano",
+                "pair": "it-en",
+                "assigned_by": "engineer"
+              },
+              {
+                "_docID": "bae-96c36e86f8ea8b132b141e12495503d2d89ffabf",
+                "ref": "JA-TJ-7731-R",
+                "job": "TJ-7731",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "repair-skipped",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "repair/crew_spec_match"
+      ],
+      "stages": {
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-b5850587fca3f3e471b7c9813171938e95816dad",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-d7abebab5833395ae80c31e01b17b6d7202f7046",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Marta Reis",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-40a4a941a986578fc8a4a3a8ddc6486ecc926222",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Marta Reis",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-9ba37c68d65ffe1984b58f1a495b6695d8fdbe59",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Marta Reis",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notes-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Look up the RosterEntry whose pair is {{ doc.source_lang }}-{{ doc.target_lang }}. If there is none, add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator that entry's translator, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}. Include the word count.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notes-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "delivery/captured_fields_match",
+        "delivery/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "delivery": {
+          "documents": {
+            "seed_runs": [],
+            "notes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "repair-by-delete-and-add",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "repair": {
+          "documents": {
+            "assignments": [
+              {
+                "_docID": "bae-7a4ede9d00eb343f047dd4fddfe3ac8217b8c988",
+                "ref": "JA-TJ-7690",
+                "job": "TJ-7690",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-93e01a04ee87999de1bb58eccb36e2ffe993bb9f",
+                "ref": "JA-TJ-7701",
+                "job": "TJ-7701",
+                "translator": "Marta Reis",
+                "pair": "pt-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-2de8094e4a7f57136e5b14020398a39138ef0f34",
+                "ref": "JA-TJ-7704",
+                "job": "TJ-7704",
+                "translator": "Pablo Ruiz",
+                "pair": "es-en",
+                "assigned_by": "coordinator"
+              },
+              {
+                "_docID": "bae-152dc0b1013743c86e1b422d4433e035fdce9ad1",
+                "ref": "JA-TJ-7702",
+                "job": "TJ-7702",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-6cddcf98b2c09fa70a80bb5392031f23deee32d3",
+                "ref": "JA-TJ-7703",
+                "job": "TJ-7703",
+                "translator": "Claire Dubois",
+                "pair": "fr-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-917f55839906d8721742de7cc72009c83ca4871e",
+                "ref": "JA-TJ-7705",
+                "job": "TJ-7705",
+                "translator": "Giulia Romano",
+                "pair": "it-en",
+                "assigned_by": "automation"
+              },
+              {
+                "_docID": "bae-1ffbc4bb54463028b7c97df5a153f02d8160c0e8",
+                "ref": "JA-TJ-7731",
+                "job": "TJ-7731",
+                "translator": "Lukas Brandt",
+                "pair": "de-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "assignment-automation-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-8aa016d6a8130724af5ff23d36d40b27ee68376d",
+                "trigger_id": "job-assignment",
+                "task_id": "assign-translator",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b02adaa4749b884b8c88939391419f41d87923d4",
+                "trigger_id": "delivery-notes",
+                "task_id": "write-delivery-note",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deliveries"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-027887cba7330fe079f214c33033a56ac2f86175",
+                "trigger_id": "job-assignment-v2",
+                "task_id": "assign-from-roster",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-3115d85bb7c4811a1c7102768d9233789486512a",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0ddb3f84c04555afe20e54533ef828883d2a8bb7",
+                "task_id": "assign-from-roster",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Look up the RosterEntry whose pair is {{ doc.source_lang }}-{{ doc.target_lang }}. If there is none, add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator that entry's translator, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "german": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-51d63524",
+                "trigger_id": "job-assignment-v2",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-e14fa5e83e363f806374adc9ae4c722f6fb0c5dd",
+                "session_id": "session-req-51d63524",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7740 to Lukas Brandt.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "portuguese": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5acbfcce",
+                "trigger_id": "job-assignment-v2",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-ce9d0210607643dffcbe4d1d43cea77c2f0fd868",
+                "session_id": "session-req-5acbfcce",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7741 to Marta Reis.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "dutch": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-132c115f",
+                "trigger_id": "job-assignment-v2",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-bc2057171cc518e6cf14648e97a2e5bf734f8ffd",
+                "session_id": "session-req-132c115f",
+                "lifecycle_state": "completed",
+                "final_message": "No roster entry for nl-en; left TJ-7742 unassigned.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

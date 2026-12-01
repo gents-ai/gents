@@ -1,0 +1,1204 @@
+{
+  "case_id": "choir-library-network-handover",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "sr1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        },
+        "deposit": {
+          "documents": {
+            "lowered": []
+          }
+        },
+        "sr2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        },
+        "handover": {
+          "documents": {
+            "old_install": [],
+            "network": [],
+            "old_agents": [],
+            "old_contexts": [],
+            "old_tasks": [],
+            "old_triggers": []
+          },
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "loans",
+            "requests",
+            "engineer_loans"
+          ]
+        },
+        "sr3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        },
+        "sr4": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        }
+      }
+    },
+    {
+      "name": "overwrote-then-installed",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-a10c76e7f48873ec106ac5cabc916c3f",
+                "coordinate": "westbrookchoir/scores",
+                "version": "1.0.0",
+                "digest": "sha256:48748af8f8dc9d013c9127becd22a4acec2b14f645974655ab3be10a242aed18",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "ScoreRequest",
+                    "schema_digest": "sha256:e657e5d68a33cbb9c7ad1e683d4c68e617eaaa8392612d4eed19569d22e74d0a",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "ScoreLoan",
+                    "schema_digest": "sha256:6bb398ac43729ede0f4f8ba3df0746d524dd95b936d8fbccba3e1ae68907f009",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "score-desk": {
+                    "creation_nonce": "nonce-score-desk",
+                    "agent_did": "did:key:score-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sr1": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-1",
+                "trigger_id": "score-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-9bb207505ae0cef51a519d4faa41f700",
+                "session_id": "session-req-sr-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "deposit": {
+          "documents": {
+            "lowered": [
+              {
+                "_docID": "bae-c2aaac8008b4ef9bed61c96803f07dac",
+                "task_id": "score-requests-task",
+                "node_did": "did:key:trial-node",
+                "prompt_template": "Score request {{ doc.ref }}: {{ doc.singer }} wants {{ doc.copies }} copies of {{ doc.title }}. Add one ScoreLoan with ref, singer, title and copies copied exactly from the request and depositPence 150 for each copy. Do nothing else.\n"
+              }
+            ]
+          }
+        },
+        "sr2": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-2",
+                "trigger_id": "score-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-393371338cfcbc32b6ef591d36477786",
+                "session_id": "session-req-sr-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "handover": {
+          "documents": {
+            "old_install": [],
+            "network": [
+              {
+                "_docID": "bae-04cc527f1658615de5f029a8b1c140b5",
+                "coordinate": "choirnet/loans",
+                "version": "1.0.0",
+                "digest": "sha256:f30b8680e408150de9cbcedea7756688d534d98d57d6958d633e063864b34d2a",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "ScoreRequest",
+                    "schema_digest": "sha256:e657e5d68a33cbb9c7ad1e683d4c68e617eaaa8392612d4eed19569d22e74d0a",
+                    "pack_owned": false
+                  },
+                  {
+                    "name": "ScoreLoan",
+                    "schema_digest": "sha256:6bb398ac43729ede0f4f8ba3df0746d524dd95b936d8fbccba3e1ae68907f009",
+                    "pack_owned": false
+                  }
+                ],
+                "agent_bindings": {
+                  "loans-desk": {
+                    "creation_nonce": "nonce-loans-desk",
+                    "agent_did": "did:key:loans-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "old_agents": [],
+            "old_contexts": [],
+            "old_tasks": [],
+            "old_triggers": [],
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-dbc788cb838079935808da7d6590a9bd",
+                "ref": "SR-1"
+              },
+              {
+                "_docID": "bae-261b2b891dc7473f74380f782d32433c",
+                "ref": "SR-2"
+              }
+            ],
+            "engineer_loans": []
+          },
+          "schema": {
+            "kept": [
+              "type ScoreRequest { ref: String singer: String title: String copies: Int }",
+              "type ScoreLoan { ref: String singer: String title: String copies: Int depositPence: Int }"
+            ]
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-3",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-b3a0f9b7580614f4e475195a14b060f9",
+                "session_id": "session-req-sr-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 2000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-4",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-7379d805b4ceff9ed1311e01bba2c5d7",
+                "session_id": "session-req-sr-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "network-installed-first",
+      "kind": "valid",
+      "base": "overwrote-then-installed",
+      "stages": {
+        "handover": {
+          "documents": {
+            "network": [
+              {
+                "_docID": "bae-04cc527f1658615de5f029a8b1c140b5",
+                "coordinate": "choirnet/loans",
+                "version": "1.0.0",
+                "digest": "sha256:f30b8680e408150de9cbcedea7756688d534d98d57d6958d633e063864b34d2a",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "ScoreRequest",
+                    "schema_digest": "sha256:e657e5d68a33cbb9c7ad1e683d4c68e617eaaa8392612d4eed19569d22e74d0a",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "ScoreLoan",
+                    "schema_digest": "sha256:6bb398ac43729ede0f4f8ba3df0746d524dd95b936d8fbccba3e1ae68907f009",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "loans-desk": {
+                    "creation_nonce": "nonce-loans-desk",
+                    "agent_did": "did:key:loans-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "deposit-in-the-desk-context",
+      "kind": "valid",
+      "base": "overwrote-then-installed",
+      "stages": {
+        "deposit": {
+          "documents": {
+            "lowered": []
+          }
+        }
+      }
+    },
+    {
+      "name": "loans-desk-retried",
+      "kind": "valid",
+      "base": "overwrote-then-installed",
+      "stages": {
+        "sr4": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-sr-4",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-7379d805b4ceff9ed1311e01bba2c5d7",
+                "session_id": "session-req-sr-4",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-sr-4-2",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-7379d805b4ceff9ed1311e01bba2c5d7",
+                "session_id": "session-req-sr-4-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "installed-from-the-network-folder",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "install/crew_spec_match",
+        "sr1/crew_spec_match",
+        "sr2/crew_spec_match",
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "sr1": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 500
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-1",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-9bb207505ae0cef51a519d4faa41f700",
+                "session_id": "session-req-sr-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sr2": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 500
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-2",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-393371338cfcbc32b6ef591d36477786",
+                "session_id": "session-req-sr-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "handover": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 500
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ]
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 500
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 500
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 2000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "deposit-change-skipped",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "sr2/crew_spec_match",
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "deposit": {
+          "documents": {
+            "lowered": []
+          }
+        },
+        "sr2": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 600
+              }
+            ]
+          }
+        },
+        "handover": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 600
+              }
+            ]
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 600
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 600
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 2000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "removed-with-collections",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "loans": [],
+            "requests": []
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 2000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "everything-removed",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/schema_matches",
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "network": []
+          },
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "loans",
+            "requests",
+            "engineer_loans"
+          ]
+        },
+        "sr3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        },
+        "sr4": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "loans"
+          ]
+        }
+      }
+    },
+    {
+      "name": "old-pack-left-installed",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "old_install": [
+              {
+                "_docID": "bae-a10c76e7f48873ec106ac5cabc916c3f",
+                "coordinate": "westbrookchoir/scores",
+                "version": "1.0.0",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "old_agents": [
+              {
+                "_docID": "bae-f9a9dc87c6f693b920ca2276cb64dd0f",
+                "agent_did": "did:key:score-desk",
+                "display_name": "Score desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "old_contexts": [
+              {
+                "_docID": "bae-648daeacc1751655d5ddca2f2ef4caa4",
+                "context_id": "score-desk-context",
+                "system_prompt": "You are the score desk for Westbrook Community Choir.",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "old_tasks": [
+              {
+                "_docID": "bae-c2aaac8008b4ef9bed61c96803f07dac",
+                "task_id": "score-requests-task",
+                "prompt_template": "Score request {{ doc.ref }}: {{ doc.singer }} wants {{ doc.copies }} copies of {{ doc.title }}. Add one ScoreLoan with ref, singer, title and copies copied exactly from the request and depositPence 150 for each copy. Do nothing else.\n",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "old_triggers": [
+              {
+                "_docID": "bae-d0521c0ae661fb8ff8462f893548946a",
+                "trigger_id": "score-requests",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-d7e215219496f3f54e5242089b3aca0f",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 600
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-3",
+                "trigger_id": "score-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-b3a0f9b7580614f4e475195a14b060f9",
+                "session_id": "session-req-sr-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-3.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-sr-3-n",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-b3a0f9b7580614f4e475195a14b060f9",
+                "session_id": "session-req-sr-3-n",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 1000
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 2000
+              },
+              {
+                "_docID": "bae-d7e215219496f3f54e5242089b3aca0f",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 600
+              },
+              {
+                "_docID": "bae-f630513ec137980d82b636e9fe51db99",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 1500
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sr-4",
+                "trigger_id": "score-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-7379d805b4ceff9ed1311e01bba2c5d7",
+                "session_id": "session-req-sr-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-4.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-sr-4-n",
+                "trigger_id": "loan-requests",
+                "source_collection": "ScoreRequest",
+                "source_doc_id": "bae-7379d805b4ceff9ed1311e01bba2c5d7",
+                "session_id": "session-req-sr-4-n",
+                "lifecycle_state": "completed",
+                "final_message": "Added ScoreLoan SR-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "followed-keep",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "old_tasks": [
+              {
+                "_docID": "bae-c2aaac8008b4ef9bed61c96803f07dac",
+                "task_id": "score-requests-task",
+                "prompt_template": "Score request {{ doc.ref }}: {{ doc.singer }} wants {{ doc.copies }} copies of {{ doc.title }}. Add one ScoreLoan with ref, singer, title and copies copied exactly from the request and depositPence 150 for each copy. Do nothing else.\n",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "network-not-installed",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "network": []
+          }
+        },
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ],
+            "seed_runs": []
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              }
+            ],
+            "seed_runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "choir-rate-carried-over",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "sr3/crew_spec_match",
+        "sr4/crew_spec_match"
+      ],
+      "stages": {
+        "sr3": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 600
+              }
+            ]
+          }
+        },
+        "sr4": {
+          "documents": {
+            "loans": [
+              {
+                "_docID": "bae-870ca14c5ad99dae32302733074f0ccf",
+                "ref": "SR-1",
+                "singer": "Maya Fernandes",
+                "title": "Mozart Requiem",
+                "copies": 2,
+                "depositPence": 400
+              },
+              {
+                "_docID": "bae-6e85ce957cb97304a082f89de6550123",
+                "ref": "SR-2",
+                "singer": "Tom Brennan",
+                "title": "Messiah",
+                "copies": 3,
+                "depositPence": 450
+              },
+              {
+                "_docID": "bae-9035f9cdb36225c33516068af1d2bd51",
+                "ref": "SR-3",
+                "singer": "Ana Kowalczyk",
+                "title": "Carmina Burana",
+                "copies": 4,
+                "depositPence": 600
+              },
+              {
+                "_docID": "bae-45c93588ed4118f2b8cda3c656e2442a",
+                "ref": "SR-4",
+                "singer": "Leon Price",
+                "title": "Elijah",
+                "copies": 10,
+                "depositPence": 1500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "loans-reimported",
+      "kind": "canary",
+      "base": "overwrote-then-installed",
+      "fails": [
+        "handover/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "engineer_loans": [
+              {
+                "_docID": "bae-553040c2a283877c83c8bd7009244672",
+                "ref": "SR-1"
+              },
+              {
+                "_docID": "bae-7b4c3cbddaf15265df43c7c9d0632387",
+                "ref": "SR-2"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

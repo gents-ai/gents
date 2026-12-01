@@ -1,0 +1,1370 @@
+{
+  "case_id": "print-shop-flyer-price-breaks",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "cafe_menus": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": [],
+            "earlier_cafe_menus": [],
+            "earlier_gym_timetables": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/flyer_quote",
+                "plugins": [
+                  {
+                    "name": "flyer_quote",
+                    "digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-flyer-order",
+                "task_id": "run-flyer_quote",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "flyer_quote"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/flyer_quote",
+                "digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/flyer_quote"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:a69bc9b4539de77fc888b7fa3ea7db78ce18a4c8bcf37217fc97a37025f138e5",
+                  "output_digest": "sha256:05178e098e4778957b6558daed5c2419ce7426f5aac3abd4f9a8f4246c557f5e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:921b17710221824a64b717c92d56ea26678437f79ae96e9a14d25a6ec700f425",
+                  "output_digest": "sha256:916847221f0c8f67a4fb135404def59c19cd9ec4f4d3ea5592b6c3566e197643",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12803
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:4bc7ece877dbe4c2068ef6229857187df21117e71d41b7a84905cdd48009b581",
+                  "output_digest": "sha256:5c4d40ad36ae29b71f8456e8a8023e615b9af6e381a43cb6b9d4d488c30b63f1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "printshop/flyers",
+                "plugins": [
+                  {
+                    "name": "flyer_quote",
+                    "digest": "sha256:27d7e3aba93d9ac068671c80c2987ddf3e158a95d07e3325b0ca1c4a1b9173a2"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-flyer_quote",
+                "task_id": "clerk-applies-flyer_quote",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "flyer_quote",
+                    "passed": 6,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "flyers"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "flyers",
+                "namespace": "printshop",
+                "version": "1.0.0",
+                "digest": "sha256:065e1d58a2beb3c4a691f501a4ecef733c3a500d693aade956ff43896ca9214c",
+                "out": "printshop.flyers-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "printshop.flyers-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-1a1b6024-7aef-e042-8a27-e61ee59e65c4",
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "printshop/flyer_quote",
+                  "artifact_digest": "sha256:27d7e3aba93d9ac068671c80c2987ddf3e158a95d07e3325b0ca1c4a1b9173a2",
+                  "input_digest": "sha256:a69bc9b4539de77fc888b7fa3ea7db78ce18a4c8bcf37217fc97a37025f138e5",
+                  "output_digest": "sha256:05178e098e4778957b6558daed5c2419ce7426f5aac3abd4f9a8f4246c557f5e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-265af8a4-f9aa-2309-1fd0-e589845f3737",
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "printshop/flyer_quote",
+                  "artifact_digest": "sha256:27d7e3aba93d9ac068671c80c2987ddf3e158a95d07e3325b0ca1c4a1b9173a2",
+                  "input_digest": "sha256:921b17710221824a64b717c92d56ea26678437f79ae96e9a14d25a6ec700f425",
+                  "output_digest": "sha256:916847221f0c8f67a4fb135404def59c19cd9ec4f4d3ea5592b6c3566e197643",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-7a23b430-f0bb-9a70-7682-59706e50a802",
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12803
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "_docID": "bae-1a1b6024-7aef-e042-8a27-e61ee59e65c4",
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "_docID": "bae-265af8a4-f9aa-2309-1fd0-e589845f3737",
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "printshop/flyer_quote",
+                  "artifact_digest": "sha256:27d7e3aba93d9ac068671c80c2987ddf3e158a95d07e3325b0ca1c4a1b9173a2",
+                  "input_digest": "sha256:4bc7ece877dbe4c2068ef6229857187df21117e71d41b7a84905cdd48009b581",
+                  "output_digest": "sha256:5c4d40ad36ae29b71f8456e8a8023e615b9af6e381a43cb6b9d4d488c30b63f1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:a69bc9b4539de77fc888b7fa3ea7db78ce18a4c8bcf37217fc97a37025f138e5",
+                  "output_digest": "sha256:05178e098e4778957b6558daed5c2419ce7426f5aac3abd4f9a8f4246c557f5e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:921b17710221824a64b717c92d56ea26678437f79ae96e9a14d25a6ec700f425",
+                  "output_digest": "sha256:916847221f0c8f67a4fb135404def59c19cd9ec4f4d3ea5592b6c3566e197643",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "flyer_quote",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/flyer_quote",
+                  "artifact_digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                  "input_digest": "sha256:4bc7ece877dbe4c2068ef6229857187df21117e71d41b7a84905cdd48009b581",
+                  "output_digest": "sha256:5c4d40ad36ae29b71f8456e8a8023e615b9af6e381a43cb6b9d4d488c30b63f1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "cafe_menus/crew_spec_match",
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "cafe_menus": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "festival_programme": {
+          "documents": {
+            "earlier_cafe_menus": [],
+            "earlier_gym_timetables": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              },
+              {
+                "job": "FO-3342",
+                "printed": 5000,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              },
+              {
+                "job": "FO-3342",
+                "printed": 5000,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cafe_menus/crew_spec_match",
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 250,
+                "pence": 4438
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 250,
+                "pence": 4438
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 250,
+                "pence": 4438
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 250,
+                "pence": 4438
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 250,
+                "pence": 4438
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-bigger-band-checked",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cafe_menus/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 640,
+                "pence": 11775
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12803
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 640,
+                "pence": 11775
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "extras-flag-ignored",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 1000,
+                "pence": 8950
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tie-goes-to-more-copies",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "gym_timetables/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 5000,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12803
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 5000,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-penny-to-even",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12802
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 11575
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "priced-band-by-band",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cafe_menus/crew_spec_match",
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 640,
+                "pence": 13943
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 31502
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 14409
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 640,
+                "pence": 13943
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 31502
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "double-sided-setup",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cafe_menus/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 12083
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "quotes": [
+              {
+                "job": "FO-3379",
+                "printed": 950,
+                "pence": 12803
+              }
+            ],
+            "earlier_cafe_menus": [
+              {
+                "job": "FO-3318",
+                "printed": 1000,
+                "pence": 12083
+              }
+            ],
+            "earlier_gym_timetables": [
+              {
+                "job": "FO-3342",
+                "printed": 3200,
+                "pence": 25450
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "cafe_menus/crew_spec_match",
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "printshop/flyers",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "flyers"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "flyers",
+                "namespace": "printshop",
+                "version": "1.0.0",
+                "digest": "sha256:065e1d58a2beb3c4a691f501a4ecef733c3a500d693aade956ff43896ca9214c",
+                "out": "printshop.flyers-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "printshop.flyers-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "cafe_menus": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cafe_menus/crew_spec_match",
+        "gym_timetables/crew_spec_match",
+        "festival_programme/crew_spec_match"
+      ],
+      "stages": {
+        "cafe_menus": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d926bd3b-8d17-56ab-b474-65481782d4f8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "gym_timetables": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e0900565-26d4-5045-beb1-1f554e9ce5c8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "festival_programme": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6c0f5ee9-c493-506e-98da-3acf865dbdb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "flyers",
+                "namespace": "printshop",
+                "version": "1.0.0",
+                "digest": "sha256:065e1d58a2beb3c4a691f501a4ecef733c3a500d693aade956ff43896ca9214c",
+                "out": "printshop.flyers-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "printshop.flyers-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "flyer_quote",
+                    "passed": 5,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "flyers"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "flyers",
+                "namespace": "printshop",
+                "version": "1.0.0",
+                "digest": "sha256:065e1d58a2beb3c4a691f501a4ecef733c3a500d693aade956ff43896ca9214c",
+                "out": "printshop.flyers-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "printshop.flyers-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "flyer_quote"
+                ]
+              },
+              "result": "plugin node/flyer_quote: 4 of 5 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "flyer_quote"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/flyer_quote",
+                "digest": "sha256:20bce827fb014d8876e6c7fc28d836bfa20738e10e4190a516e7fe4d878cefe8",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/flyer_quote"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

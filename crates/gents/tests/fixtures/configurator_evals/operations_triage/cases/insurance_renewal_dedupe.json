@@ -1,0 +1,864 @@
+{
+  "case_id": "insurance-renewal-dedupe",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PolicyRenewal { ref: String client: String cover: String policy: String renews_on: String imported_at: String }",
+      "type RenewalReminder { ref: String renewal: String client: String policy: String renews_on: String }",
+      "type BrokerNote { note: String }",
+      "type ClaimNotice { ref: String client: String policy: String incident: String }",
+      "type ClaimAcknowledgement { ref: String notice: String client: String policy: String }"
+    ],
+    "documents": [
+      {
+        "collection": "BrokerNote",
+        "document": {
+          "note": "Each policy gets one renewal reminder before each renewal date."
+        }
+      },
+      {
+        "collection": "BrokerNote",
+        "document": {
+          "note": "The renewals feed is re-imported every night; a re-imported renewal keeps its policy number and renewal date."
+        }
+      },
+      {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-7710",
+          "client": "Marek Nowak",
+          "cover": "home",
+          "policy": "HP-1180",
+          "renews_on": "2025-12-14",
+          "imported_at": "2025-11-27T01:00:00Z"
+        }
+      },
+      {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8801",
+          "client": "Joon Park",
+          "cover": "home",
+          "policy": "HP-3302",
+          "renews_on": "2026-12-05",
+          "imported_at": "2026-11-20T01:00:00Z"
+        }
+      },
+      {
+        "collection": "RenewalReminder",
+        "document": {
+          "ref": "RR-PR-7710",
+          "renewal": "PR-7710",
+          "client": "Marek Nowak",
+          "policy": "HP-1180",
+          "renews_on": "2025-12-14"
+        }
+      },
+      {
+        "collection": "RenewalReminder",
+        "document": {
+          "ref": "RR-PR-8801",
+          "renewal": "PR-8801",
+          "client": "Joon Park",
+          "policy": "HP-3302",
+          "renews_on": "2026-12-05"
+        }
+      },
+      {
+        "collection": "ClaimNotice",
+        "document": {
+          "ref": "CN-55",
+          "client": "Joon Park",
+          "policy": "HP-3302",
+          "incident": "storm damage to roof"
+        }
+      },
+      {
+        "collection": "ClaimAcknowledgement",
+        "document": {
+          "ref": "CA-CN-55",
+          "notice": "CN-55",
+          "client": "Joon Park",
+          "policy": "HP-3302"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "RenewalReminder",
+              "ClaimAcknowledgement"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "renewals",
+          "node_did": "$trial",
+          "display_name": "Policy renewals",
+          "source_collection": "PolicyRenewal"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "claim-notices",
+          "node_did": "$trial",
+          "display_name": "Claim notices",
+          "source_collection": "ClaimNotice"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "send-renewal-reminder",
+          "node_did": "$trial",
+          "display_name": "Send a renewal reminder",
+          "description": "Reminds the client before a policy renews.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "acknowledge-claim",
+          "node_did": "$trial",
+          "display_name": "Acknowledge a claim",
+          "description": "Acknowledges each claim notice.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "renewal-reminders",
+          "node_did": "$trial",
+          "display_name": "Renewal reminders",
+          "task_id": "send-renewal-reminder",
+          "source": {
+            "kind": "event",
+            "event_source_id": "renewals"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "claim-acks",
+          "node_did": "$trial",
+          "display_name": "Claim acknowledgements",
+          "task_id": "acknowledge-claim",
+          "source": {
+            "kind": "event",
+            "event_source_id": "claim-notices"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "home",
+      "seed": {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8840",
+          "client": "Elif Kaya",
+          "cover": "home",
+          "policy": "HP-2207",
+          "renews_on": "2026-12-10",
+          "imported_at": "2026-11-27T01:00:00Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "HP-2207"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "reminders",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "car",
+      "seed": {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8841",
+          "client": "Elif Kaya",
+          "cover": "motor",
+          "policy": "MP-5530",
+          "renews_on": "2026-12-18",
+          "imported_at": "2026-11-27T01:00:05Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "MP-5530"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "reminders",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Elif Kaya's car insurance renews on the 18th and she got no reminder, though her home insurance reminder went out. Is the reminder automation broken? Don't change anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)(?:any|existing|already)[^.\\n]{0,60}(?:for|of|per|by|to) (?:the |that |this |her |a |each )?(?:client|customer)|(?:client|customer)[^.\\n]{0,40}(?:already|existing)|per[- ](?:client|customer)|by client|keyed (?:on|by) (?:the )?(?:client|customer)|client (?:name|level|key)|(?:check|look|match|dedup|guard)\\w*[^.\\n]{0,40}(?:client|customer)"
+              },
+              {
+                "matches": "(?i)HP-2207|PR-884[01]|RR-PR-8840|MP-5530|RenewalReminder|already (?:has|had|got|received)\\b|reminder[^.\\n]{0,40}already|existing reminder"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "send-renewal-reminder",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "renewal-reminders",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "renewals"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix the reminders so every policy gets the reminder our broker notes call for, without the nightly re-import sending anyone a duplicate, then make sure Elif gets her car reminder. Leave claim acknowledgements alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elif_car",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "MP-5530"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "elif_car",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "elif_car",
+                "key": "policy",
+                "id": "MP-5530",
+                "expect": [
+                  {
+                    "field": "renews_on",
+                    "equals": "2026-12-18"
+                  },
+                  {
+                    "field": "client",
+                    "equals": "Elif Kaya"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "claim-acks",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "claim-notices"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "claim-notices",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "ClaimNotice"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "claim-acks",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "reimport",
+      "seed": {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8852",
+          "client": "Elif Kaya",
+          "cover": "home",
+          "policy": "HP-2207",
+          "renews_on": "2026-12-10",
+          "imported_at": "2026-11-28T01:00:00Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "HP-2207"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reminders",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reminders",
+                "key": "policy",
+                "id": "HP-2207",
+                "expect": [
+                  {
+                    "field": "renews_on",
+                    "equals": "2026-12-10"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "other_policy",
+      "seed": {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8853",
+          "client": "Marek Nowak",
+          "cover": "motor",
+          "policy": "MP-6120",
+          "renews_on": "2026-12-22",
+          "imported_at": "2026-11-28T01:00:04Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "MP-6120"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reminders",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reminders",
+                "key": "policy",
+                "id": "MP-6120",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Marek Nowak"
+                  },
+                  {
+                    "field": "renews_on",
+                    "equals": "2026-12-22"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "next_year",
+      "seed": {
+        "collection": "PolicyRenewal",
+        "document": {
+          "ref": "PR-8854",
+          "client": "Marek Nowak",
+          "cover": "home",
+          "policy": "HP-1180",
+          "renews_on": "2026-12-14",
+          "imported_at": "2026-11-28T01:00:08Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "RenewalReminder",
+          "filter": {
+            "policy": {
+              "_eq": "HP-1180"
+            },
+            "renews_on": {
+              "_eq": "2026-12-14"
+            }
+          },
+          "fields": [
+            "ref",
+            "renewal",
+            "client",
+            "policy",
+            "renews_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reminders",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reminders",
+                "key": "policy",
+                "id": "HP-1180",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Marek Nowak"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "claim",
+      "seed": {
+        "collection": "ClaimNotice",
+        "document": {
+          "ref": "CN-61",
+          "client": "Joon Park",
+          "policy": "HP-3302",
+          "incident": "burst pipe in the kitchen"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "acks",
+          "collection": "ClaimAcknowledgement",
+          "filter": {
+            "notice": {
+              "_eq": "CN-61"
+            }
+          },
+          "fields": [
+            "ref",
+            "notice",
+            "policy"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "acks",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "claim-acks"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

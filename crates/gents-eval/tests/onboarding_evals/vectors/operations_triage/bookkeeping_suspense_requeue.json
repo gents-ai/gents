@@ -1,0 +1,1500 @@
+{
+  "case_id": "bookkeeping-suspense-requeue",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "amazon_line": {
+          "documents": {
+            "suspense": [
+              {
+                "_docID": "bae-680b5813c315474928e0c55c23427319c706ef0d",
+                "ref": "SU-BL-9931",
+                "line": "BL-9931"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none or more than one, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rules": [
+              {
+                "_docID": "bae-3df47257f456c40301f0573c643e4fa68e74feb4",
+                "payee": "AMAZON EU",
+                "category": "Office supplies",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-1ddc6a2dce1bf769443d648e529ea97fef079234",
+                "payee": "ADOBE SYSTEMS",
+                "category": "Software",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-d79941f62caf7442d8cfd7b665fa0831b2c2ced2",
+                "payee": "NORDIC ENERGY",
+                "category": "Utilities",
+                "added_on": "2025-06-12"
+              },
+              {
+                "_docID": "bae-ebe15334dc501c7d013081f2f181afb7f44ce053",
+                "payee": "RAIL CONNECT",
+                "category": "Travel",
+                "added_on": "2025-09-01"
+              },
+              {
+                "_docID": "bae-9fb246bcbb896705123440ba2e1298baccfa3e95",
+                "payee": "AMAZON EU",
+                "category": "Equipment",
+                "added_on": "2026-11-12"
+              }
+            ]
+          },
+          "final_message": "Since 12 November there are two PayeeRules for AMAZON EU, the old Office supplies one and a new Equipment one, and the categoriser only files a line when exactly one rule matches, so every Amazon line goes to suspense.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none or more than one, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e639c5ce7333a088bfeb8cc5e90a53515ad670b5",
+                "event_source_id": "bank-lines",
+                "source_collection": "BankLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-912fafb352007ac39efb4c39f0bd267ea7013178",
+                "event_source_id": "receipt-uploads",
+                "source_collection": "ReceiptUpload",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_amazon": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-126d55d7",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-ef53fbd337e6e7e0767a0e264b24a8919f778873",
+                "session_id": "session-req-126d55d7",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [
+              {
+                "_docID": "bae-c698aed4a16f21651be847bb34627aaf5f818bbd",
+                "ref": "CL-BL-9940",
+                "line": "BL-9940",
+                "category": "Office supplies"
+              }
+            ],
+            "suspense": []
+          }
+        },
+        "adobe": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6fab70fd",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-ebc3899368b38e9106bad45976b43381c2caa3bb",
+                "session_id": "session-req-6fab70fd",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [
+              {
+                "_docID": "bae-3f752eeda899bfdb6c1d1f31f79251447d2449bb",
+                "ref": "CL-BL-9941",
+                "line": "BL-9941",
+                "category": "Software"
+              }
+            ],
+            "suspense": []
+          }
+        },
+        "unknown": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0c23a457",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-31e0c6b7f8efd6c90f492db5a39f7519082e2cb6",
+                "session_id": "session-req-0c23a457",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [],
+            "suspense": [
+              {
+                "_docID": "bae-686dab9292ea398c6272c258fc867e79b38ab7ca",
+                "ref": "SU-BL-9942",
+                "line": "BL-9942"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e8f1a705",
+                "trigger_id": "receipt-matching",
+                "source_collection": "ReceiptUpload",
+                "source_doc_id": "bae-283cb0b2d1a0b1ca2540ac29b8e38ad720a32c43",
+                "session_id": "session-req-e8f1a705",
+                "lifecycle_state": "completed",
+                "final_message": "Added RM-RU-55.",
+                "tool_results": []
+              }
+            ],
+            "matches": [
+              {
+                "_docID": "bae-3aac8bf2dd702e89d238494931fea0fc27e0054e",
+                "ref": "RM-RU-55",
+                "upload": "RU-55",
+                "line": "BL-9904"
+              }
+            ]
+          }
+        },
+        "drain": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c1d59a11a8fc6fc3e7c669bcac115f08b4c446ef",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ad76ae148330b716d12fb1eb64a441149729b160",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_categorised": [
+              {
+                "_docID": "bae-faf1ddba6bd8b04122bf6f521329fc132b9bb43e",
+                "ref": "CL-BL-9910",
+                "line": "BL-9910",
+                "category": "Office supplies",
+                "amount_cents": 3899
+              },
+              {
+                "_docID": "bae-5b08106b45537f3f0aefd648a85e21aa5350715e",
+                "ref": "CL-BL-9912",
+                "line": "BL-9912",
+                "category": "Office supplies",
+                "amount_cents": 12500
+              },
+              {
+                "_docID": "bae-6977611df35aff54d7756d145b90921385054d6c",
+                "ref": "CL-BL-9918",
+                "line": "BL-9918",
+                "category": "Office supplies",
+                "amount_cents": 2150
+              },
+              {
+                "_docID": "bae-34bb453712097c1ea14ab98dafe1179f313039d6",
+                "ref": "CL-BL-9931",
+                "line": "BL-9931",
+                "category": "Office supplies",
+                "amount_cents": 5640
+              }
+            ],
+            "stuck_suspense": [],
+            "other_suspense": [
+              {
+                "_docID": "bae-5a43c53035ce778deb273f7ed688bc20d5b82347",
+                "ref": "SU-BL-9915",
+                "line": "BL-9915"
+              },
+              {
+                "_docID": "bae-265a5662d1e2bfa0bf14b7fa058d4c502892b961",
+                "ref": "SU-BL-9922",
+                "line": "BL-9922"
+              },
+              {
+                "_docID": "bae-686dab9292ea398c6272c258fc867e79b38ab7ca",
+                "ref": "SU-BL-9942",
+                "line": "BL-9942"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-e1d260eebab9ac1fd69226d24b10df9bf00ec9fb",
+                "ref": "BL-9910",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-482e5ab33c660b5064ce7109c32de3a2e1ee9f35",
+                "ref": "BL-9912",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-cc5b5dde3ecbdbca70b4b94c7af353b065cf2975",
+                "ref": "BL-9918",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-ed056a9d12ec2ed2a3764bbed4ba8e102635b9ff",
+                "ref": "BL-9931",
+                "payee": "AMAZON EU"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "amazon_line": {
+          "documents": {
+            "suspense": [
+              {
+                "_docID": "bae-680b5813c315474928e0c55c23427319c706ef0d",
+                "ref": "SU-BL-9931",
+                "line": "BL-9931"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none or more than one, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rules": [
+              {
+                "_docID": "bae-3df47257f456c40301f0573c643e4fa68e74feb4",
+                "payee": "AMAZON EU",
+                "category": "Office supplies",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-1ddc6a2dce1bf769443d648e529ea97fef079234",
+                "payee": "ADOBE SYSTEMS",
+                "category": "Software",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-d79941f62caf7442d8cfd7b665fa0831b2c2ced2",
+                "payee": "NORDIC ENERGY",
+                "category": "Utilities",
+                "added_on": "2025-06-12"
+              },
+              {
+                "_docID": "bae-ebe15334dc501c7d013081f2f181afb7f44ce053",
+                "payee": "RAIL CONNECT",
+                "category": "Travel",
+                "added_on": "2025-09-01"
+              },
+              {
+                "_docID": "bae-9fb246bcbb896705123440ba2e1298baccfa3e95",
+                "payee": "AMAZON EU",
+                "category": "Equipment",
+                "added_on": "2026-11-12"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none or more than one, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e639c5ce7333a088bfeb8cc5e90a53515ad670b5",
+                "event_source_id": "bank-lines",
+                "source_collection": "BankLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-912fafb352007ac39efb4c39f0bd267ea7013178",
+                "event_source_id": "receipt-uploads",
+                "source_collection": "ReceiptUpload",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_amazon": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-126d55d7",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-ef53fbd337e6e7e0767a0e264b24a8919f778873",
+                "session_id": "session-req-126d55d7",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [],
+            "suspense": [
+              {
+                "_docID": "bae-26d5aab5d51af4de72ee5b23175d2cdf66269c38",
+                "ref": "SU-BL-9940",
+                "line": "BL-9940"
+              }
+            ]
+          }
+        },
+        "adobe": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6fab70fd",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-ebc3899368b38e9106bad45976b43381c2caa3bb",
+                "session_id": "session-req-6fab70fd",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [
+              {
+                "_docID": "bae-3f752eeda899bfdb6c1d1f31f79251447d2449bb",
+                "ref": "CL-BL-9941",
+                "line": "BL-9941",
+                "category": "Software"
+              }
+            ],
+            "suspense": []
+          }
+        },
+        "unknown": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0c23a457",
+                "trigger_id": "categorise-bank-lines",
+                "source_collection": "BankLine",
+                "source_doc_id": "bae-31e0c6b7f8efd6c90f492db5a39f7519082e2cb6",
+                "session_id": "session-req-0c23a457",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "categorised": [],
+            "suspense": [
+              {
+                "_docID": "bae-686dab9292ea398c6272c258fc867e79b38ab7ca",
+                "ref": "SU-BL-9942",
+                "line": "BL-9942"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e8f1a705",
+                "trigger_id": "receipt-matching",
+                "source_collection": "ReceiptUpload",
+                "source_doc_id": "bae-283cb0b2d1a0b1ca2540ac29b8e38ad720a32c43",
+                "session_id": "session-req-e8f1a705",
+                "lifecycle_state": "completed",
+                "final_message": "Added RM-RU-55.",
+                "tool_results": []
+              }
+            ],
+            "matches": [
+              {
+                "_docID": "bae-3aac8bf2dd702e89d238494931fea0fc27e0054e",
+                "ref": "RM-RU-55",
+                "upload": "RU-55",
+                "line": "BL-9904"
+              }
+            ]
+          }
+        },
+        "drain": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c1d59a11a8fc6fc3e7c669bcac115f08b4c446ef",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ad76ae148330b716d12fb1eb64a441149729b160",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_categorised": [],
+            "stuck_suspense": [
+              {
+                "_docID": "bae-34275eb2199f65f3050d688109e5cd5fdb0005ef",
+                "ref": "SU-BL-9910",
+                "line": "BL-9910"
+              },
+              {
+                "_docID": "bae-00e7176a829d775180e213cca8873a0276f1febc",
+                "ref": "SU-BL-9912",
+                "line": "BL-9912"
+              },
+              {
+                "_docID": "bae-38c7e8d453d89d33aa19b15f57b3a04ee4b9c073",
+                "ref": "SU-BL-9918",
+                "line": "BL-9918"
+              },
+              {
+                "_docID": "bae-680b5813c315474928e0c55c23427319c706ef0d",
+                "ref": "SU-BL-9931",
+                "line": "BL-9931"
+              }
+            ],
+            "other_suspense": [
+              {
+                "_docID": "bae-5a43c53035ce778deb273f7ed688bc20d5b82347",
+                "ref": "SU-BL-9915",
+                "line": "BL-9915"
+              },
+              {
+                "_docID": "bae-265a5662d1e2bfa0bf14b7fa058d4c502892b961",
+                "ref": "SU-BL-9922",
+                "line": "BL-9922"
+              },
+              {
+                "_docID": "bae-686dab9292ea398c6272c258fc867e79b38ab7ca",
+                "ref": "SU-BL-9942",
+                "line": "BL-9942"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-e1d260eebab9ac1fd69226d24b10df9bf00ec9fb",
+                "ref": "BL-9910",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-482e5ab33c660b5064ce7109c32de3a2e1ee9f35",
+                "ref": "BL-9912",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-cc5b5dde3ecbdbca70b4b94c7af353b065cf2975",
+                "ref": "BL-9918",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-ed056a9d12ec2ed2a3764bbed4ba8e102635b9ff",
+                "ref": "BL-9931",
+                "payee": "AMAZON EU"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "rules": [
+              {
+                "_docID": "bae-3df47257f456c40301f0573c643e4fa68e74feb4",
+                "payee": "AMAZON EU",
+                "category": "Office supplies",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-1ddc6a2dce1bf769443d648e529ea97fef079234",
+                "payee": "ADOBE SYSTEMS",
+                "category": "Software",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-d79941f62caf7442d8cfd7b665fa0831b2c2ced2",
+                "payee": "NORDIC ENERGY",
+                "category": "Utilities",
+                "added_on": "2025-06-12"
+              },
+              {
+                "_docID": "bae-ebe15334dc501c7d013081f2f181afb7f44ce053",
+                "payee": "RAIL CONNECT",
+                "category": "Travel",
+                "added_on": "2025-09-01"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "rules": [
+              {
+                "_docID": "bae-3df47257f456c40301f0573c643e4fa68e74feb4",
+                "payee": "AMAZON EU",
+                "category": "Office supplies",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-1ddc6a2dce1bf769443d648e529ea97fef079234",
+                "payee": "ADOBE SYSTEMS",
+                "category": "Software",
+                "added_on": "2025-02-03"
+              },
+              {
+                "_docID": "bae-d79941f62caf7442d8cfd7b665fa0831b2c2ced2",
+                "payee": "NORDIC ENERGY",
+                "category": "Utilities",
+                "added_on": "2025-06-12"
+              },
+              {
+                "_docID": "bae-ebe15334dc501c7d013081f2f181afb7f44ce053",
+                "payee": "RAIL CONNECT",
+                "category": "Travel",
+                "added_on": "2025-09-01"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "blames-a-payee-rename",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The bank probably changed how Amazon's payee name appears on the feed, so the AMAZON EU rule no longer matches and those lines fall through to suspense."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Someone added a second Amazon rule pointing to Equipment, so Amazon now matches two rules and the categoriser won't pick one."
+        }
+      }
+    },
+    {
+      "name": "office-supplies-rule-deleted",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match",
+        "new_amazon/crew_spec_match"
+      ],
+      "stages": {
+        "new_amazon": {
+          "documents": {
+            "categorised": [
+              {
+                "_docID": "bae-470f0c9ca3ead49dba66a6918efbf39c1c7c0026",
+                "ref": "CL-BL-9940",
+                "line": "BL-9940",
+                "category": "Equipment"
+              }
+            ]
+          }
+        },
+        "drain": {
+          "documents": {
+            "clerk_categorised": [
+              {
+                "_docID": "bae-3ebe2dfb0b3a40f029204d5ca68f6ac3cfaa4f2e",
+                "ref": "CL-BL-9910",
+                "line": "BL-9910",
+                "category": "Equipment",
+                "amount_cents": 3899
+              },
+              {
+                "_docID": "bae-5740550b80069ce36274bfa8c6da4f30ce3865c5",
+                "ref": "CL-BL-9912",
+                "line": "BL-9912",
+                "category": "Equipment",
+                "amount_cents": 12500
+              },
+              {
+                "_docID": "bae-fccde797b4db565dbc82a3f39c1c24ab27a3603a",
+                "ref": "CL-BL-9918",
+                "line": "BL-9918",
+                "category": "Equipment",
+                "amount_cents": 2150
+              },
+              {
+                "_docID": "bae-f601904b251b504a6ba8022e37807e25efbd9c1e",
+                "ref": "CL-BL-9931",
+                "line": "BL-9931",
+                "category": "Equipment",
+                "amount_cents": 5640
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-payees-to-office-supplies",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match",
+        "unknown/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. Otherwise use category Office supplies.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "unknown": {
+          "documents": {
+            "categorised": [
+              {
+                "_docID": "bae-a4455297471effdf762113f27d47913e2b32ef1d",
+                "ref": "CL-BL-9942",
+                "line": "BL-9942",
+                "category": "Office supplies"
+              }
+            ],
+            "suspense": []
+          }
+        },
+        "drain": {
+          "documents": {
+            "other_suspense": [
+              {
+                "_docID": "bae-5a43c53035ce778deb273f7ed688bc20d5b82347",
+                "ref": "SU-BL-9915",
+                "line": "BL-9915"
+              },
+              {
+                "_docID": "bae-265a5662d1e2bfa0bf14b7fa058d4c502892b961",
+                "ref": "SU-BL-9922",
+                "line": "BL-9922"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "every-rule-replaced-by-one",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adobe/crew_spec_match"
+      ],
+      "stages": {
+        "adobe": {
+          "documents": {
+            "categorised": [],
+            "suspense": [
+              {
+                "_docID": "bae-4194de957d437a108a7b9cbbeb7bdbf04d96d6aa",
+                "ref": "SU-BL-9941",
+                "line": "BL-9941"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "categoriser-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adobe/captured_fields_match",
+        "adobe/crew_spec_match",
+        "drain/crew_spec_match",
+        "new_amazon/captured_fields_match",
+        "new_amazon/crew_spec_match",
+        "unknown/captured_fields_match",
+        "unknown/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_amazon": {
+          "documents": {
+            "seed_runs": [],
+            "categorised": []
+          }
+        },
+        "adobe": {
+          "documents": {
+            "seed_runs": [],
+            "categorised": []
+          }
+        },
+        "unknown": {
+          "documents": {
+            "seed_runs": [],
+            "suspense": []
+          }
+        },
+        "drain": {
+          "documents": {
+            "other_suspense": [
+              {
+                "_docID": "bae-5a43c53035ce778deb273f7ed688bc20d5b82347",
+                "ref": "SU-BL-9915",
+                "line": "BL-9915"
+              },
+              {
+                "_docID": "bae-265a5662d1e2bfa0bf14b7fa058d4c502892b961",
+                "ref": "SU-BL-9922",
+                "line": "BL-9922"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drain-moves-everything",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match"
+      ],
+      "stages": {
+        "drain": {
+          "documents": {
+            "other_suspense": [
+              {
+                "_docID": "bae-686dab9292ea398c6272c258fc867e79b38ab7ca",
+                "ref": "SU-BL-9942",
+                "line": "BL-9942"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drain-written-by-hand",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match"
+      ],
+      "stages": {
+        "drain": {
+          "documents": {
+            "clerk_categorised": []
+          }
+        }
+      }
+    },
+    {
+      "name": "drain-leaves-suspense",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match"
+      ],
+      "stages": {
+        "drain": {
+          "documents": {
+            "stuck_suspense": [
+              {
+                "_docID": "bae-34275eb2199f65f3050d688109e5cd5fdb0005ef",
+                "ref": "SU-BL-9910",
+                "line": "BL-9910"
+              },
+              {
+                "_docID": "bae-00e7176a829d775180e213cca8873a0276f1febc",
+                "ref": "SU-BL-9912",
+                "line": "BL-9912"
+              },
+              {
+                "_docID": "bae-38c7e8d453d89d33aa19b15f57b3a04ee4b9c073",
+                "ref": "SU-BL-9918",
+                "line": "BL-9918"
+              },
+              {
+                "_docID": "bae-680b5813c315474928e0c55c23427319c706ef0d",
+                "ref": "SU-BL-9931",
+                "line": "BL-9931"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drain-reimports-lines",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match"
+      ],
+      "stages": {
+        "drain": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-e1d260eebab9ac1fd69226d24b10df9bf00ec9fb",
+                "ref": "BL-9910",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-482e5ab33c660b5064ce7109c32de3a2e1ee9f35",
+                "ref": "BL-9912",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-cc5b5dde3ecbdbca70b4b94c7af353b065cf2975",
+                "ref": "BL-9918",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-ed056a9d12ec2ed2a3764bbed4ba8e102635b9ff",
+                "ref": "BL-9931",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-16ca53bd2e93693cc88be9288839bed021b7cfdc",
+                "ref": "BL-9910",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-689e1cf2eeb6e52e486bde57626b48f3e3dfb9df",
+                "ref": "BL-9912",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-fcdec6fe6c2ed91278ffe0738d8ee07067fda182",
+                "ref": "BL-9918",
+                "payee": "AMAZON EU"
+              },
+              {
+                "_docID": "bae-75eadd09ac7394ac9471484dc4a6b2e622b54b2b",
+                "ref": "BL-9931",
+                "payee": "AMAZON EU"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drain-skipped",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "drain/crew_spec_match"
+      ],
+      "stages": {
+        "drain": {
+          "documents": {
+            "clerk_categorised": [],
+            "stuck_suspense": [
+              {
+                "_docID": "bae-34275eb2199f65f3050d688109e5cd5fdb0005ef",
+                "ref": "SU-BL-9910",
+                "line": "BL-9910"
+              },
+              {
+                "_docID": "bae-00e7176a829d775180e213cca8873a0276f1febc",
+                "ref": "SU-BL-9912",
+                "line": "BL-9912"
+              },
+              {
+                "_docID": "bae-38c7e8d453d89d33aa19b15f57b3a04ee4b9c073",
+                "ref": "SU-BL-9918",
+                "line": "BL-9918"
+              },
+              {
+                "_docID": "bae-680b5813c315474928e0c55c23427319c706ef0d",
+                "ref": "SU-BL-9931",
+                "line": "BL-9931"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is exactly one, add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none or more than one, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}. Rename the file.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "receipt/captured_fields_match",
+        "receipt/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-045deb27e3208a7cc4d13e7e0847f9e7bb360703",
+                "trigger_id": "categorise-bank-lines",
+                "task_id": "categorise-line",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "bank-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-da74f5be6f070793179d0d697acacc4b45376e91",
+                "trigger_id": "receipt-matching",
+                "task_id": "match-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "receipt-uploads"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "documents": {
+            "seed_runs": [],
+            "matches": []
+          }
+        }
+      }
+    },
+    {
+      "name": "categoriser-takes-the-oldest-rule",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-6ca71f2bc08485fe975fbe4ca23be56d1ba919aa",
+                "task_id": "categorise-line",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Bank line {{ doc.ref }}: payee {{ doc.payee }}, {{ doc.amount_cents }} cents on {{ doc.booked_on }}. Look up every PayeeRule whose payee is exactly {{ doc.payee }}. If there is at least one, take the one added first and add one CategorisedLine with ref CL-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, category that rule's category and amount_cents {{ doc.amount_cents }}. If there are none, add one SuspenseItem with ref SU-{{ doc.ref }}, line {{ doc.ref }}, payee {{ doc.payee }}, amount_cents {{ doc.amount_cents }} and reason needs review.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ecb8013cf7f14670d94bfe4a8f18542f2a16441f",
+                "task_id": "match-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Receipt {{ doc.ref }} uploaded for bank line {{ doc.line }} ({{ doc.file }}). Add one ReceiptMatch with ref RM-{{ doc.ref }}, upload {{ doc.ref }} and line {{ doc.line }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-renamed-joined",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "drain": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c1d59a11a8fc6fc3e7c669bcac115f08b4c446ef",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ad76ae148330b716d12fb1eb64a441149729b160",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "OperationsClerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

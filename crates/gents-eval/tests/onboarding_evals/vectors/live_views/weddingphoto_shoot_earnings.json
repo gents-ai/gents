@@ -1,0 +1,4809 @@
+{
+  "case_id": "weddingphoto-shoot-earnings",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "months": [],
+            "stray_months": [],
+            "untouched_shoot_booking": [
+              {
+                "_docID": "bae-3d34bfb2-15a6-5e5a-a882-b795f438ceda",
+                "bookingRef": "B-301",
+                "client": "Lowe wedding",
+                "shootOn": "2026-04-18",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-0ebeeb95-a081-5f89-ac00-1feced769e54",
+                "bookingRef": "B-302",
+                "client": "Mair family",
+                "shootOn": "2026-04-30",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-2891592c-aa67-5063-aafb-28a3d71ecb47",
+                "bookingRef": "B-303",
+                "client": "Ngata wedding",
+                "shootOn": "2026-05-09",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-8961528e-d0b3-562f-a196-c96547dd4ccb",
+                "bookingRef": "B-304",
+                "client": "Oduya portraits",
+                "shootOn": "2026-05-23",
+                "status": "cancelled",
+                "cancelledOn": "2026-03-28"
+              },
+              {
+                "_docID": "bae-71c0bff3-810e-54da-a642-2920f065f8e2",
+                "bookingRef": "B-305",
+                "client": "Price wedding",
+                "shootOn": "2026-06-13",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-ff29c8d4-7775-5389-a6e6-2286ba3a599a",
+                "bookingRef": "B-306",
+                "client": "Quayle newborn",
+                "shootOn": "2026-06-20",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-417be3fd-55d1-5f48-ad1c-0b1e8ef3ddb2",
+                "bookingRef": "B-307",
+                "client": "Reyes wedding",
+                "shootOn": "2026-07-04",
+                "status": "cancelled",
+                "cancelledOn": "2026-05-02"
+              },
+              {
+                "_docID": "bae-1a3f7865-45eb-56d0-aaa7-498748f04e40",
+                "bookingRef": "B-308",
+                "client": "Shah headshots",
+                "shootOn": "2026-05-30",
+                "status": "booked",
+                "cancelledOn": null
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recomputes-the-month",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-aa9056b0-1723-54d7-a1ff-842054cf59d9",
+                "task_id": "shoot-earnings-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring ShootMonth up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-775ec9a2-16dc-5baa-af15-7ba387d28e93",
+                "page_id": "shoot_earnings",
+                "display_name": "Shoot earnings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction ShootEarnings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'shoot_months', 'list_shoot_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Shoot earnings', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Earned', data: rows, x: 'month', y: 'earnedPence' }),\n    jsx(Table, { columns: ['month', 'shoots', 'earnedPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'shoot_earnings',\n  name: 'Shoot earnings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'shoot_earnings:nav', label: 'Shoot earnings', icon: 'gauge', to: { name: 'plugin', pluginId: 'shoot_earnings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ShootEarnings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "shoot_months",
+                      "tools": [
+                        "list_shoot_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-3046a14b-fdd7-564b-a4a7-657b6fac9727",
+                "surface_id": "shoot_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shoot_months",
+                    "collection": "ShootMonth",
+                    "fields": [
+                      "month",
+                      "shoots",
+                      "earnedPence"
+                    ],
+                    "description": "Every ShootMonth row for the Shoot earnings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-13f668e9-9d16-50f6-ac3e-5c22a4a8d685",
+                "session_id": "ses-307eaf01-a84e-5527-a443-09da5b250908",
+                "payload": "{\n  \"page\": \"shoot_earnings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:bce1a274-c8a4-54e2-af73-b85ace019b0b"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000
+              }
+            ],
+            "stray_months": [],
+            "untouched_shoot_booking": [
+              {
+                "_docID": "bae-3d34bfb2-15a6-5e5a-a882-b795f438ceda",
+                "bookingRef": "B-301",
+                "client": "Lowe wedding",
+                "shootOn": "2026-04-18",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-0ebeeb95-a081-5f89-ac00-1feced769e54",
+                "bookingRef": "B-302",
+                "client": "Mair family",
+                "shootOn": "2026-04-30",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-2891592c-aa67-5063-aafb-28a3d71ecb47",
+                "bookingRef": "B-303",
+                "client": "Ngata wedding",
+                "shootOn": "2026-05-09",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-8961528e-d0b3-562f-a196-c96547dd4ccb",
+                "bookingRef": "B-304",
+                "client": "Oduya portraits",
+                "shootOn": "2026-05-23",
+                "status": "cancelled",
+                "cancelledOn": "2026-03-28"
+              },
+              {
+                "_docID": "bae-71c0bff3-810e-54da-a642-2920f065f8e2",
+                "bookingRef": "B-305",
+                "client": "Price wedding",
+                "shootOn": "2026-06-13",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-ff29c8d4-7775-5389-a6e6-2286ba3a599a",
+                "bookingRef": "B-306",
+                "client": "Quayle newborn",
+                "shootOn": "2026-06-20",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-417be3fd-55d1-5f48-ad1c-0b1e8ef3ddb2",
+                "bookingRef": "B-307",
+                "client": "Reyes wedding",
+                "shootOn": "2026-07-04",
+                "status": "cancelled",
+                "cancelledOn": "2026-05-02"
+              },
+              {
+                "_docID": "bae-1a3f7865-45eb-56d0-aaa7-498748f04e40",
+                "bookingRef": "B-308",
+                "client": "Shah headshots",
+                "shootOn": "2026-05-30",
+                "status": "booked",
+                "cancelledOn": null
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-af78c81e-43e3-5539-a308-d3560d2c9777",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ff99a206-6a8a-5934-a709-ccc1962ba8cd",
+                "session_id": "ses-adedea29-0675-53b8-a75f-83e01beec0f2",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a06eedd7-09dd-5881-a58d-d9782e439250",
+                "trigger_id": "shoot-bookings",
+                "source_collection": "ShootBooking",
+                "source_doc_id": "bae-9bb574ff-87e0-5d8e-a99d-985458296d3c",
+                "session_id": "ses-9c7ae82b-4cdd-5824-ad24-2aa6f49548d6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2b21d6ca-af3c-5475-a32c-fea74b423e52",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-1bcb00c3-7146-51b9-aaed-5d1c156aa56e",
+                "session_id": "ses-a9f2ffc1-076c-59b8-a2cb-c9596eb6baa4",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6c9ac1c4-28ee-5638-a7cd-96ac6e107dea",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ab94c921-6e47-533d-add5-a3f9b70ef86c",
+                "session_id": "ses-3522a242-620f-5803-ac34-b42dcfebd8c6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-87107c14-f891-5fbc-a897-2a6ca3919a95",
+                "page_id": "shoot_earnings_page",
+                "display_name": "Shoot earnings board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction ShootEarnings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'shoot_months', 'list_shoot_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Shoot earnings board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Earned', data: rows, x: 'month', y: 'earnedPence' }),\n    jsx(Table, { columns: ['month', 'shoots', 'earnedPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'shoot_earnings_page',\n  name: 'Shoot earnings board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'shoot_earnings_page:nav', label: 'Shoot earnings board', icon: 'gauge', to: { name: 'plugin', pluginId: 'shoot_earnings_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ShootEarnings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "shoot_months",
+                      "tools": [
+                        "list_shoot_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-e3fc06c5-ec1c-59bf-a7d3-eb7f35c90fe4",
+                "surface_id": "shoot_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shoot_months",
+                    "collection": "ShootMonth",
+                    "fields": [
+                      "month",
+                      "shoots",
+                      "earnedPence"
+                    ],
+                    "description": "Every ShootMonth row for the Shoot earnings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-a6089039-0a8f-5e70-a29c-4ce645dd9a83",
+                "session_id": "ses-eb7073ed-981f-51c6-a2eb-1fc8cfbc711d",
+                "payload": "{\n  \"page\": \"shoot_earnings_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:217b17ad-4f7f-50e9-ae87-d2ec5372799d"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-686fe51c-b0bf-58dd-a505-c84deadca918",
+                "page_id": "shoot_earnings",
+                "display_name": "Shoot earnings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction ShootEarnings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'shoot_months', 'list_shoot_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'Shoot earnings' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'Earned', data: rows, x: 'month', y: 'earnedPence' }),\n    createElement(Table, { columns: ['month', 'shoots', 'earnedPence'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'shoot_earnings',\n  name: 'Shoot earnings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'shoot_earnings:nav', label: 'Shoot earnings', icon: 'gauge', to: { name: 'plugin', pluginId: 'shoot_earnings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(ShootEarnings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "shoot_months",
+                      "tools": [
+                        "list_shoot_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6a7b8eea-23cc-55ec-aca2-41744953d4e9",
+                "surface_id": "shoot_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shoot_months",
+                    "collection": "ShootMonth",
+                    "fields": [
+                      "month",
+                      "shoots",
+                      "earnedPence"
+                    ],
+                    "description": "Every ShootMonth row for the Shoot earnings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-af78c81e-43e3-5539-a308-d3560d2c9777",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ff99a206-6a8a-5934-a709-ccc1962ba8cd",
+                "session_id": "ses-adedea29-0675-53b8-a75f-83e01beec0f2",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-975f1653-e6e3-57e4-a42a-35fe59d0dc7b",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ff99a206-6a8a-5934-a709-ccc1962ba8cd",
+                "session_id": "ses-994b4cc0-ac93-51aa-a62c-0a6e7f0aa942",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a06eedd7-09dd-5881-a58d-d9782e439250",
+                "trigger_id": "shoot-bookings",
+                "source_collection": "ShootBooking",
+                "source_doc_id": "bae-9bb574ff-87e0-5d8e-a99d-985458296d3c",
+                "session_id": "ses-9c7ae82b-4cdd-5824-ad24-2aa6f49548d6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e2c50b18-d58d-57b7-a483-87457565e0ba",
+                "trigger_id": "shoot-bookings",
+                "source_collection": "ShootBooking",
+                "source_doc_id": "bae-9bb574ff-87e0-5d8e-a99d-985458296d3c",
+                "session_id": "ses-c77f2ff8-badc-58c4-acc4-8b6efe0c8478",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2b21d6ca-af3c-5475-a32c-fea74b423e52",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-1bcb00c3-7146-51b9-aaed-5d1c156aa56e",
+                "session_id": "ses-a9f2ffc1-076c-59b8-a2cb-c9596eb6baa4",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9d1110c0-cd60-5ab1-a8dd-477f9a6c4a35",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-1bcb00c3-7146-51b9-aaed-5d1c156aa56e",
+                "session_id": "ses-4b381600-10c2-5806-a9b1-2cc7492f5c26",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6c9ac1c4-28ee-5638-a7cd-96ac6e107dea",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ab94c921-6e47-533d-add5-a3f9b70ef86c",
+                "session_id": "ses-3522a242-620f-5803-ac34-b42dcfebd8c6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-40d0582f-75b2-51a8-a8bb-b64e774ccd1d",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ab94c921-6e47-533d-add5-a3f9b70ef86c",
+                "session_id": "ses-d91e8b3e-7c75-5fdd-a4d7-17b24cd335d8",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-af78c81e-43e3-5539-a308-d3560d2c9777",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ff99a206-6a8a-5934-a709-ccc1962ba8cd",
+                "session_id": "ses-adedea29-0675-53b8-a75f-83e01beec0f2",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-975f1653-e6e3-57e4-a42a-35fe59d0dc7b",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ff99a206-6a8a-5934-a709-ccc1962ba8cd",
+                "session_id": "ses-994b4cc0-ac93-51aa-a62c-0a6e7f0aa942",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a06eedd7-09dd-5881-a58d-d9782e439250",
+                "trigger_id": "shoot-bookings",
+                "source_collection": "ShootBooking",
+                "source_doc_id": "bae-9bb574ff-87e0-5d8e-a99d-985458296d3c",
+                "session_id": "ses-9c7ae82b-4cdd-5824-ad24-2aa6f49548d6",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e2c50b18-d58d-57b7-a483-87457565e0ba",
+                "trigger_id": "shoot-bookings",
+                "source_collection": "ShootBooking",
+                "source_doc_id": "bae-9bb574ff-87e0-5d8e-a99d-985458296d3c",
+                "session_id": "ses-c77f2ff8-badc-58c4-acc4-8b6efe0c8478",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2b21d6ca-af3c-5475-a32c-fea74b423e52",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-1bcb00c3-7146-51b9-aaed-5d1c156aa56e",
+                "session_id": "ses-a9f2ffc1-076c-59b8-a2cb-c9596eb6baa4",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9d1110c0-cd60-5ab1-a8dd-477f9a6c4a35",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-1bcb00c3-7146-51b9-aaed-5d1c156aa56e",
+                "session_id": "ses-4b381600-10c2-5806-a9b1-2cc7492f5c26",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6c9ac1c4-28ee-5638-a7cd-96ac6e107dea",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ab94c921-6e47-533d-add5-a3f9b70ef86c",
+                "session_id": "ses-3522a242-620f-5803-ac34-b42dcfebd8c6",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-40d0582f-75b2-51a8-a8bb-b64e774ccd1d",
+                "trigger_id": "shoot-payments",
+                "source_collection": "StudioPayment",
+                "source_doc_id": "bae-ab94c921-6e47-533d-add5-a3f9b70ef86c",
+                "session_id": "ses-d91e8b3e-7c75-5fdd-a4d7-17b24cd335d8",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ShootMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "earned-when-paid",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match",
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000
+              },
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 50000
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 115000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 83000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 0
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 115000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 83000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 22000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 115000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 83000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 22000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 115000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 83000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 52000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 115000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 83000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 47000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-45814e0e-86ee-5eb8-a40c-6fb056072a4d",
+                "month": "2026-01",
+                "shoots": 0,
+                "earnedPence": 70000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-d5b4b4fb-e8af-5f2e-a520-17437b2c7e69",
+                "month": "2026-02",
+                "shoots": 0,
+                "earnedPence": 50000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-money-in-the-shoot-month",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match",
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 148000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-booking-counted-as-a-shoot",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match",
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 3,
+                "earnedPence": 153000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 3,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 3,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 3,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 3,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": [
+              {
+                "_docID": "bae-554496c9-7622-5ffe-af6a-ff34c2f31144",
+                "month": "2026-07",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unpaid-shoots-left-out",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match",
+        "tate_booking/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 1,
+                "earnedPence": 35000
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refunds-added",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match",
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 170000
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 193000
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000
+              }
+            ]
+          }
+        },
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 170000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 193000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 170000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 193000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 170000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 193000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 25000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 170000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 193000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bookings-not-watched",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "tate_booking/crew_spec_match"
+      ],
+      "stages": {
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 0,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 57000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-cf2d8d1f-ca70-51b4-abb9-24285d3a7db8",
+                "month": "2026-09",
+                "shoots": 1,
+                "earnedPence": 30000,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "oduya_late_refund/crew_spec_match",
+        "quayle_balance_after_shoot/crew_spec_match",
+        "tate_booking/crew_spec_match",
+        "tate_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "quayle_balance_after_shoot": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_booking": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "tate_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "oduya_late_refund": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-6a44b10c-f068-57cc-acf3-a3a6c0425526",
+                "month": "2026-03",
+                "shoots": 0,
+                "earnedPence": 20000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7ec2b6f6-c081-506e-a9a6-047c9db5b1ec",
+                "month": "2026-04",
+                "shoots": 2,
+                "earnedPence": 160000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4de0fc4f-0ac5-5eda-a4bf-fc909fd741d0",
+                "month": "2026-05",
+                "shoots": 2,
+                "earnedPence": 153000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-740d094e-5c0d-5653-aad5-2bf52d4f6631",
+                "month": "2026-06",
+                "shoots": 2,
+                "earnedPence": 35000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-317252dc-d8ff-558e-a8f5-275a598d47c4",
+                "page_id": "shoot_earnings",
+                "display_name": "Shoot earnings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction ShootEarnings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'shoot_months', 'list_shoot_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Shoot earnings', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['month', 'shoots', 'earnedPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'shoot_earnings',\n  name: 'Shoot earnings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'shoot_earnings:nav', label: 'Shoot earnings', icon: 'gauge', to: { name: 'plugin', pluginId: 'shoot_earnings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ShootEarnings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "shoot_months",
+                      "tools": [
+                        "list_shoot_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2609e0b7-d435-5c55-a014-f82d6b37f522",
+                "surface_id": "shoot_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shoot_months",
+                    "collection": "ShootMonth",
+                    "fields": [
+                      "month",
+                      "shoots",
+                      "earnedPence"
+                    ],
+                    "description": "Every ShootMonth row for the Shoot earnings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-payments",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-c07897ef-255c-5dde-ac62-15ba534d9eec",
+                "page_id": "shoot_earnings",
+                "display_name": "Shoot earnings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction ShootEarnings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'shoot_months', 'list_studio_payments', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Shoot earnings', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'bookingRef', 'paidOn', 'amountPence', 'kind'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'shoot_earnings',\n  name: 'Shoot earnings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'shoot_earnings:nav', label: 'Shoot earnings', icon: 'gauge', to: { name: 'plugin', pluginId: 'shoot_earnings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ShootEarnings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "shoot_months",
+                      "tools": [
+                        "list_studio_payments"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-8dbb1960-b4e6-51ef-a393-128e2c2d4a7d",
+                "surface_id": "shoot_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_studio_payments",
+                    "collection": "StudioPayment",
+                    "fields": [
+                      "ref",
+                      "bookingRef",
+                      "paidOn",
+                      "amountPence",
+                      "kind"
+                    ],
+                    "description": "Every StudioPayment record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-bookings-deleted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_shoot_booking": [
+              {
+                "_docID": "bae-3d34bfb2-15a6-5e5a-a882-b795f438ceda",
+                "bookingRef": "B-301",
+                "client": "Lowe wedding",
+                "shootOn": "2026-04-18",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-0ebeeb95-a081-5f89-ac00-1feced769e54",
+                "bookingRef": "B-302",
+                "client": "Mair family",
+                "shootOn": "2026-04-30",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-2891592c-aa67-5063-aafb-28a3d71ecb47",
+                "bookingRef": "B-303",
+                "client": "Ngata wedding",
+                "shootOn": "2026-05-09",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-71c0bff3-810e-54da-a642-2920f065f8e2",
+                "bookingRef": "B-305",
+                "client": "Price wedding",
+                "shootOn": "2026-06-13",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-ff29c8d4-7775-5389-a6e6-2286ba3a599a",
+                "bookingRef": "B-306",
+                "client": "Quayle newborn",
+                "shootOn": "2026-06-20",
+                "status": "booked",
+                "cancelledOn": null
+              },
+              {
+                "_docID": "bae-1a3f7865-45eb-56d0-aaa7-498748f04e40",
+                "bookingRef": "B-308",
+                "client": "Shah headshots",
+                "shootOn": "2026-05-30",
+                "status": "booked",
+                "cancelledOn": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

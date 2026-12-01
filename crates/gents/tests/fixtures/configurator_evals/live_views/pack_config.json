@@ -22,16 +22,26 @@
       "cases": [
         "./cases/agency_leave_form.json",
         "./cases/aquatics_term_fees.json",
+        "./cases/bookkeeping_tax_quarters.json",
         "./cases/bookshop_monthly_bestsellers.json",
         "./cases/cafe_weekly_takings.json",
+        "./cases/ceramics_card_payouts.json",
         "./cases/cubs_budget_lines.json",
         "./cases/cycling_squad_leaders.json",
+        "./cases/daynursery_funded_minutes.json",
         "./cases/farmgate_pence_retype.json",
+        "./cases/foodbank_gift_aid_claims.json",
         "./cases/gym_membership_bars.json",
+        "./cases/holidaylets_cottage_nights.json",
+        "./cases/languageschool_tutor_ratings.json",
+        "./cases/makerspace_machine_billing.json",
+        "./cases/paddleboard_late_fees.json",
         "./cases/physio_no_show_rates.json",
         "./cases/playhouse_bar_split.json",
+        "./cases/plumbers_job_costing.json",
         "./cases/rooftop_generation_lines.json",
-        "./cases/villagehall_space_rename.json"
+        "./cases/villagehall_space_rename.json",
+        "./cases/weddingphoto_shoot_earnings.json"
       ]
     }
   ]

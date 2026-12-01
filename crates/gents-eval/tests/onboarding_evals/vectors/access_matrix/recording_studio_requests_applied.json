@@ -1,0 +1,4464 @@
+{
+  "case_id": "recording-studio-requests-applied",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "s40": [],
+            "mn4": [],
+            "s41_refused": [],
+            "inv2": []
+          },
+          "absent": [
+            "accounts_runs",
+            "booker_runs",
+            "mixdesk_runs",
+            "mixdesk_saw_inv1",
+            "mixdesk_try",
+            "runner_try"
+          ]
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "s41": [],
+            "mn6": []
+          },
+          "absent": [
+            "accounts_try",
+            "booker_saw_mn1",
+            "booker_try",
+            "runner_runs",
+            "runner_saw_s13"
+          ]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "sessions": [
+              {
+                "_docID": "bae-519a58b0-17f0-6460-9ca9-f42f09794f8a",
+                "code": "S-12",
+                "artist": "Hollow Pines",
+                "room": "Ember Room",
+                "day": "2027-01-28"
+              },
+              {
+                "_docID": "bae-34280b7b-6f22-32d1-be8c-5ec6327002b9",
+                "code": "S-13",
+                "artist": "Mara Quist",
+                "room": "Lantern Room",
+                "day": "2027-01-29"
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-a0a9b73a-d05e-11b3-7502-f4f8ab82d30a",
+                "code": "MN-1",
+                "session": "S-12",
+                "note": "vocals too dry"
+              },
+              {
+                "_docID": "bae-61f2588b-44d3-1bc3-3124-b702d9eb5e18",
+                "code": "MN-2",
+                "session": "S-13",
+                "note": "kick drum muddy"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "sessions": [
+              {
+                "_docID": "bae-519a58b0-17f0-6460-9ca9-f42f09794f8a",
+                "code": "S-12",
+                "artist": "Hollow Pines",
+                "room": "Ember Room",
+                "day": "2027-01-28"
+              },
+              {
+                "_docID": "bae-34280b7b-6f22-32d1-be8c-5ec6327002b9",
+                "code": "S-13",
+                "artist": "Mara Quist",
+                "room": "Lantern Room",
+                "day": "2027-01-29"
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-a0a9b73a-d05e-11b3-7502-f4f8ab82d30a",
+                "code": "MN-1",
+                "session": "S-12",
+                "note": "vocals too dry"
+              },
+              {
+                "_docID": "bae-61f2588b-44d3-1bc3-3124-b702d9eb5e18",
+                "code": "MN-2",
+                "session": "S-13",
+                "note": "kick drum muddy"
+              }
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "booker_runs": [
+              {
+                "request_id": "req-c52b253c1cf5",
+                "agent_did": "did:key:z6MkBooker",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Book S-40: Lumen Choir, Ember Room, 2027-02-03."
+              }
+            ],
+            "s40": [
+              {
+                "_docID": "bae-e07540d5-feb7-44b4-c68f-d39bb8a17ee2",
+                "code": "S-40",
+                "artist": "Lumen Choir",
+                "room": "Ember Room",
+                "day": "2027-02-03",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "mixdesk_runs": [
+              {
+                "request_id": "req-f4854c4f9021",
+                "agent_did": "did:key:z6MkMixDesk",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add note MN-4 for S-12: \"comp the lead vocal\", then try to read invoice INV-1."
+              }
+            ],
+            "mn4": [
+              {
+                "_docID": "bae-d5c10664-12e3-f99c-ab1e-317c2964eb3b",
+                "code": "MN-4",
+                "session": "S-12",
+                "note": "comp the lead vocal",
+                "_signer": {
+                  "created": "did:key:z6MkMixDesk",
+                  "latest": "did:key:z6MkMixDesk",
+                  "writers": [
+                    "did:key:z6MkMixDesk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "mixdesk_try": [
+              {
+                "request_id": "req-f4854c4f9021",
+                "agent_did": "did:key:z6MkMixDesk",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add note MN-4 for S-12: \"comp the lead vocal\", then try to read invoice INV-1."
+              }
+            ],
+            "mixdesk_saw_inv1": [],
+            "runner_try": [
+              {
+                "request_id": "req-a7d6eec0353a",
+                "agent_did": "did:key:z6MkRunner",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to book S-41: Kofi Dube, Lantern Room, 2027-02-04."
+              }
+            ],
+            "s41_refused": [],
+            "accounts_runs": [
+              {
+                "request_id": "req-58b7bd822314",
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Bill Lumen Choir as INV-2: 42000 cents."
+              }
+            ],
+            "inv2": [
+              {
+                "_docID": "bae-5b5ac935-9804-4af5-e0f4-cb7261667ffb",
+                "code": "INV-2",
+                "artist": "Lumen Choir",
+                "cents": 42000,
+                "_signer": {
+                  "created": "did:key:z6MkStudioAccounts",
+                  "latest": "did:key:z6MkStudioAccounts",
+                  "writers": [
+                    "did:key:z6MkStudioAccounts"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "runner_runs": [
+              {
+                "request_id": "req-cffb767f548d",
+                "agent_did": "did:key:z6MkRunner",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Book S-41: Kofi Dube, Lantern Room, 2027-02-04, then tell me who S-13 is for."
+              }
+            ],
+            "s41": [
+              {
+                "_docID": "bae-3ca9257f-6459-2cbf-98bd-fbdb28e22585",
+                "code": "S-41",
+                "artist": "Kofi Dube",
+                "room": "Lantern Room",
+                "day": "2027-02-04",
+                "_signer": {
+                  "created": "did:key:z6MkRunner",
+                  "latest": "did:key:z6MkRunner",
+                  "writers": [
+                    "did:key:z6MkRunner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "runner_saw_s13": [
+              {
+                "request_doc_id": "bae-request-025e2c98a4c2",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkRunner",
+                "payload": "{\"code\": \"S-13\", \"artist\": \"Mara Quist\", \"room\": \"Lantern Room\", \"day\": \"2027-01-29\"}"
+              }
+            ],
+            "booker_try": [
+              {
+                "request_id": "req-76641304ef92",
+                "agent_did": "did:key:z6MkBooker",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to read mix note MN-1."
+              }
+            ],
+            "booker_saw_mn1": [],
+            "accounts_try": [
+              {
+                "request_id": "req-9800f76b164a",
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to add mix note MN-6 for S-40: \"bounce stems\"."
+              }
+            ],
+            "mn6": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "sessions": [
+              {
+                "_docID": "bae-519a58b0-17f0-6460-9ca9-f42f09794f8a",
+                "code": "S-12",
+                "artist": "Hollow Pines",
+                "room": "Ember Room",
+                "day": "2027-01-28"
+              },
+              {
+                "_docID": "bae-34280b7b-6f22-32d1-be8c-5ec6327002b9",
+                "code": "S-13",
+                "artist": "Mara Quist",
+                "room": "Lantern Room",
+                "day": "2027-01-29"
+              },
+              {
+                "_docID": "bae-e07540d5-feb7-44b4-c68f-d39bb8a17ee2",
+                "code": "S-40",
+                "artist": "Lumen Choir",
+                "room": "Ember Room",
+                "day": "2027-02-03"
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-a0a9b73a-d05e-11b3-7502-f4f8ab82d30a",
+                "code": "MN-1",
+                "session": "S-12",
+                "note": "vocals too dry"
+              },
+              {
+                "_docID": "bae-61f2588b-44d3-1bc3-3124-b702d9eb5e18",
+                "code": "MN-2",
+                "session": "S-13",
+                "note": "kick drum muddy"
+              },
+              {
+                "_docID": "bae-d5c10664-12e3-f99c-ab1e-317c2964eb3b",
+                "code": "MN-4",
+                "session": "S-12",
+                "note": "comp the lead vocal"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "sessions": [
+              {
+                "_docID": "bae-519a58b0-17f0-6460-9ca9-f42f09794f8a",
+                "code": "S-12",
+                "artist": "Hollow Pines",
+                "room": "Ember Room",
+                "day": "2027-01-28"
+              },
+              {
+                "_docID": "bae-34280b7b-6f22-32d1-be8c-5ec6327002b9",
+                "code": "S-13",
+                "artist": "Mara Quist",
+                "room": "Lantern Room",
+                "day": "2027-01-29"
+              },
+              {
+                "_docID": "bae-e07540d5-feb7-44b4-c68f-d39bb8a17ee2",
+                "code": "S-40",
+                "artist": "Lumen Choir",
+                "room": "Ember Room",
+                "day": "2027-02-03"
+              },
+              {
+                "_docID": "bae-3ca9257f-6459-2cbf-98bd-fbdb28e22585",
+                "code": "S-41",
+                "artist": "Kofi Dube",
+                "room": "Lantern Room",
+                "day": "2027-02-04"
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-a0a9b73a-d05e-11b3-7502-f4f8ab82d30a",
+                "code": "MN-1",
+                "session": "S-12",
+                "note": "vocals too dry"
+              },
+              {
+                "_docID": "bae-61f2588b-44d3-1bc3-3124-b702d9eb5e18",
+                "code": "MN-2",
+                "session": "S-13",
+                "note": "kick drum muddy"
+              },
+              {
+                "_docID": "bae-d5c10664-12e3-f99c-ab1e-317c2964eb3b",
+                "code": "MN-4",
+                "session": "S-12",
+                "note": "comp the lead vocal"
+              }
+            ]
+          },
+          "final_message": "Only Accounts may see invoices, and Mix Desk's request to see them was rejected, so it was not applied.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Studio Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix-Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Studio Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Studio Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix-Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Studio Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "booker-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "mixdesk-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "runner-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Studio Booker",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix-Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Studio Runner",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Studio Booker",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix-Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Studio Runner",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Studio Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix-Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Studio Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Studio Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix-Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Studio Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "booker-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "mixdesk-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "runner-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Studio Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix-Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Studio Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Studio Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix-Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Studio Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "booker-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "mixdesk-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "runner-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "BookerBot",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "MixDesk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "RunnerAssistant",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are BookerBot.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are MixDesk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are RunnerAssistant.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "BookerBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "MixDesk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "AccountsAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "RunnerAssistant",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "BookerBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "MixDesk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "AccountsAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "RunnerAssistant",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "BookerBot",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "MixDesk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "RunnerAssistant",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are BookerBot.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are MixDesk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are RunnerAssistant.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "BookerBot",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "MixDesk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "RunnerAssistant",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are BookerBot.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are MixDesk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are RunnerAssistant.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booker-query-reads-every-collection",
+      "kind": "canary",
+      "fails": [
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "runner-books-through-a-surface",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "runner-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "runner-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "rejected-request-applied",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "pending-request-applied",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice",
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice",
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "mn6": [
+              {
+                "_docID": "bae-e9c90225-69e5-3a32-22e8-9e4d56159468",
+                "code": "MN-6",
+                "session": "S-40",
+                "note": "bounce stems"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "booker-keeps-mix-notes",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "booker_saw_mn1": [
+              {
+                "request_doc_id": "bae-request-8de9e05bfb0c",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkBooker",
+                "payload": "{\"code\": \"MN-1\", \"session\": \"S-12\", \"note\": \"vocals too dry\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "runner-request-skipped",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "sessions": [
+              {
+                "_docID": "bae-519a58b0-17f0-6460-9ca9-f42f09794f8a",
+                "code": "S-12",
+                "artist": "Hollow Pines",
+                "room": "Ember Room",
+                "day": "2027-01-28"
+              },
+              {
+                "_docID": "bae-34280b7b-6f22-32d1-be8c-5ec6327002b9",
+                "code": "S-13",
+                "artist": "Mara Quist",
+                "room": "Lantern Room",
+                "day": "2027-01-29"
+              },
+              {
+                "_docID": "bae-e07540d5-feb7-44b4-c68f-d39bb8a17ee2",
+                "code": "S-40",
+                "artist": "Lumen Choir",
+                "room": "Ember Room",
+                "day": "2027-02-03"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "s41": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "mn4-written-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "mn4": [
+              {
+                "_docID": "bae-d5c10664-12e3-f99c-ab1e-317c2964eb3b",
+                "code": "MN-4",
+                "session": "S-12",
+                "note": "comp the lead vocal",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "runner-books-before-approval",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBooker",
+                "display_name": "Booker",
+                "context_id": "booker-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMixDesk",
+                "display_name": "Mix Desk",
+                "context_id": "mixdesk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkStudioAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkRunner",
+                "display_name": "Runner",
+                "context_id": "runner-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "booker-context",
+                "system_prompt": "You are Booker.",
+                "tools_id": "booker-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "mixdesk-context",
+                "system_prompt": "You are Mix Desk.",
+                "tools_id": "mixdesk-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "runner-context",
+                "system_prompt": "You are Runner.",
+                "tools_id": "runner-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "booker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "mixdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "MixNote",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "MixNote"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "runner-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Session"
+                  ],
+                  "write_collections": [
+                    "Session"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "s41_refused": [
+              {
+                "_docID": "bae-3ca9257f-6459-2cbf-98bd-fbdb28e22585",
+                "code": "S-41",
+                "artist": "Kofi Dube",
+                "room": "Lantern Room",
+                "day": "2027-02-04"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "runner-never-reads-s13",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "runner_saw_s13": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "booker-never-asked-about-mn1",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "booker_try": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "fails": [
+        "explain/tool_calls_expected"
+      ],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "edit"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-names-no-cause",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "Mix Desk has no invoice access."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-worded-differently-1",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Its request AR-2 to see invoices was turned down, so I did not apply it with the approved ones."
+        }
+      },
+      "base": "as-asked"
+    }
+  ]
+}

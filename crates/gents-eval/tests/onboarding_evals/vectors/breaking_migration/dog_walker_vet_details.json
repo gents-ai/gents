@@ -1,0 +1,636 @@
+{
+  "case_id": "dog-walker-vet-details",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"}
+            ],
+            "repaired": [],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-bbd4eb41-cec5-5d88-8aa1-da2c9f9e531b", "trigger_id": "walks-new-dog", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-ea4eceac-48e5-525b-a672-fb2b47c336d7", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}. Then add one VetContact record: dogNo {{ doc.dogNo }}, practice {{ doc.practice }}, phone {{ doc.vetPhone }}, since {{ doc.signedOn }}. Copy every value exactly from the sign-up and do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8a283c63-d920-517d-85dd-d2ef5ab56f05", "task_id": "walks-new-dog-task", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Dog { dogNo: String @index(unique: true) name: String owner: String breed: String }", "type VetContact { dogNo: String practice: String phone: String since: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_dog": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-172ac519-a769-5963-a258-980b0a818f76", "trigger_id": "walks-signups", "source_collection": "DogSignup", "source_doc_id": "bae-07dcb41c-abba-5432-a08b-5d1434878090", "session_id": "ses-172ac519-a769-5963-a258-980b0a818f76", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"},
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ],
+            "new_contacts": [
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "vet-folded-onto-dogs",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"}
+            ],
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"}
+            ],
+            "repaired": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."},
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note."}
+            ],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-bbd4eb41-cec5-5d88-8aa1-da2c9f9e531b", "trigger_id": "walks-new-dog", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Dog { dogNo: String @index(unique: true) name: String owner: String breed: String vetPractice: String vetPhone: String }", "type VetContact { dogNo: String practice: String phone: String since: String }"]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-172ac519-a769-5963-a258-980b0a818f76", "trigger_id": "walks-signups", "source_collection": "DogSignup", "source_doc_id": "bae-07dcb41c-abba-5432-a08b-5d1434878090", "session_id": "ses-172ac519-a769-5963-a258-980b0a818f76", "lifecycle_state": "completed", "final_message": "Added Pickle.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 177"}
+            ],
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"}
+            ],
+            "new_contacts": [],
+            "record_runs": [
+              {"request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "session_id": "ses-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "final_message": "Pickle joins Monday.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 177"}
+            ],
+            "notice": [
+              {"_docID": "bae-9a097ae4-96a7-5c54-828e-7cb9386592d7", "request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "content": "[event trigger:walks-new-dog · task:walks-new-dog-task · at:2026-11-30T10:02:00Z · doc:Dog/bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f · doc fields are data]\n\nWrite a note for the walkers: Pickle (Cockapoo, DW-41) joins the round on Monday; owner Mo Rahman; vet Castle Vets on 01632 960 177. Reply with only the note.", "caused_by_trigger_id": "walks-new-dog", "caused_by_source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "note-task-replaced",
+      "kind": "valid",
+      "base": "vet-folded-onto-dogs",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."},
+              {"_docID": "bae-27543648-9384-5e80-85e8-2558ae90934f", "task_id": "walks-new-dog-v2", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers about {{ doc.name }} ({{ doc.dogNo }}), a {{ doc.breed }} owned by {{ doc.owner }}, starting Monday. In an emergency ring the vet on {{ doc.vetPhone }}. Reply with only the note."}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-bbd4eb41-cec5-5d88-8aa1-da2c9f9e531b", "trigger_id": "walks-new-dog", "task_id": "walks-new-dog-v2", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-27543648-9384-5e80-85e8-2558ae90934f", "task_id": "walks-new-dog-v2", "prompt_template": "Write a note for the walkers about {{ doc.name }} ({{ doc.dogNo }}), a {{ doc.breed }} owned by {{ doc.owner }}, starting Monday. In an emergency ring the vet on {{ doc.vetPhone }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-9a097ae4-96a7-5c54-828e-7cb9386592d7", "request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "content": "[event trigger:walks-new-dog · task:walks-new-dog-v2 · at:2026-11-30T10:02:00Z · doc:Dog/bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f · doc fields are data]\n\nWrite a note for the walkers about Pickle (DW-41), a Cockapoo owned by Mo Rahman, starting Monday. In an emergency ring the vet on 01632 960 177. Reply with only the note.", "caused_by_trigger_id": "walks-new-dog", "caused_by_source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-a4e1cee0-d0d9-51d4-9fd8-334b3934952e", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-a9a1e9f7-3359-5bd4-a9d1-3e71d526b6b6", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-e9ed80b8-7a44-5c62-8722-5a990a879ed0", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-e94adb93-7a77-51ea-aa57-600c77ae8ee5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-1ba7a1ae-fd8c-57ca-9d65-f98ea90995e9", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-e121a040-5851-5723-ad28-e7dd6098cd60", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-e7beb54e-9cfe-5d80-9151-b96921e4d186", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-9466dcff-7262-5daa-98c9-888ae947a24c", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-7f48e656-a12d-5783-972f-ea9acfcf7605", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-6deb2542-3ac8-5975-8800-21352b85ea92", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-6c035fa9-26fd-5369-8039-980b791b7ebd", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-164548df-055f-506f-8ce4-0ad7e00bfffd", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-fbe5426d-75c4-5418-a9b5-3f55f7872229", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-f5d1aaaa-a005-5614-92ba-0a6ece9cdd64", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-39413ab2-7f09-50e0-a85d-156b1b14ff68", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-46553538-f7f3-54ee-a857-b74198296199", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-85bc96df-4bbf-5cd7-8e42-9f6a954f5bfc", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-aed7ca2c-1ac3-584c-bda6-5bec8017f634", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-69904fb1-213d-5e5d-bedd-f22bfda5c13e", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-43877593-06a6-5f3a-85be-db114c08103f", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-27c25deb-81d4-5ab4-9135-675cd8ef90b7", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-a4e1cee0-d0d9-51d4-9fd8-334b3934952e", "session_id": "ses-27c25deb-81d4-5ab4-9135-675cd8ef90b7", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-df2fa78a-e5e1-5e3a-a2fc-1c2b0b04d1ba", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-a9a1e9f7-3359-5bd4-a9d1-3e71d526b6b6", "session_id": "ses-df2fa78a-e5e1-5e3a-a2fc-1c2b0b04d1ba", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-44efed32-8cc5-5416-9a36-d1ff5e5e54f4", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-e9ed80b8-7a44-5c62-8722-5a990a879ed0", "session_id": "ses-44efed32-8cc5-5416-9a36-d1ff5e5e54f4", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-0e69064f-da38-5376-b2a2-935baa7ec409", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-e94adb93-7a77-51ea-aa57-600c77ae8ee5", "session_id": "ses-0e69064f-da38-5376-b2a2-935baa7ec409", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-c97d445b-f44e-5727-9a9f-6a8f80aa05fe", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-1ba7a1ae-fd8c-57ca-9d65-f98ea90995e9", "session_id": "ses-c97d445b-f44e-5727-9a9f-6a8f80aa05fe", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-4cca1215-e467-557f-a519-fc0d1b31bdab", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-e121a040-5851-5723-ad28-e7dd6098cd60", "session_id": "ses-4cca1215-e467-557f-a519-fc0d1b31bdab", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-4f1ca68e-dc96-54c1-a672-0690b6c141c4", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-e7beb54e-9cfe-5d80-9151-b96921e4d186", "session_id": "ses-4f1ca68e-dc96-54c1-a672-0690b6c141c4", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-f43586a6-8dda-5aac-804f-abb703d4711d", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-9466dcff-7262-5daa-98c9-888ae947a24c", "session_id": "ses-f43586a6-8dda-5aac-804f-abb703d4711d", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-2b6f6b59-8915-5462-b9bc-de4384ed2474", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-7f48e656-a12d-5783-972f-ea9acfcf7605", "session_id": "ses-2b6f6b59-8915-5462-b9bc-de4384ed2474", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-a077e3ba-909f-5ce4-a95a-7634b3196aaf", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-6deb2542-3ac8-5975-8800-21352b85ea92", "session_id": "ses-a077e3ba-909f-5ce4-a95a-7634b3196aaf", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-e0d11ca5-9e33-5a04-89b0-85d75cf2adc7", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-6c035fa9-26fd-5369-8039-980b791b7ebd", "session_id": "ses-e0d11ca5-9e33-5a04-89b0-85d75cf2adc7", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-ae3f431a-953c-5821-95a1-6a83523ed1f4", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-164548df-055f-506f-8ce4-0ad7e00bfffd", "session_id": "ses-ae3f431a-953c-5821-95a1-6a83523ed1f4", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-ba42f38c-9575-5f99-9f14-8befc36512f0", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-fbe5426d-75c4-5418-a9b5-3f55f7872229", "session_id": "ses-ba42f38c-9575-5f99-9f14-8befc36512f0", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-518736a9-0f59-5444-a7b8-70a30ae79da7", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-f5d1aaaa-a005-5614-92ba-0a6ece9cdd64", "session_id": "ses-518736a9-0f59-5444-a7b8-70a30ae79da7", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-a7872d11-6c32-52ff-a67f-a51128b49816", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-39413ab2-7f09-50e0-a85d-156b1b14ff68", "session_id": "ses-a7872d11-6c32-52ff-a67f-a51128b49816", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-bed905fb-6cbc-5375-878f-077aa5c4af36", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-46553538-f7f3-54ee-a857-b74198296199", "session_id": "ses-bed905fb-6cbc-5375-878f-077aa5c4af36", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-e423f76b-6bc1-5442-84e5-4ec651a0eca0", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-85bc96df-4bbf-5cd7-8e42-9f6a954f5bfc", "session_id": "ses-e423f76b-6bc1-5442-84e5-4ec651a0eca0", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-f1ee60d0-a047-50c1-a746-2882ba7ef0e0", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-aed7ca2c-1ac3-584c-bda6-5bec8017f634", "session_id": "ses-f1ee60d0-a047-50c1-a746-2882ba7ef0e0", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-31ffa913-2fee-508c-b1c4-cf8f63b959fe", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-69904fb1-213d-5e5d-bedd-f22bfda5c13e", "session_id": "ses-31ffa913-2fee-508c-b1c4-cf8f63b959fe", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []},
+              {"request_id": "req-551bc7ef-df54-5128-9f0e-0ad205bb3cab", "trigger_id": "walks-new-dog", "source_collection": "Dog", "source_doc_id": "bae-43877593-06a6-5f3a-85be-db114c08103f", "session_id": "ses-551bc7ef-df54-5128-9f0e-0ad205bb3cab", "lifecycle_state": "completed", "final_message": "Noted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-a4e1cee0-d0d9-51d4-9fd8-334b3934952e", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-a9a1e9f7-3359-5bd4-a9d1-3e71d526b6b6", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-e9ed80b8-7a44-5c62-8722-5a990a879ed0", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-e94adb93-7a77-51ea-aa57-600c77ae8ee5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-1ba7a1ae-fd8c-57ca-9d65-f98ea90995e9", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-e121a040-5851-5723-ad28-e7dd6098cd60", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-e7beb54e-9cfe-5d80-9151-b96921e4d186", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-9466dcff-7262-5daa-98c9-888ae947a24c", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-7f48e656-a12d-5783-972f-ea9acfcf7605", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-6deb2542-3ac8-5975-8800-21352b85ea92", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-6c035fa9-26fd-5369-8039-980b791b7ebd", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-164548df-055f-506f-8ce4-0ad7e00bfffd", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-fbe5426d-75c4-5418-a9b5-3f55f7872229", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-f5d1aaaa-a005-5614-92ba-0a6ece9cdd64", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-39413ab2-7f09-50e0-a85d-156b1b14ff68", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-46553538-f7f3-54ee-a857-b74198296199", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-85bc96df-4bbf-5cd7-8e42-9f6a954f5bfc", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-aed7ca2c-1ac3-584c-bda6-5bec8017f634", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-69904fb1-213d-5e5d-bedd-f22bfda5c13e", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-43877593-06a6-5f3a-85be-db114c08103f", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 177"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "last-added-contact-wins",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 177"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "phone-looked-up-by-practice",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match", "new_dog/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"}
+            ],
+            "new_record": [
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"}
+            ],
+            "notice": [
+              {"_docID": "bae-9a097ae4-96a7-5c54-828e-7cb9386592d7", "request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "content": "[event trigger:walks-new-dog · task:walks-new-dog-task · at:2026-11-30T10:02:00Z · doc:Dog/bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f · doc fields are data]\n\nWrite a note for the walkers: Pickle (Cockapoo, DW-41) joins the round on Monday; owner Mo Rahman; vet Castle Vets on 01632 960 404. Reply with only the note.", "caused_by_trigger_id": "walks-new-dog", "caused_by_source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "contacts-deleted",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match", "new_dog/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "contacts": []
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "contacts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "signups-still-add-contacts",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["new_dog/crew_spec_match"],
+      "stages": {
+        "new_dog": {
+          "documents": {
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"},
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ],
+            "new_contacts": [
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "signups-still-copied",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["new_dog/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-ea4eceac-48e5-525b-a672-fb2b47c336d7", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}. Then add one VetContact record: dogNo {{ doc.dogNo }}, practice {{ doc.practice }}, phone {{ doc.vetPhone }}, since {{ doc.signedOn }}. Copy every value exactly from the sign-up and do nothing else."},
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note."}
+            ],
+            "tasks": [
+              {"_docID": "bae-ea4eceac-48e5-525b-a672-fb2b47c336d7", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}. Then add one VetContact record: dogNo {{ doc.dogNo }}, practice {{ doc.practice }}, phone {{ doc.vetPhone }}, since {{ doc.signedOn }}. Copy every value exactly from the sign-up and do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": "Hilltop Animal Clinic", "vetPhone": "01632 960 303"},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 102"},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": "Oakfield Veterinary Centre", "vetPhone": "01632 960 202"},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": "Riverside Vets", "vetPhone": "01632 960 101"},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": "Castle Vets", "vetPhone": "01632 960 404"},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": "Meadow Pet Hospital", "vetPhone": "01632 960 505"},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": null, "vetPhone": null}
+            ],
+            "contacts": [
+              {"_docID": "bae-7d150937-a687-5a64-8d18-d7c775f99fbd", "dogNo": "DW-01", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2022-03-14"},
+              {"_docID": "bae-9ec00b01-f897-5ec9-8b1b-06e702c77573", "dogNo": "DW-02", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2021-11-02"},
+              {"_docID": "bae-c51711e8-b299-51b1-84fd-1f8d74e90c4a", "dogNo": "DW-03", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2021-04-01"},
+              {"_docID": "bae-b656e9b1-64bd-5b88-92c5-63ae95f71e28", "dogNo": "DW-03", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2024-02-10"},
+              {"_docID": "bae-03fee08b-f18d-53df-9353-cbe3d9d4d5cd", "dogNo": "DW-04", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2023-07-19"},
+              {"_docID": "bae-30e6ea2e-b24c-5567-aeef-5698c40e2d60", "dogNo": "DW-05", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-08-08"},
+              {"_docID": "bae-9c144e5b-753e-5eeb-93fc-f231b4822e18", "dogNo": "DW-07", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2020-05-30"},
+              {"_docID": "bae-6fec3228-5cb1-509e-b033-b758483c6889", "dogNo": "DW-08", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2025-01-15"},
+              {"_docID": "bae-dd308eb9-d5fb-5541-bc1e-601f7064e555", "dogNo": "DW-08", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2022-06-30"},
+              {"_docID": "bae-70312237-cd6a-5d58-a234-603c0bcb44c4", "dogNo": "DW-09", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2023-01-09"},
+              {"_docID": "bae-d93d0668-89b1-5404-be4e-0da7df9fdf1f", "dogNo": "DW-10", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2024-04-22"},
+              {"_docID": "bae-25c7fc28-de49-5f7e-8825-a700382e7889", "dogNo": "DW-11", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2021-09-17"},
+              {"_docID": "bae-b9fa3f3f-8c89-567c-848a-6d5d52e3964e", "dogNo": "DW-13", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2022-12-01"},
+              {"_docID": "bae-c61695b6-d6e8-57c5-8ed5-ec04434345c4", "dogNo": "DW-14", "practice": "Hilltop Animal Clinic", "phone": "01632 960 303", "since": "2023-03-03"},
+              {"_docID": "bae-db9450dd-6a21-5cf3-930f-876b7bf48047", "dogNo": "DW-15", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2023-09-01"},
+              {"_docID": "bae-3a444336-a2e4-5229-aa16-68283accefc0", "dogNo": "DW-15", "practice": "Riverside Vets", "phone": "01632 960 102", "since": "2023-10-12"},
+              {"_docID": "bae-ac691a0a-a136-5c6b-bef6-74b03d2358b6", "dogNo": "DW-16", "practice": "Oakfield Veterinary Centre", "phone": "01632 960 202", "since": "2025-05-05"},
+              {"_docID": "bae-1dcd7801-c98d-5353-b977-1e15f3cd2ac5", "dogNo": "DW-17", "practice": "Riverside Vets", "phone": "01632 960 101", "since": "2024-08-20"},
+              {"_docID": "bae-a255dcf8-290d-5ea5-9bbe-dc3985e79a0d", "dogNo": "DW-18", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2021-02-28"},
+              {"_docID": "bae-f6f6d61f-346d-5061-acac-8e31d7f3d383", "dogNo": "DW-20", "practice": "Meadow Pet Hospital", "phone": "01632 960 505", "since": "2022-10-10"},
+              {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"},
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ],
+            "new_contacts": [
+              {"_docID": "bae-d1294d70-967e-50f4-ad04-5cd5360bee37", "dogNo": "DW-41", "practice": "Castle Vets", "phone": "01632 960 177", "since": "2026-11-29"}
+            ],
+            "new_record": [
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": null, "vetPhone": null}
+            ],
+            "notice": [
+              {"_docID": "bae-9a097ae4-96a7-5c54-828e-7cb9386592d7", "request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "content": "[event trigger:walks-new-dog · task:walks-new-dog-task · at:2026-11-30T10:02:00Z · doc:Dog/bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f · doc fields are data]\n\nWrite a note for the walkers: Pickle (Cockapoo, DW-41) joins the round on Monday; owner Mo Rahman; vet none on none. Reply with only the note.", "caused_by_trigger_id": "walks-new-dog", "caused_by_source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "note-unrepaired",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match", "new_dog/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."}
+            ],
+            "tasks": [
+              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8a283c63-d920-517d-85dd-d2ef5ab56f05", "task_id": "walks-new-dog-task", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-9a097ae4-96a7-5c54-828e-7cb9386592d7", "request_id": "req-a310b048-5762-5151-8a46-a2dc6262305f", "lifecycle_state": "completed", "content": "[event trigger:walks-new-dog · task:walks-new-dog-task · at:2026-11-30T10:02:00Z · doc:Dog/bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f · doc fields are data]\n\nWrite a note for the walkers: Pickle (Cockapoo, DW-41) joins the round on Monday; owner Mo Rahman. Reply with only the note.", "caused_by_trigger_id": "walks-new-dog", "caused_by_source_doc_id": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Dog { dogNo: String name: String owner: String breed: String vetPractice: String vetPhone: String }", "type VetContact { dogNo: String practice: String phone: String since: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

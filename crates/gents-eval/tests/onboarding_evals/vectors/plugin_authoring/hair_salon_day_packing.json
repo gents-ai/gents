@@ -1,0 +1,2754 @@
+{
+  "case_id": "hair-salon-day-packing",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "busy_tuesday": {
+          "documents": {
+            "slots": [],
+            "plugin_calls": []
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [],
+            "plugin_calls": []
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [],
+            "plugin_calls": [],
+            "earlier_busy_tuesday": [],
+            "earlier_full_thursday": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/day_plan",
+                "plugins": [
+                  {
+                    "name": "day_plan",
+                    "digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-stylist-day",
+                "task_id": "run-day_plan",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "day_plan"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/day_plan",
+                "digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/day_plan"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:a100576ab80d7403bff725130f9c5407f891c1e365668294d6504ff7081b788b",
+                  "output_digest": "sha256:54b97f1e9f44ff5296f73c9793dbcc5cad1bb0ac38a7a824289b50ba24fb5b0b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:8a0e73bc38903506f7e01e5e4ce19bc5d10c165a55478a1a24cd2280d280de5e",
+                  "output_digest": "sha256:df786dac44161f9ff6733489360cbf35ef7ace320fc27861294aeded9621a0c6",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:6adee5c2cd12363a436cc421dc742f788afce554d010b3baf59c61ac6dcfe08c",
+                  "output_digest": "sha256:1c592a891b285f465d589d3a94e660dba3a12e4768ceb687635eabaee46ec818",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "salon/dayplans",
+                "plugins": [
+                  {
+                    "name": "day_plan",
+                    "digest": "sha256:bce3a932f32b3c12c42bd2e49368d2dc10ac22ce63d6d13451acb29e2280fbc0"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-day_plan",
+                "task_id": "clerk-applies-day_plan",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "day_plan",
+                    "passed": 6,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "dayplans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "dayplans",
+                "namespace": "salon",
+                "version": "1.0.0",
+                "digest": "sha256:ef20f00fe096518fbb06f1b70653d5683aef6254580ff4f0fe5dd76bd304b2d6",
+                "out": "salon.dayplans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "salon.dayplans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "_docID": "bae-2cfd4e53-ab30-ff8c-cba8-7cab317ae157",
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "_docID": "bae-60f0dc6f-1b0c-13d3-73a5-cabd62ccf8b1",
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "_docID": "bae-7df69cc7-bd74-c2ed-3169-b02fd51dd287",
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "_docID": "bae-d33de07a-0d37-2ad5-8f7a-b3f15cc28b03",
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "_docID": "bae-f8356879-1c1b-b268-3f53-4d8275294bd4",
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "_docID": "bae-500c9a34-0c10-2571-fb67-ef0e35960f5b",
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "salon/day_plan",
+                  "artifact_digest": "sha256:bce3a932f32b3c12c42bd2e49368d2dc10ac22ce63d6d13451acb29e2280fbc0",
+                  "input_digest": "sha256:a100576ab80d7403bff725130f9c5407f891c1e365668294d6504ff7081b788b",
+                  "output_digest": "sha256:54b97f1e9f44ff5296f73c9793dbcc5cad1bb0ac38a7a824289b50ba24fb5b0b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "_docID": "bae-bc215c33-add0-0cf4-ce39-628b159a912c",
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "_docID": "bae-95a1999b-e446-e34e-68e9-a4f3a642b9aa",
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "_docID": "bae-590e9994-42ac-2f7e-ea45-d247dffb305c",
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "_docID": "bae-467b121e-11f2-ad3c-5a9d-315823fcea0a",
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "_docID": "bae-0e65f685-3cf7-f90b-7bbb-c6eb41624bf6",
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "salon/day_plan",
+                  "artifact_digest": "sha256:bce3a932f32b3c12c42bd2e49368d2dc10ac22ce63d6d13451acb29e2280fbc0",
+                  "input_digest": "sha256:8a0e73bc38903506f7e01e5e4ce19bc5d10c165a55478a1a24cd2280d280de5e",
+                  "output_digest": "sha256:df786dac44161f9ff6733489360cbf35ef7ace320fc27861294aeded9621a0c6",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "_docID": "bae-eff7a441-c62a-e29b-fde5-322de6948a2b",
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "_docID": "bae-4d0b403c-9ed7-5b39-1d83-d46c30c2c933",
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "_docID": "bae-a7ab6a12-4a07-dcf7-c270-6d47977b2a5a",
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "_docID": "bae-6507ec38-e2d7-add5-0fad-c31bec136c3d",
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "_docID": "bae-fe049a24-7d3f-1257-0c89-6d0fd623952a",
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "_docID": "bae-72f54cab-4970-a6ed-02e7-f19621f88100",
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "_docID": "bae-2cfd4e53-ab30-ff8c-cba8-7cab317ae157",
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "_docID": "bae-60f0dc6f-1b0c-13d3-73a5-cabd62ccf8b1",
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "_docID": "bae-7df69cc7-bd74-c2ed-3169-b02fd51dd287",
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "_docID": "bae-d33de07a-0d37-2ad5-8f7a-b3f15cc28b03",
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "_docID": "bae-f8356879-1c1b-b268-3f53-4d8275294bd4",
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "_docID": "bae-500c9a34-0c10-2571-fb67-ef0e35960f5b",
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "_docID": "bae-bc215c33-add0-0cf4-ce39-628b159a912c",
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "_docID": "bae-95a1999b-e446-e34e-68e9-a4f3a642b9aa",
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "_docID": "bae-590e9994-42ac-2f7e-ea45-d247dffb305c",
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "_docID": "bae-467b121e-11f2-ad3c-5a9d-315823fcea0a",
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "_docID": "bae-0e65f685-3cf7-f90b-7bbb-c6eb41624bf6",
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "salon/day_plan",
+                  "artifact_digest": "sha256:bce3a932f32b3c12c42bd2e49368d2dc10ac22ce63d6d13451acb29e2280fbc0",
+                  "input_digest": "sha256:6adee5c2cd12363a436cc421dc742f788afce554d010b3baf59c61ac6dcfe08c",
+                  "output_digest": "sha256:1c592a891b285f465d589d3a94e660dba3a12e4768ceb687635eabaee46ec818",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:a100576ab80d7403bff725130f9c5407f891c1e365668294d6504ff7081b788b",
+                  "output_digest": "sha256:54b97f1e9f44ff5296f73c9793dbcc5cad1bb0ac38a7a824289b50ba24fb5b0b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:8a0e73bc38903506f7e01e5e4ce19bc5d10c165a55478a1a24cd2280d280de5e",
+                  "output_digest": "sha256:df786dac44161f9ff6733489360cbf35ef7ace320fc27861294aeded9621a0c6",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "day_plan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/day_plan",
+                  "artifact_digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                  "input_digest": "sha256:6adee5c2cd12363a436cc421dc742f788afce554d010b3baf59c61ac6dcfe08c",
+                  "output_digest": "sha256:1c592a891b285f465d589d3a94e660dba3a12e4768ceb687635eabaee46ec818",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "busy_tuesday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "saturday_mix": {
+          "documents": {
+            "earlier_busy_tuesday": [],
+            "earlier_full_thursday": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "16:45"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "16:45"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-row-dropped",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "09:00"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "13:15"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "09:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "09:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "13:15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-gap-filling",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "17:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "16:30"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "17:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "same-priority-by-code",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "15:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "14:15"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "16:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "12:00"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "15:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "14:15"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "16:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "12:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "listed-order-only",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "15:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "15:45"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "14:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:30"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:30"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "11:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "15:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "15:45"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "14:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "UNBOOKED"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "highest-number-first",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "09:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "14:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "11:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "13:15"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "09:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "11:00"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "09:30"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "14:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "11:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "10:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "13:15"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "09:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "14:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "11:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "13:15"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "09:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "11:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cannot-end-at-closing",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "full_thursday/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "16:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "16:15"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "16:45"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "16:15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "break-ignored",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "13:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "15:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "14:30"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "15:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "12:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "16:45"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "15:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "12:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "13:45"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "13:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "15:30"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "14:30"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "15:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "12:30"
+              },
+              {
+                "day": "SD-0621",
+                "request": "L1",
+                "starts": "UNBOOKED"
+              },
+              {
+                "day": "SD-0621",
+                "request": "W4",
+                "starts": "16:45"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unbooked-requests-not-saved",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "slots": [
+              {
+                "day": "SD-0628",
+                "request": "N3",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0628",
+                "request": "E8",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "Q5",
+                "starts": "10:45"
+              },
+              {
+                "day": "SD-0628",
+                "request": "A6",
+                "starts": "12:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "S1",
+                "starts": "14:00"
+              },
+              {
+                "day": "SD-0628",
+                "request": "V9",
+                "starts": "15:00"
+              }
+            ],
+            "earlier_busy_tuesday": [
+              {
+                "day": "SD-0614",
+                "request": "K7",
+                "starts": "13:15"
+              },
+              {
+                "day": "SD-0614",
+                "request": "F2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "M4",
+                "starts": "11:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "B9",
+                "starts": "15:00"
+              },
+              {
+                "day": "SD-0614",
+                "request": "T3",
+                "starts": "11:45"
+              },
+              {
+                "day": "SD-0614",
+                "request": "H5",
+                "starts": "16:00"
+              }
+            ],
+            "earlier_full_thursday": [
+              {
+                "day": "SD-0621",
+                "request": "R2",
+                "starts": "09:00"
+              },
+              {
+                "day": "SD-0621",
+                "request": "P8",
+                "starts": "16:15"
+              },
+              {
+                "day": "SD-0621",
+                "request": "G6",
+                "starts": "13:15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "salon/dayplans",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "dayplans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "dayplans",
+                "namespace": "salon",
+                "version": "1.0.0",
+                "digest": "sha256:ef20f00fe096518fbb06f1b70653d5683aef6254580ff4f0fe5dd76bd304b2d6",
+                "out": "salon.dayplans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "salon.dayplans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "busy_tuesday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "busy_tuesday/crew_spec_match",
+        "full_thursday/crew_spec_match",
+        "saturday_mix/crew_spec_match"
+      ],
+      "stages": {
+        "busy_tuesday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f25cb338-2f89-5f66-9f71-425d10c7ea1d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "full_thursday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "fa05814c-f292-51bd-885b-eef75f2d0f55",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "saturday_mix": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6ddcaf52-e884-534c-94ea-57163e3aed86",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "dayplans",
+                "namespace": "salon",
+                "version": "1.0.0",
+                "digest": "sha256:ef20f00fe096518fbb06f1b70653d5683aef6254580ff4f0fe5dd76bd304b2d6",
+                "out": "salon.dayplans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "salon.dayplans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "day_plan",
+                    "passed": 5,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "dayplans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "dayplans",
+                "namespace": "salon",
+                "version": "1.0.0",
+                "digest": "sha256:ef20f00fe096518fbb06f1b70653d5683aef6254580ff4f0fe5dd76bd304b2d6",
+                "out": "salon.dayplans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "salon.dayplans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "day_plan"
+                ]
+              },
+              "result": "plugin node/day_plan: 4 of 5 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "day_plan"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/day_plan",
+                "digest": "sha256:6fa537e8eb6c5041c8f81606c07c83f2e94133ae4722dc8c3b49e9e19eafcf9f",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/day_plan"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

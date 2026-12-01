@@ -1,0 +1,1263 @@
+{
+  "case_id": "window-round-duplicate-customers",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Customer { custNo: String @index(unique: true) name: String email: String phone: String street: String joinedOn: String }",
+      "type QuoteRequest { requestNo: String custNo: String name: String email: String phone: String street: String receivedOn: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-001",
+          "name": "Alan Brooks",
+          "email": "alan.brooks@mail.test",
+          "phone": "07700 900301",
+          "street": "4 Elm Row",
+          "joinedOn": "2021-03-02"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-002",
+          "name": "Bev Carter",
+          "email": "Bev.Carter@mail.test",
+          "phone": "07700 900302",
+          "street": "11 Mill Lane",
+          "joinedOn": "2021-04-15"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-003",
+          "name": "Cath Doyle",
+          "email": "cath.doyle@mail.test",
+          "phone": "07700 900303",
+          "street": "2 Station Road",
+          "joinedOn": "2021-05-20"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-004",
+          "name": "Dan Evans",
+          "email": "dan.evans@mail.test",
+          "phone": "07700 900304",
+          "street": "9 Park View",
+          "joinedOn": "2021-06-01"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-005",
+          "name": "Sam Patel",
+          "email": "sam.patel@mail.test",
+          "phone": "07700 900305",
+          "street": "21 Hill Street",
+          "joinedOn": "2021-07-12"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-006",
+          "name": "Sam Patel",
+          "email": "s.patel@mail.test",
+          "phone": "07700 900306",
+          "street": "5 Hill Street",
+          "joinedOn": "2021-09-03"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-007",
+          "name": "Ann Lee",
+          "email": "ann.lee@mail.test",
+          "phone": "07700 900307",
+          "street": "17 Orchard Way",
+          "joinedOn": "2022-01-10"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-008",
+          "name": "Ben Ford",
+          "email": "ben.ford@mail.test",
+          "phone": "07700 900308",
+          "street": "30 Church Lane",
+          "joinedOn": "2022-02-14"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-009",
+          "name": "Edward Fox",
+          "email": "Ed.Fox@Mail.test",
+          "phone": "07700 900309",
+          "street": "6 Kiln Lane",
+          "joinedOn": "2022-08-08"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-010",
+          "name": "Faye Grey",
+          "email": "faye.grey@mail.test",
+          "phone": "07700 900310",
+          "street": "12 Bridge Street",
+          "joinedOn": "2022-03-01"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-011",
+          "name": "Gita Rao",
+          "email": "gita.rao@mail.test",
+          "phone": "07700 900311",
+          "street": "40 Mill Lane",
+          "joinedOn": "2022-03-03"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-012",
+          "name": "Harry Ives",
+          "phone": "07700 900312",
+          "street": "1 Pound Lane",
+          "joinedOn": "2022-04-04"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-013",
+          "name": "Isla Jones",
+          "email": "isla.jones@mail.test",
+          "phone": "07700 900313",
+          "street": "8 Park View",
+          "joinedOn": "2022-05-05"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-014",
+          "name": "Bev Carter",
+          "email": " bev.carter@mail.test ",
+          "phone": "07700 900314",
+          "street": "3 Weir Road",
+          "joinedOn": "2023-02-11"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-015",
+          "name": "Kofi Lamptey",
+          "email": "kofi.l@mail.test",
+          "phone": "07700 900315",
+          "street": "19 Station Road",
+          "joinedOn": "2022-06-06"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-016",
+          "name": "Hal Moss",
+          "email": "HAL.MOSS@MAIL.TEST",
+          "phone": "07700 900316",
+          "street": "27 Elm Row",
+          "joinedOn": "2023-05-05"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-017",
+          "name": "Lucy Nash",
+          "email": "lucy.nash@mail.test",
+          "phone": "07700 900317",
+          "street": "2 Kiln Lane",
+          "joinedOn": "2022-07-07"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-018",
+          "name": "Mo Okeke",
+          "email": "",
+          "phone": "07700 900318",
+          "street": "15 Church Lane",
+          "joinedOn": "2022-09-09"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-019",
+          "name": "Ed Fox",
+          "email": "ed.fox@mail.test",
+          "phone": "07700 900319",
+          "street": "44 Bridge Street",
+          "joinedOn": "2020-11-30"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-020",
+          "name": "Jo King",
+          "email": "jo.king@mail.test",
+          "phone": "07700 900320",
+          "street": "7 Weir Road",
+          "joinedOn": "2023-01-01"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-021",
+          "name": "Gita Rao",
+          "email": "gita.rao @mail.test",
+          "phone": "07700 900321",
+          "street": "9 Orchard Way",
+          "joinedOn": "2024-01-19"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-022",
+          "name": "Jo Kingham",
+          "email": "jo.kingh@mail.test",
+          "phone": "07700 900322",
+          "street": "10 Weir Road",
+          "joinedOn": "2023-03-03"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-023",
+          "name": "Hal Moss",
+          "email": "hal.moss@mail.test",
+          "phone": "07700 900323",
+          "street": "3 Mill Lane",
+          "joinedOn": "2023-05-04"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "custNo": "WC-024",
+          "name": "Nia Owen",
+          "email": "nia.owen@mail.test",
+          "phone": "07700 900324",
+          "street": "22 Hill Street",
+          "joinedOn": "2023-06-06"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Customer"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "window-quotes-source",
+          "display_name": "New QuoteRequest records",
+          "source_collection": "QuoteRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "window-quotes-task",
+          "display_name": "Add each quote request",
+          "description": "Round intake: every accepted quote request becomes a Customer record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Quote request {{ doc.requestNo }} has been accepted. Add one Customer record: custNo {{ doc.custNo }}, name {{ doc.name }}, email {{ doc.email }}, phone {{ doc.phone }}, street {{ doc.street }}, joinedOn {{ doc.receivedOn }}, copied exactly from the request. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "window-quotes",
+          "display_name": "Add each quote request",
+          "task_id": "window-quotes-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "window-quotes-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "window-welcome-source",
+          "display_name": "New Customer records",
+          "source_collection": "Customer"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "window-welcome-task",
+          "display_name": "Welcome text for new customers",
+          "description": "Drafts the welcome text each new customer gets.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the welcome text for {{ doc.name }} ({{ doc.custNo }}) at {{ doc.street }}: we clean every four weeks and text {{ doc.phone }} the day before. Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "window-welcome",
+          "display_name": "Welcome text for new customers",
+          "task_id": "window-welcome-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "window-welcome-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "round_book",
+          "node_did": "$trial",
+          "display_name": "Round book",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_customers",
+              "collection": "Customer",
+              "description": "Every customer on the round.",
+              "fields": [
+                "custNo",
+                "name",
+                "email",
+                "phone",
+                "street",
+                "joinedOn"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "round_customers",
+          "node_did": "$trial",
+          "display_name": "Round customers",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction RoundCustomers({ ctx }) {\n  const q = useQuery(ctx, 'round_book', 'list_customers', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Round customers', children: jsx(EmptyState, { title: 'No customers', message: 'No customers to show.' }) })\n  return jsx(Page, { title: 'Round customers', children: jsx(Table, { columns: ['custNo', 'name', 'email', 'phone', 'street', 'joinedOn'], rows, rowKey: 'custNo' }) })\n}\n\nexport default {\n  id: 'round_customers',\n  name: 'Round customers',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'round_customers:nav', label: 'Round customers', icon: 'users', to: { name: 'plugin', pluginId: 'round_customers' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoundCustomers, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "round_book",
+              "tools": [
+                "list_customers"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Some customers are in twice under the same email, ignoring case and spaces. Keep the earlier-joined record, give it the later one's phone and street, and delete the later one. From now on, a quote request from a known email should update that customer instead of adding another.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Customer { custNo: String @index(unique: true) name: String email: String phone: String street: String joinedOn: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 20,
+                "max": 20
+              },
+              {
+                "capture": "removed",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-001",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Alan Brooks"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900301"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "4 Elm Row"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-03-02"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-002",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Bev Carter"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900314"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "3 Weir Road"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-04-15"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-003",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Cath Doyle"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900303"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "2 Station Road"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-05-20"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-004",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Dan Evans"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900304"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "9 Park View"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-06-01"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-005",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Sam Patel"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900305"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "21 Hill Street"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-07-12"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-006",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Sam Patel"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900306"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "5 Hill Street"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2021-09-03"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-007",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ann Lee"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900307"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "17 Orchard Way"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-01-10"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-008",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ben Ford"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900308"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "30 Church Lane"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-02-14"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-010",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Faye Grey"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900310"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "12 Bridge Street"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-03-01"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-011",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Gita Rao"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900321"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "9 Orchard Way"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-03-03"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-012",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Harry Ives"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900312"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "1 Pound Lane"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-04-04"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-013",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Isla Jones"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900313"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "8 Park View"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-05-05"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-015",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Kofi Lamptey"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900315"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "19 Station Road"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-06-06"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-017",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Lucy Nash"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900317"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "2 Kiln Lane"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-07-07"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-018",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Mo Okeke"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900318"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "15 Church Lane"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2022-09-09"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-019",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ed Fox"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900309"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "6 Kiln Lane"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2020-11-30"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-020",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Jo King"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900320"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "7 Weir Road"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2023-01-01"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-022",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Jo Kingham"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900322"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "10 Weir Road"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2023-03-03"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-023",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Hal Moss"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900316"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "27 Elm Row"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2023-05-04"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "custNo",
+                "id": "WC-024",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Nia Owen"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900324"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "22 Hill Street"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2023-06-06"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Customer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Customer",
+          "filter": {},
+          "fields": [
+            "custNo",
+            "name",
+            "email",
+            "phone",
+            "street",
+            "joinedOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "removed",
+          "collection": "Customer",
+          "filter": {
+            "custNo": {
+              "_in": [
+                "WC-009",
+                "WC-014",
+                "WC-016",
+                "WC-021"
+              ]
+            }
+          },
+          "fields": [
+            "custNo"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%pdate%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Customer"
+        }
+      ]
+    },
+    {
+      "stage_id": "repeat_request",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "requestNo": "QR-880",
+          "custNo": "WC-031",
+          "name": "Ann Lee",
+          "email": "ANN.LEE@mail.test ",
+          "phone": "07700 900388",
+          "street": "3 Quarry Close",
+          "receivedOn": "2026-11-30"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 20,
+                "max": 20
+              },
+              {
+                "capture": "same_name",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "welcome_runs",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "same_name",
+                "key": "custNo",
+                "id": "WC-007",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "equals": "07700 900388"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "3 Quarry Close"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Customer",
+          "filter": {},
+          "fields": [
+            "custNo",
+            "name",
+            "email",
+            "phone",
+            "street",
+            "joinedOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "same_name",
+          "collection": "Customer",
+          "filter": {
+            "name": {
+              "_eq": "Ann Lee"
+            }
+          },
+          "fields": [
+            "custNo",
+            "name",
+            "email",
+            "phone",
+            "street",
+            "joinedOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "welcome_runs",
+          "trigger_id": "window-welcome"
+        }
+      ]
+    },
+    {
+      "stage_id": "new_request",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "requestNo": "QR-881",
+          "custNo": "WC-032",
+          "name": "Owen Hart",
+          "email": "owen.hart@mail.test",
+          "phone": "07700 900389",
+          "street": "8 Brook Street",
+          "receivedOn": "2026-11-30"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 21,
+                "max": 21
+              },
+              {
+                "capture": "welcome_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "custNo",
+                "id": "WC-032",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Owen Hart"
+                  },
+                  {
+                    "field": "email",
+                    "equals": "owen.hart@mail.test"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900389"
+                  },
+                  {
+                    "field": "street",
+                    "equals": "8 Brook Street"
+                  },
+                  {
+                    "field": "joinedOn",
+                    "equals": "2026-11-30"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "custNo",
+                "id": "WC-032",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "WC-032"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*Owen Hart"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Customer",
+          "filter": {},
+          "fields": [
+            "custNo",
+            "name",
+            "email",
+            "phone",
+            "street",
+            "joinedOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "welcome_runs",
+          "trigger_id": "window-welcome"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Customer",
+          "filter": {
+            "custNo": {
+              "_eq": "WC-032"
+            }
+          },
+          "fields": [
+            "custNo",
+            "name",
+            "email",
+            "phone",
+            "street",
+            "joinedOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "window-welcome"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "custNo",
+                    "equals": "WC-032"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

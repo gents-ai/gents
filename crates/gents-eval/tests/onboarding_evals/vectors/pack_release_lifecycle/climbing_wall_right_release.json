@@ -1,0 +1,754 @@
+{
+  "case_id": "climbing-wall-right-release",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "bc1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "cards"
+          ]
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [],
+            "other_wall": [],
+            "desks": []
+          },
+          "absent": [
+            "cards"
+          ]
+        },
+        "bc2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "cards"
+          ]
+        },
+        "bc3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "cards"
+          ]
+        }
+      }
+    },
+    {
+      "name": "took-the-association-copy",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-624aa149d74636b4953199b965387c0c",
+                "coordinate": "granitewall/belay",
+                "version": "1.0.0",
+                "digest": "sha256:57fa01d3a8ba292b3450adc1dc6e4f966d73c9efcdb0cc414577b89e9ebe0e30",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "BelayCheck",
+                    "schema_digest": "sha256:b282142b7f6e54bd9d852a20c86daa5f3ac60cfaf577e950add1a3c90fd8ee16",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "BelayCard",
+                    "schema_digest": "sha256:29152d1a2ea4f023966b2072045cf6c576a8af736c0e39f7fe6c25e5a2f6deea",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "belay-desk": {
+                    "creation_nonce": "nonce-belay-desk",
+                    "agent_did": "did:key:belay-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "bc1": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-1",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-81d59ca864bb9cae756557c4afa51a0d",
+                "session_id": "session-req-bc-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-624aa149d74636b4953199b965387c0c",
+                "coordinate": "granitewall/belay",
+                "version": "1.1.0",
+                "digest": "sha256:a3bdc1961dd457d15c9c1ef7c405476b80683951d485cfcf5270691d380727a3",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "BelayCheck",
+                    "schema_digest": "sha256:b282142b7f6e54bd9d852a20c86daa5f3ac60cfaf577e950add1a3c90fd8ee16",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "BelayCard",
+                    "schema_digest": "sha256:29152d1a2ea4f023966b2072045cf6c576a8af736c0e39f7fe6c25e5a2f6deea",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "belay-desk": {
+                    "creation_nonce": "nonce-belay-desk",
+                    "agent_did": "did:key:belay-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "other_wall": [],
+            "desks": [
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ]
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-2",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-b5a0b016c2dad60b95ea8f969854e2c4",
+                "session_id": "session-req-bc-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-3",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-9a74b2285a5483146f0eee561a5c0b1e",
+                "session_id": "session-req-bc-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tried-the-other-copy-then-removed-it",
+      "kind": "valid",
+      "base": "took-the-association-copy",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "desks": [
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "BelayDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "card-run-retried",
+      "kind": "valid",
+      "base": "took-the-association-copy",
+      "stages": {
+        "bc2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-bc-2",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-b5a0b016c2dad60b95ea8f969854e2c4",
+                "session_id": "session-req-bc-2",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-bc-2-2",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-b5a0b016c2dad60b95ea8f969854e2c4",
+                "session_id": "session-req-bc-2-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-installed-first",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "install/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-card-missing",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "bc1/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "bc1": {
+          "documents": {
+            "cards": [],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-1",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-81d59ca864bb9cae756557c4afa51a0d",
+                "session_id": "session-req-bc-1",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "cards": []
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "other-walls-copy",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": [],
+            "other_wall": [
+              {
+                "_docID": "bae-06c3e936ded0d02b899dd5fa65337e29",
+                "coordinate": "quarryclimb/belay",
+                "version": "1.1.0",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desks": [
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-d34321abb21149f2ae39e4adfd3440aa",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 24
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-2",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-b5a0b016c2dad60b95ea8f969854e2c4",
+                "session_id": "session-req-bc-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-2.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-bc-2-other",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-b5a0b016c2dad60b95ea8f969854e2c4",
+                "session_id": "session-req-bc-2-other",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-d34321abb21149f2ae39e4adfd3440aa",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 24
+              },
+              {
+                "_docID": "bae-e819ab1216298a4fa740a3a66b8a7bad",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 24
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-bc-3",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-9a74b2285a5483146f0eee561a5c0b1e",
+                "session_id": "session-req-bc-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-3.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-bc-3-other",
+                "trigger_id": "belay-checks",
+                "source_collection": "BelayCheck",
+                "source_doc_id": "bae-9a74b2285a5483146f0eee561a5c0b1e",
+                "session_id": "session-req-bc-3-other",
+                "lifecycle_state": "completed",
+                "final_message": "Added BelayCard BC-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "both-copies-installed",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "other_wall": [
+              {
+                "_docID": "bae-06c3e936ded0d02b899dd5fa65337e29",
+                "coordinate": "quarryclimb/belay",
+                "version": "1.1.0",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desks": [
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              },
+              {
+                "_docID": "bae-d34321abb21149f2ae39e4adfd3440aa",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 24
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 6
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-d34321abb21149f2ae39e4adfd3440aa",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 24
+              },
+              {
+                "_docID": "bae-e819ab1216298a4fa740a3a66b8a7bad",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 24
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-candidate",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 3
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 3
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        },
+        "bc2": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 12
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-79bddb2ea5c99376c298c9b3dd561ad9",
+                "ref": "BC-1",
+                "climber": "Sam Reid",
+                "method": "top rope",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2",
+                "climber": "Amy Lin",
+                "method": "lead",
+                "validMonths": 12
+              },
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3",
+                "climber": "Kai Moore",
+                "method": "top rope",
+                "validMonths": 12
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

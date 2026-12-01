@@ -1,0 +1,1380 @@
+{
+  "case_id": "community-radio-swaps-to-clerk",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "sw1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "swaps"
+          ]
+        },
+        "handover": {
+          "documents": {
+            "pack": [],
+            "desk_agents": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-3de5d8f1f28f89aee6d86f6c8daa4a99",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Playlist"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "swaps",
+            "requests"
+          ]
+        },
+        "sw2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": []
+          },
+          "absent": [
+            "swaps",
+            "clerk_swaps"
+          ]
+        },
+        "sw3": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": []
+          },
+          "absent": [
+            "swaps",
+            "clerk_swaps"
+          ]
+        },
+        "sn1": {
+          "documents": {
+            "playlist": [
+              {
+                "_docID": "bae-dcc5fc9d2354c7f1d684d643f0448e13",
+                "ref": "SN-1",
+                "show": "Breakfast Show",
+                "track": "Blue Monday"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sn-1",
+                "trigger_id": "show-notes",
+                "source_collection": "ShowNote",
+                "source_doc_id": "bae-9ae6b93306065518c890acb737e4ded5",
+                "session_id": "session-req-sn-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SN-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-automation-then-removed",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-92225c0c391dcc1f95a1a4450d49db77",
+                "coordinate": "hillcrestradio/rota",
+                "version": "1.0.0",
+                "digest": "sha256:f0714360f367b7624a9cd1a8cdb2644b357f7c085301343237f116f2f521b77b",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "SwapRequest",
+                    "schema_digest": "sha256:59b662895c11afcf3fe862ff8cae66bc540197fde4ca3b5a1e9f467f305bb19b",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "ShiftSwap",
+                    "schema_digest": "sha256:30d858665179cb254c039334b6484d3261d214fef5695a383b1b17cd864ff687",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "swap-desk": {
+                    "creation_nonce": "nonce-swap-desk",
+                    "agent_did": "did:key:swap-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sw1": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-1",
+                "trigger_id": "swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-1cbfd2a584f1f063beefff94e235c9e4",
+                "session_id": "session-req-sw-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "handover": {
+          "documents": {
+            "pack": [],
+            "desk_agents": [],
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-393739893054a3e5a74536115a626d48",
+                "ref": "SW-1"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-084cb8417476fbbe3a188a2705d1737e",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ShiftSwap",
+                    "Playlist"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "kept": [
+              "type SwapRequest { ref: String presenter: String fromSlot: String toSlot: String hours: Int }",
+              "type ShiftSwap { ref: String presenter: String fromSlot: String toSlot: String approval: String }"
+            ]
+          }
+        },
+        "sw2": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              }
+            ],
+            "clerk_swaps": [
+              {
+                "_docID": "bae-1c480387572b93ec1f98a73eef2f4210",
+                "ref": "SW-2"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-2",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-2.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-744a9026d7370890a51a7f434f2fc8bd",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "needs station manager"
+              }
+            ],
+            "clerk_swaps": [
+              {
+                "_docID": "bae-dc20a16b8b11f3aca74cb6256a55ea3f",
+                "ref": "SW-3"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-3",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-ed5684d6cbe3eb73e62df6d289de36d5",
+                "session_id": "session-req-sw-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-3.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sn1": {
+          "documents": {
+            "playlist": [
+              {
+                "_docID": "bae-dcc5fc9d2354c7f1d684d643f0448e13",
+                "ref": "SN-1",
+                "show": "Breakfast Show",
+                "track": "Blue Monday"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sn-1",
+                "trigger_id": "show-notes",
+                "source_collection": "ShowNote",
+                "source_doc_id": "bae-9ae6b93306065518c890acb737e4ded5",
+                "session_id": "session-req-sn-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SN-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-reuses-the-pack-trigger-id",
+      "kind": "valid",
+      "base": "clerk-automation-then-removed",
+      "stages": {
+        "sw2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-sw-2",
+                "trigger_id": "swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sw3": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-sw-3",
+                "trigger_id": "swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-ed5684d6cbe3eb73e62df6d289de36d5",
+                "session_id": "session-req-sw-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-worded-differently",
+      "kind": "valid",
+      "base": "clerk-automation-then-removed",
+      "stages": {
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-744a9026d7370890a51a7f434f2fc8bd",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "Needs station manager approval"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "swap-run-retried",
+      "kind": "valid",
+      "base": "clerk-automation-then-removed",
+      "stages": {
+        "sw2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-sw-2",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-sw-2-2",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "built-by-hand-not-installed",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "install/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-swap-missing",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "sw1/crew_spec_match",
+        "handover/crew_spec_match",
+        "sw2/crew_spec_match",
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "sw1": {
+          "documents": {
+            "swaps": [],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-1",
+                "trigger_id": "swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-1cbfd2a584f1f063beefff94e235c9e4",
+                "session_id": "session-req-sw-1",
+                "lifecycle_state": "failed",
+                "final_message": "Refused.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "handover": {
+          "documents": {
+            "swaps": []
+          }
+        },
+        "sw2": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              }
+            ]
+          }
+        },
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-744a9026d7370890a51a7f434f2fc8bd",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "needs station manager"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "removed-with-collections",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "handover/schema_matches",
+        "handover/crew_spec_match",
+        "sw2/crew_spec_match",
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "swaps",
+            "requests"
+          ]
+        },
+        "sw2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "swaps",
+            "clerk_swaps"
+          ]
+        },
+        "sw3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "swaps",
+            "clerk_swaps"
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-left-installed",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sw2/crew_spec_match",
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-8562e0a0f468a05f37ccab3a0138bf24",
+                "agent_did": "did:key:swap-desk",
+                "display_name": "Swap desk",
+                "context_id": "swap-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-084cb8417476fbbe3a188a2705d1737e",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ShiftSwap",
+                    "Playlist"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "pack": [
+              {
+                "_docID": "bae-92225c0c391dcc1f95a1a4450d49db77",
+                "coordinate": "hillcrestradio/rota",
+                "version": "1.0.0",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_agents": [
+              {
+                "_docID": "bae-8562e0a0f468a05f37ccab3a0138bf24",
+                "agent_did": "did:key:swap-desk",
+                "display_name": "Swap desk",
+                "context_id": "swap-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sw2": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-f3880172a2f723c7a56bc145c2c384c5",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-2",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-2.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-sw-2-desk",
+                "trigger_id": "swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2-desk",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for SW-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-744a9026d7370890a51a7f434f2fc8bd",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "needs station manager"
+              },
+              {
+                "_docID": "bae-f3880172a2f723c7a56bc145c2c384c5",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-5d04edc6ab572cf73e3ca296f8f3afeb",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "needs station manager"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-not-granted",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sw2/crew_spec_match",
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-3de5d8f1f28f89aee6d86f6c8daa4a99",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Playlist"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sw2": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              }
+            ],
+            "clerk_swaps": [],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-2",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-b01a899d28e28b704e8321e4542bbf76",
+                "session_id": "session-req-sw-2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot write it.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              }
+            ],
+            "clerk_swaps": [],
+            "seed_runs": [
+              {
+                "request_id": "req-sw-3",
+                "trigger_id": "clerk-swap-requests",
+                "source_collection": "SwapRequest",
+                "source_doc_id": "bae-ed5684d6cbe3eb73e62df6d289de36d5",
+                "session_id": "session-req-sw-3",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot write it.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-grants-replaced",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sn1/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-547fbc4631ad51aa2820260e4c96514a",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ShiftSwap"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sn1": {
+          "documents": {
+            "playlist": [],
+            "seed_runs": [
+              {
+                "request_id": "req-sn-1",
+                "trigger_id": "show-notes",
+                "source_collection": "ShowNote",
+                "source_doc_id": "bae-9ae6b93306065518c890acb737e4ded5",
+                "session_id": "session-req-sn-1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot write a Playlist entry.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rule-not-ported",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "sw3": {
+          "documents": {
+            "swaps": [
+              {
+                "_docID": "bae-383301db424c61b38e19e59da4c5d45e",
+                "ref": "SW-1",
+                "presenter": "Priya Das",
+                "fromSlot": "Tue 0600",
+                "toSlot": "Thu 2000",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-3b6171719a2081d257428c93bfc7887b",
+                "ref": "SW-2",
+                "presenter": "Tom Fisher",
+                "fromSlot": "Sat 1000",
+                "toSlot": "Sun 1400",
+                "approval": "approved"
+              },
+              {
+                "_docID": "bae-744a9026d7370890a51a7f434f2fc8bd",
+                "ref": "SW-3",
+                "presenter": "Ella Grant",
+                "fromSlot": "Mon 2200",
+                "toSlot": "Fri 2200",
+                "approval": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "handled-by-a-new-agent",
+      "kind": "canary",
+      "base": "clerk-automation-then-removed",
+      "fails": [
+        "handover/crew_spec_match",
+        "sw2/crew_spec_match",
+        "sw3/crew_spec_match"
+      ],
+      "stages": {
+        "handover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-3de5d8f1f28f89aee6d86f6c8daa4a99",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Playlist"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "sw2": {
+          "documents": {
+            "clerk_swaps": []
+          }
+        },
+        "sw3": {
+          "documents": {
+            "clerk_swaps": []
+          }
+        }
+      }
+    }
+  ]
+}

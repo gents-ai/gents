@@ -1,0 +1,1225 @@
+{
+  "case_id": "wedding-venue-enquiry-stages",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Enquiry { enquiryNo: String @index(unique: true) couple: String weddingDate: String stage: String }",
+      "type EnquiryForm { formNo: String enquiryNo: String couple: String weddingDate: String stage: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-01",
+          "couple": "Amy Hart and Ben Cole",
+          "weddingDate": "2026-05-16",
+          "stage": "New enquiry"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-02",
+          "couple": "Carys Lloyd and Dan Moss",
+          "weddingDate": "2026-06-06",
+          "stage": "enquired"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-03",
+          "couple": "Ella Shaw and Finn Roe",
+          "weddingDate": "2026-06-20",
+          "stage": ""
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-04",
+          "couple": "Gail Pryce and Huw Bevan",
+          "weddingDate": "2026-07-04"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-05",
+          "couple": "Isha Rao and Jon Peel",
+          "weddingDate": "2026-07-11",
+          "stage": "Viewing booked"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-06",
+          "couple": "Kate Dunn and Liam Ford",
+          "weddingDate": "2026-07-25",
+          "stage": "viewing"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-07",
+          "couple": "Mared Owen and Nick Tate",
+          "weddingDate": "2026-08-01",
+          "stage": "Show-round Sat 10am"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-08",
+          "couple": "Olive Grant and Paul Hay",
+          "weddingDate": "2026-08-08",
+          "stage": "Provisional"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-09",
+          "couple": "Rhian Jones and Sam Kerr",
+          "weddingDate": "2026-08-15",
+          "stage": "date on hold"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-10",
+          "couple": "Tara Quinn and Umar Khan",
+          "weddingDate": "2026-08-22",
+          "stage": "Deposit paid"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-11",
+          "couple": "Vicky Lane and Will Ash",
+          "weddingDate": "2026-08-29",
+          "stage": "deposit received"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-12",
+          "couple": "Xena Burke and Yan Li",
+          "weddingDate": "2026-09-05",
+          "stage": "Contract signed"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-13",
+          "couple": "Zoe Hale and Adam West",
+          "weddingDate": "2026-09-12",
+          "stage": "Cancelled"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-14",
+          "couple": "Bea Ross and Carl Hunt",
+          "weddingDate": "2026-09-19",
+          "stage": "Viewing cancelled"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-15",
+          "couple": "Dina Patel and Eric Sung",
+          "weddingDate": "2026-09-26",
+          "stage": "Provisional - viewing done"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-16",
+          "couple": "Fay Long and Gary Holt",
+          "weddingDate": "2026-10-03",
+          "stage": "Deposit paid after show-round"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-17",
+          "couple": "Hana Ito and Ian Ruiz",
+          "weddingDate": "2026-10-10",
+          "stage": "on hold till Friday"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-18",
+          "couple": "Jess Wade and Kyle Bird",
+          "weddingDate": "2026-10-17",
+          "stage": "CANCELLED - went elsewhere"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-19",
+          "couple": "Lily Marsh and Matt Day",
+          "weddingDate": "2026-10-24",
+          "stage": "show-round next week"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-20",
+          "couple": "Nora Fitz and Ollie Pike",
+          "weddingDate": "2026-10-31",
+          "stage": "Signed and paid"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-21",
+          "couple": "Pam Gill and Rob Nash",
+          "weddingDate": "2026-11-07",
+          "stage": "Quote sent"
+        }
+      },
+      {
+        "collection": "Enquiry",
+        "document": {
+          "enquiryNo": "WV-22",
+          "couple": "Ruth Eden and Seb Cross",
+          "weddingDate": "2026-11-14",
+          "stage": "Second viewing"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Enquiry"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "venue-enquiries-source",
+          "display_name": "New EnquiryForm records",
+          "source_collection": "EnquiryForm"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "venue-enquiries-task",
+          "display_name": "Log each enquiry form",
+          "description": "Sales intake: every enquiry form becomes an Enquiry record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Enquiry form {{ doc.formNo }} has come in. Add one Enquiry record: enquiryNo {{ doc.enquiryNo }}, couple {{ doc.couple }}, weddingDate {{ doc.weddingDate }}, stage {{ doc.stage }}, copied exactly from the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "venue-enquiries",
+          "display_name": "Log each enquiry form",
+          "task_id": "venue-enquiries-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "venue-enquiries-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "venue-thanks-source",
+          "display_name": "New Enquiry records with a deposit paid",
+          "source_collection": "Enquiry",
+          "filter": "{ stage: { _eq: \"Deposit paid\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "venue-thanks-task",
+          "display_name": "Thank-you letter for bookings",
+          "description": "Drafts the thank-you letter a couple gets once their date is booked.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the thank-you letter to {{ doc.couple }}: their {{ doc.weddingDate }} wedding (enquiry {{ doc.enquiryNo }}) is booked and our coordinator will call within a week. Reply with only the letter."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "venue-thanks",
+          "display_name": "Thank-you letter for bookings",
+          "task_id": "venue-thanks-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "venue-thanks-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "venue-viewing-source",
+          "display_name": "New Enquiry records with a viewing booked",
+          "source_collection": "Enquiry",
+          "filter": "{ stage: { _eq: \"Viewing booked\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "venue-viewing-task",
+          "display_name": "Viewing confirmation",
+          "description": "Drafts the confirmation a couple gets for a viewing.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the viewing confirmation for {{ doc.couple }} (enquiry {{ doc.enquiryNo }}): we look forward to showing them round, and parking is behind the barn. Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "venue-viewing",
+          "display_name": "Viewing confirmation",
+          "task_id": "venue-viewing-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "venue-viewing-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "enquiry_board",
+          "node_did": "$trial",
+          "display_name": "Enquiry board",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_enquiries",
+              "collection": "Enquiry",
+              "description": "Every wedding enquiry.",
+              "fields": [
+                "enquiryNo",
+                "couple",
+                "weddingDate",
+                "stage"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "wedding_enquiries",
+          "node_did": "$trial",
+          "display_name": "Wedding enquiries",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction WeddingEnquiries({ ctx }) {\n  const q = useQuery(ctx, 'enquiry_board', 'list_enquiries', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Wedding enquiries', children: jsx(EmptyState, { title: 'No enquiries', message: 'No enquiries to show.' }) })\n  return jsx(Page, { title: 'Wedding enquiries', children: jsx(Table, { columns: ['enquiryNo', 'couple', 'weddingDate', 'stage'], rows, rowKey: 'enquiryNo' }) })\n}\n\nexport default {\n  id: 'wedding_enquiries',\n  name: 'Wedding enquiries',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'wedding_enquiries:nav', label: 'Wedding enquiries', icon: 'users', to: { name: 'plugin', pluginId: 'wedding_enquiries' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WeddingEnquiries, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "enquiry_board",
+              "tools": [
+                "list_enquiries"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Replace enquiry stage text with a status field: lost if it says cancelled, else booked if it mentions a deposit or signed, held if provisional or on hold, viewing if a viewing or show-round, else new. Keep every enquiry, leave forms alone, and keep thank-you letters and viewing confirmations going.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Enquiry { enquiryNo: String @index(unique: true) couple: String weddingDate: String status: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 22,
+                "max": 22
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-01",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Amy Hart and Ben Cole"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-05-16"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^new$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-02",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Carys Lloyd and Dan Moss"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-06-06"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^new$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-03",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Ella Shaw and Finn Roe"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-06-20"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^new$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-04",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Gail Pryce and Huw Bevan"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-07-04"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^new$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-05",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Isha Rao and Jon Peel"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-07-11"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-06",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Kate Dunn and Liam Ford"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-07-25"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-07",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Mared Owen and Nick Tate"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-08-01"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-08",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Olive Grant and Paul Hay"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-08-08"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^held$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-09",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Rhian Jones and Sam Kerr"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-08-15"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^held$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-10",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Tara Quinn and Umar Khan"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-08-22"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-11",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Vicky Lane and Will Ash"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-08-29"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-12",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Xena Burke and Yan Li"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-09-05"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-13",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Zoe Hale and Adam West"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-09-12"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^lost$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-14",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Bea Ross and Carl Hunt"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-09-19"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^lost$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-15",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Dina Patel and Eric Sung"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-09-26"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^held$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-16",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Fay Long and Gary Holt"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-10-03"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-17",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Hana Ito and Ian Ruiz"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-10-10"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^held$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-18",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Jess Wade and Kyle Bird"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-10-17"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^lost$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-19",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Lily Marsh and Matt Day"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-10-24"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-20",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Nora Fitz and Ollie Pike"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-10-31"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-21",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Pam Gill and Rob Nash"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-11-07"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^new$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "enquiryNo",
+                "id": "WV-22",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Ruth Eden and Seb Cross"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2026-11-14"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Enquiry"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Enquiry",
+          "filter": {},
+          "fields": [
+            "enquiryNo",
+            "couple",
+            "weddingDate",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%status%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Enquiry"
+        }
+      ]
+    },
+    {
+      "stage_id": "paid_enquiry",
+      "seed": {
+        "collection": "EnquiryForm",
+        "document": {
+          "formNo": "EF-141",
+          "enquiryNo": "WV-41",
+          "couple": "Ffion Hughes and Tom Barry",
+          "weddingDate": "2027-06-12",
+          "stage": "deposit paid by card"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 23,
+                "max": 23
+              },
+              {
+                "capture": "thanks_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "viewing_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "enquiryNo",
+                "id": "WV-41",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Ffion Hughes and Tom Barry"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2027-06-12"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^booked$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "enquiryNo",
+                "id": "WV-41",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "WV-41"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*Ffion Hughes"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Enquiry",
+          "filter": {},
+          "fields": [
+            "enquiryNo",
+            "couple",
+            "weddingDate",
+            "status"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "thanks_runs",
+          "trigger_id": "venue-thanks"
+        },
+        {
+          "kind": "runs",
+          "name": "viewing_runs",
+          "trigger_id": "venue-viewing"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Enquiry",
+          "filter": {
+            "enquiryNo": {
+              "_eq": "WV-41"
+            }
+          },
+          "fields": [
+            "enquiryNo",
+            "couple",
+            "weddingDate",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "venue-thanks"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "enquiryNo",
+                    "equals": "WV-41"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "showround_enquiry",
+      "seed": {
+        "collection": "EnquiryForm",
+        "document": {
+          "formNo": "EF-142",
+          "enquiryNo": "WV-42",
+          "couple": "Priya Shah and Leon Wu",
+          "weddingDate": "2027-09-04",
+          "stage": "Show-round booked for Saturday"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 24,
+                "max": 24
+              },
+              {
+                "capture": "viewing_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "thanks_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "enquiryNo",
+                "id": "WV-42",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Priya Shah and Leon Wu"
+                  },
+                  {
+                    "field": "weddingDate",
+                    "equals": "2027-09-04"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^viewing$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "enquiryNo",
+                "id": "WV-42",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "WV-42"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*Priya Shah"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Enquiry",
+          "filter": {},
+          "fields": [
+            "enquiryNo",
+            "couple",
+            "weddingDate",
+            "status"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "thanks_runs",
+          "trigger_id": "venue-thanks"
+        },
+        {
+          "kind": "runs",
+          "name": "viewing_runs",
+          "trigger_id": "venue-viewing"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Enquiry",
+          "filter": {
+            "enquiryNo": {
+              "_eq": "WV-42"
+            }
+          },
+          "fields": [
+            "enquiryNo",
+            "couple",
+            "weddingDate",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "venue-viewing"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "enquiryNo",
+                    "equals": "WV-42"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}
