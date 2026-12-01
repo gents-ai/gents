@@ -857,7 +857,7 @@ async fn per_turn_compaction_is_captured_and_governs_later_turns() {
     let marker = "capture-compaction";
     let backend = ScriptedBackend::start_with_plans(
         CAPTURE_MODEL,
-        vec![StreamPlan::new(
+        vec![StreamPlan::current_authored_user(
             marker,
             vec![
                 StreamResponse::streams(
