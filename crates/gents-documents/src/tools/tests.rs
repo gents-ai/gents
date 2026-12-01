@@ -216,16 +216,25 @@ fn non_plugin_default_hidden_tools_cover_db_and_memory_and_conform_to_default_hi
         );
     }
     let before = document(json!({
+        "host": {"files": {"mode": "ReadOnly"}},
         "built_ins": {"enable_memory_tool": true, "enable_session_history_tool": false},
         "datastore": {"write_collections": ["Notes"]}
     }));
     let mut after = document(json!({
+        "host": {"files": {"mode": "ReadOnly"}},
         "built_ins": {"enable_memory_tool": true, "enable_session_history_tool": false},
         "datastore": {"write_collections": ["Notes"]},
         "integrations": {"plugins": [{"plugin": "gents/script", "tool_calls": true}]}
     }));
     after.list_hidden_after_wiring(&before);
-    assert_eq!(after.hidden_tool_names, vec!["db", "memory"]);
+    assert_eq!(
+        after.hidden_tool_names,
+        vec!["grep", "glob", "db", "memory"]
+    );
+    assert!(!after
+        .hidden_tool_names
+        .iter()
+        .any(|name| name == "list_files"));
 
     let before_empty = document(json!({
         "built_ins": {"enable_memory_tool": false, "enable_session_history_tool": false},

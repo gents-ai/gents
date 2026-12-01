@@ -1163,7 +1163,6 @@ pub(crate) mod tests {
             "config",
             "grep",
             "glob",
-            "list_files",
             "db",
             "sessions",
             "goal",
@@ -1192,6 +1191,7 @@ pub(crate) mod tests {
             .map(String::as_str)
             .collect();
         let allowed_turn_zero = [
+            "list_files",
             "read",
             "write",
             "edit",
@@ -1205,11 +1205,12 @@ pub(crate) mod tests {
             direct_tools
                 .iter()
                 .all(|name| allowed_turn_zero.contains(name)),
-            "fresh Engineer direct tools must be a subset of the 8 Turn-0 core tools: {direct_tools:?}"
+            "fresh Engineer direct tools must be a subset of the 9 Turn-0 core tools: {direct_tools:?}"
         );
         assert_eq!(
             direct_tools,
             [
+                "list_files",
                 "read",
                 "write",
                 "edit",

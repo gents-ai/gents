@@ -713,11 +713,10 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 8] = [
         "config",
         "grep",
         "glob",
-        "list_files",
         gents_protocol::tool_names::DB_TOOL_NAME,
         "sessions",
         "goal",
@@ -734,7 +733,7 @@ impl Tools {
                         .as_ref()
                         .is_none_or(|categories| !categories.is_empty())
             }),
-            "grep" | "glob" | "list_files" => self
+            "grep" | "glob" => self
                 .host
                 .as_ref()
                 .and_then(|host| host.files.as_ref())
