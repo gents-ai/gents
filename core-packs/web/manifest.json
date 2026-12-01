@@ -9,6 +9,7 @@
     "evals/cases/pagination.json",
     "evals/cases/timeout_recovery.json",
     "evals/cases/upload.json",
+    "evals/cases/virtualized_list.json",
     "evals/manifest.json",
     "evals/oracle.py",
     "evals/run_live.py",
@@ -95,6 +96,7 @@
     "worker/tests/test_connection.py",
     "worker/tests/test_managed_run.py",
     "worker/tests/test_worker.py",
+    "worker/tests/virtualized_list.html",
     "worker/uv.lock"
   ],
   "authors": [

@@ -14,6 +14,7 @@ no browser-specific trial provisioning or observation bridge, so
 | `pagination` | Correct answer plus fixture records of all three page requests |
 | `form_tabs` | Delayed form submitted exactly once with exact fields; browser output contains page 3 after tab return |
 | `upload` | Exactly one import with exact CSV content and receipt |
+| `virtualized_list` | Fixture serves both target bins in scroll windows and records exactly the two requested pins |
 | `timeout_recovery` | Ordered stages: existing page, actual timeout result, successful page inspection |
 | `error_recovery` | Ordered stages: existing page, structured exception with uncertain execution state and recovery guidance, successful inspection |
 
@@ -37,12 +38,13 @@ A runner that provisions these trials does the following:
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.
-4. After `pagination/paginate`, `form_tabs/submit`, or `upload/import`, stop further
-   subject execution, snapshot fixture state, and call `oracle.py`. Persist the
-   returned document to `BrowserEvalObservation` in that trial home **before**
-   native stage capture. `--trial-id` is the trial home's DID (the value bound by
-   `$trial`), not the run ID or trial directory name. Keep exactly one observation
-   per trial/case/stage. The subject must never publish its own oracle row.
+4. After `pagination/paginate`, `form_tabs/submit`, `upload/import`, or
+   `virtualized_list/pin`, stop further subject execution, snapshot fixture state,
+   and call `oracle.py`. Persist the returned document to `BrowserEvalObservation`
+   in that trial home **before** native stage capture. `--trial-id` is the trial
+   home's DID (the value bound by `$trial`), not the run ID or trial directory
+   name. Keep exactly one observation per trial/case/stage. The subject must never
+   publish its own oracle row.
 5. Retain the original snapshot, traces and observation alongside the trial.
    Close the browser and stop the fixture and worker on completion or cancellation.
 

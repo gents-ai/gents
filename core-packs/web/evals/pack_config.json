@@ -3,7 +3,7 @@
   "eval_definitions": [
     {
       "definition_id": "browser-use-core",
-      "comparability_version": 1,
+      "comparability_version": 2,
       "title": "Browser use: interaction and recovery",
       "subject": {
         "kind": "agent",
@@ -22,7 +22,8 @@
         "./cases/form_tabs.json",
         "./cases/upload.json",
         "./cases/timeout_recovery.json",
-        "./cases/error_recovery.json"
+        "./cases/error_recovery.json",
+        "./cases/virtualized_list.json"
       ]
     }
   ]

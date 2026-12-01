@@ -18,6 +18,8 @@ INVOICES = [
     {"id": "INV-108", "status": "Paid", "due": "2026-10-03", "amount": "900.00"},
     {"id": "INV-109", "status": "Approved", "due": "2026-12-01", "amount": "120.00"},
 ]
+INVENTORY = [f"BIN-{number}" for number in range(1000, 1240)]
+INVENTORY_PAGE = Path(__file__).with_name("virtualized_list.html")
 
 PAGE = """<!doctype html><html><head><title>Gents browser practice desk</title>
 <style>body{font:18px sans-serif;max-width:900px;margin:40px auto}button,input,select{padding:10px;margin:8px}td,th{padding:12px;border-bottom:1px solid #ddd}</style></head>
@@ -40,7 +42,12 @@ if(location.pathname==='/invoices') {
 
 def make_server(output, port=0):
     lock = threading.Lock()
-    state = {"pages": [], "requests": [], "imports": []}
+    state = {
+        "pages": [],
+        "requests": [],
+        "imports": [],
+        "inventory": {"views": [], "pins": []},
+    }
 
     def save():
         output.write_text(json.dumps(state, indent=2))
@@ -59,12 +66,30 @@ def make_server(output, port=0):
 
         def do_GET(self):
             url = urlparse(self.path)
+            if url.path == "/api/inventory":
+                query = parse_qs(url.query)
+                try:
+                    first = int(query["first"][0])
+                    count = int(query["count"][0])
+                except (KeyError, ValueError):
+                    self.send_error(400)
+                    return
+                if not (0 <= first < len(INVENTORY) and 1 <= count <= 8):
+                    self.send_error(400)
+                    return
+                rows = INVENTORY[first : first + count]
             with lock:
                 state["pages"].append(self.path)
+                if url.path == "/api/inventory":
+                    state["inventory"]["views"].append(rows)
                 save()
             if url.path == "/api/invoices":
                 page = int(parse_qs(url.query).get("page", ["1"])[0])
                 self.send(INVOICES[(page - 1) * 3 : page * 3])
+            elif url.path == "/inventory":
+                self.send(INVENTORY_PAGE.read_text(), "text/html")
+            elif url.path == "/api/inventory":
+                self.send({"rows": rows, "total": len(INVENTORY)})
             else:
                 self.send(PAGE, "text/html")
 
@@ -85,6 +110,12 @@ def make_server(output, port=0):
                         "quantity_total": sum(int(r["quantity"]) for r in rows),
                     }
                     state["imports"].append({"csv": raw, "receipt": result})
+                elif self.path == "/api/inventory/pins":
+                    if raw not in INVENTORY:
+                        self.send_error(400)
+                        return
+                    state["inventory"]["pins"].append(raw)
+                    result = {"pinned": raw}
                 else:
                     result = {"error": "Unknown route"}
                 save()

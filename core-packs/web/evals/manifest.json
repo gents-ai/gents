@@ -20,6 +20,7 @@
     "cases/pagination.json",
     "cases/timeout_recovery.json",
     "cases/upload.json",
+    "cases/virtualized_list.json",
     "oracle.py",
     "pack_config.json",
     "subject/README.md",

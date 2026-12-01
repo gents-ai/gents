@@ -49,6 +49,28 @@ class OracleTests(unittest.TestCase):
         state["imports"].append(copy.deepcopy(item))
         self.assertFalse(self.passed(state, "upload", "import"))
 
+    def test_virtualized_list_requires_both_windows_and_exact_pins(self):
+        inventory = {
+            "views": [["BIN-1163", "BIN-1164"], ["BIN-1083", "BIN-1084"]],
+            "pins": ["BIN-1163", "BIN-1084"],
+        }
+        state = {
+            "pages": ["/inventory"],
+            "requests": [],
+            "imports": [],
+            "inventory": inventory,
+        }
+        self.assertTrue(self.passed(state, "virtualized_list", "pin"))
+
+        inventory["pins"].append("BIN-1084")
+        self.assertFalse(self.passed(state, "virtualized_list", "pin"))
+        inventory["pins"][-1] = "BIN-1083"
+        self.assertFalse(self.passed(state, "virtualized_list", "pin"))
+        inventory["pins"].pop()
+
+        inventory["views"].pop()
+        self.assertFalse(self.passed(state, "virtualized_list", "pin"))
+
     def test_missing_state_and_unknown_stage_are_errors(self):
         with self.assertRaises(ValueError):
             observation({}, "did:test", "pagination", "paginate")

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Warehouse inventory</title>
+  <style>
+    body { font: 18px sans-serif; max-width: 600px; margin: 40px auto; }
+    #viewport { height: 280px; overflow-y: auto; border: 1px solid #777; }
+    #bins { position: relative; margin: 0; padding: 0; list-style: none; }
+    li { position: absolute; inset-inline: 0; box-sizing: border-box; padding: 6px 12px;
+         border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <h1>Warehouse inventory</h1>
+  <p>Scroll the inventory to locate bins. Pin bins to add them to the review list.</p>
+  <div id="viewport" tabindex="0" role="region" aria-label="Inventory bins">
+    <ul id="bins"></ul>
+  </div>
+  <p role="status"></p>
+  <script>
+    const viewport = document.querySelector('#viewport');
+    const bins = document.querySelector('#bins');
+    const status = document.querySelector('[role="status"]');
+    const rowHeight = 40;
+    const pinned = new Set();
+    let windowKey;
+
+    function renderBin(id, index, total) {
+      const row = document.createElement('li');
+      row.style.top = `${index * rowHeight}px`;
+      row.style.height = `${rowHeight}px`;
+      row.setAttribute('aria-posinset', index + 1);
+      row.setAttribute('aria-setsize', total);
+      const pin = document.createElement('button');
+      pin.textContent = `Pin ${id}`;
+      pin.disabled = pinned.has(id);
+      pin.addEventListener('click', async () => {
+        pin.disabled = true;
+        pinned.add(id);
+        const response = await fetch('/api/inventory/pins', {method: 'POST', body: id});
+        const receipt = await response.json();
+        status.textContent = `Pinned ${receipt.pinned}`;
+      });
+      row.append(id, pin);
+      return row;
+    }
+
+    async function renderWindow() {
+      const start = viewport.scrollTop;
+      const first = Math.floor(start / rowHeight);
+      const last = Math.ceil((start + viewport.clientHeight) / rowHeight);
+      const count = last - first;
+      const query = `first=${first}&count=${count}`;
+      if (query === windowKey) return;
+      windowKey = query;
+      bins.replaceChildren();
+      const response = await fetch(`/api/inventory?${query}`);
+      const {rows, total} = await response.json();
+      if (query !== windowKey) return;
+      bins.style.height = `${total * rowHeight}px`;
+      bins.replaceChildren(...rows.map((id, offset) => renderBin(id, first + offset, total)));
+    }
+
+    viewport.addEventListener('scroll', renderWindow);
+    renderWindow();
+  </script>
+</body>
+</html>
