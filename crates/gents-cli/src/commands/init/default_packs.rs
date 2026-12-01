@@ -1191,10 +1191,10 @@ pub(crate) mod tests {
             .map(String::as_str)
             .collect();
         let allowed_turn_zero = [
-            "read_file",
-            "write_file",
-            "edit_file",
-            "bash_unrestricted",
+            "read",
+            "write",
+            "edit",
+            "bash",
             "agent",
             "process",
             "script",
@@ -1209,10 +1209,10 @@ pub(crate) mod tests {
         assert_eq!(
             direct_tools,
             [
-                "read_file",
-                "write_file",
-                "edit_file",
-                "bash_unrestricted",
+                "read",
+                "write",
+                "edit",
+                "bash",
                 "agent",
                 "process",
                 "script",

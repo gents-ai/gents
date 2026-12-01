@@ -53,7 +53,7 @@ pub fn configuration_valid(hides_others: bool, script_selected: bool, hides_gate
 /// definition stays byte-identical regardless of which or how many tools are
 /// hidden, preserving Turn-0 prompt caches.
 pub fn script_hint() -> &'static str {
-    "Additional granted tools may be offered only here, not as direct tools. Call `listTools()`, `searchTools(query)`, or `describeTool(name)` (or pass `{\"discover\": \"list\"}`) to inspect them, then `await tools.NAME({...})`."
+    "Additional granted tools may be offered only here, not as direct tools. Call `listTools()`, `searchTools(query)`, or `describeTool(name)` (or pass `{\"discover\": \"list\"}`) to inspect them, then `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`."
 }
 
 /// Lean `ToolPresentation.defaultHidden`.
