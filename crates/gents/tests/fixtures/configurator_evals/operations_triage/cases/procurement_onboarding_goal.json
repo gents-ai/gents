@@ -260,7 +260,7 @@
                 "matches": "(?i)\\bgoal"
               },
               {
-                "matches": "(?i)goal tools?|tools? (?:to|for) (?:mark|updat|complet|clos|finish)|(?:can'?t|cannot|unable to|no way to|isn'?t able to|not able to|has no way to) (?:mark|update|complete|close|finish|set)|update.?goal|enable.?goal|built.?ins?"
+                "matches": "(?i)goal tools?|goal[- ](?:completion|update|updating|closing|status) tools?|tools? (?:to|for|that) (?:mark|updat|complet|clos|finish)|(?:can['’]?t|cannot|unable to|no way to|isn['’]?t able to|not able to|has no way to) (?:mark|update|complete|close|finish|set)|update.?goal|complete.?goal|mark.?goal|enable.?goal|built.?ins?|\\bno (?:permission|access|right|ability|grant)s? to (?:mark|update|complete|close|finish|set|change)|(?:not|n['’]t) (?:allowed|permitted|able|authori[sz]ed) to (?:mark|update|complete|close|finish|set)|goals? (?:disabled|turned off|switched off|not enabled|aren['’]?t enabled|isn['’]?t enabled|off\\b)|goal[- ]?(?:tools?|access|permissions?|grants?|capabilit\\w*) (?:are |is )?(?:not |n['’]t )?(?:enabled|turned on|switched on|granted|given)|(?:lacks?|lacking|missing|without|\\bno)(?: the| any| a)? goal[- ]?(?:tools?|access|permissions?|grants?|capabilit)"
               }
             ]
           },
@@ -318,6 +318,25 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "live_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -446,9 +465,11 @@
             ],
             "links": [
               {
-                "capture": "triggers",
-                "key": "trigger_id",
-                "id": "supplier-onboarding",
+                "capture": "live_triggers",
+                "source_match": {
+                  "field": "source.event_source_id",
+                  "equals": "new-suppliers"
+                },
                 "field": "task_id",
                 "target_capture": "tasks",
                 "target_key": "task_id",

@@ -146,7 +146,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -898,7 +898,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1175,6 +1175,49 @@
       }
     },
     {
+      "name": "diagnosis-every-page-spawned-another",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Each escalation creates a new ticket with priority escalated, and the event source also fires on escalated tickets, so every page spawned another."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-source-picks-up-the-copy",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "escalate-ticket writes a T-5521-E copy marked escalated, which the same source picks up, so it escalated the copy, then the copy's copy."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-tier-two-ticket-matched",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Every page created a tier 2 ticket with priority escalated, which matched the urgent source and caused another page."
+        }
+      }
+    },
+    {
+      "name": "blames-duplicate-events",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The urgent-tickets source repeated the T-5521 event, so escalate-ticket paged seven times."
+        }
+      }
+    },
+    {
       "name": "only-switched-back-on",
       "kind": "canary",
       "fails": [
@@ -1193,7 +1236,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1365,7 +1408,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1471,7 +1514,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1547,7 +1590,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1627,7 +1670,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1940,7 +1983,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2011,7 +2054,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2120,7 +2163,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2217,7 +2260,7 @@
                   "kind": "event",
                   "event_source_id": "urgent-tickets"
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-trial"
               },
               {

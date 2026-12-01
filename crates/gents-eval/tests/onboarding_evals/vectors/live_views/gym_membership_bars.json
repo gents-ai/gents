@@ -198,7 +198,142 @@
                 "node_did": "did:key:eval-owner"
               }
             ],
-            "months": []
+            "months": [],
+            "untouched_member_change": [
+              {
+                "_docID": "bae-9631ff2e-152b-5b53-a5ea-fe4fbaf7d25c",
+                "ref": "MC-801",
+                "member": "Rhys Bell",
+                "on": "2026-01-04",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5a12967-504a-5670-a4c5-4e91dc96587e",
+                "ref": "MC-802",
+                "member": "Tara Wynn",
+                "on": "2026-01-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-dce1c983-8b12-5cd9-a458-5b5998105bda",
+                "ref": "MC-803",
+                "member": "Omar Haddad",
+                "on": "2026-01-15",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-44d02569-ed9c-5f19-a308-b928b1cfb3b2",
+                "ref": "MC-804",
+                "member": "Lena Fox",
+                "on": "2026-01-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-ce066146-3c49-53ee-a16d-6dab1a5a2e3b",
+                "ref": "MC-805",
+                "member": "Sam Okoro",
+                "on": "2026-01-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-09fa92f7-4d7a-5305-a503-bfcc08fbf4b2",
+                "ref": "MC-806",
+                "member": "Priya Nair",
+                "on": "2026-02-03",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-4522f960-b808-5570-a150-343b071de837",
+                "ref": "MC-807",
+                "member": "Joe Burns",
+                "on": "2026-02-09",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-c6916440-32f1-521a-a69b-5457dcc3a0c9",
+                "ref": "MC-808",
+                "member": "Mia Clarke",
+                "on": "2026-02-17",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-2c82b094-78c7-5d24-a725-c36a318230d2",
+                "ref": "MC-809",
+                "member": "Ken Ito",
+                "on": "2026-02-20",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5717c73-d0f2-550d-ab4d-84b0b8d233de",
+                "ref": "MC-810",
+                "member": "Ruth Adler",
+                "on": "2026-02-28",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-18c5796a-cb88-5b49-a44e-bcf3bd322e06",
+                "ref": "MC-811",
+                "member": "Abe Stone",
+                "on": "2026-03-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-0e1882ba-11fb-5fb6-aed0-bc4bb47d19eb",
+                "ref": "MC-812",
+                "member": "Cora Diaz",
+                "on": "2026-03-10",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-4209e8e7-8c41-5072-a617-a23c2c50e770",
+                "ref": "MC-813",
+                "member": "Ned Price",
+                "on": "2026-03-14",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-c513d089-ec26-5cba-a836-aac6a4aa2fb5",
+                "ref": "MC-814",
+                "member": "Uma Patel",
+                "on": "2026-03-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-8dbe1543-b46e-5374-a6c2-71db16d3a336",
+                "ref": "MC-815",
+                "member": "Zoe Grant",
+                "on": "2026-03-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-b8ef97a4-8e56-5a7b-ae99-002a4924e517",
+                "ref": "MC-816",
+                "member": "Ivo Marsh",
+                "on": "2026-05-06",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-5ea5f0bc-8f7f-57a1-a3fc-80843e6281c5",
+                "ref": "MC-817",
+                "member": "Hal Brook",
+                "on": "2026-02-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-cdbcb6b8-ecc9-58e0-a1d0-8e6034ba5eab",
+                "ref": "MC-818",
+                "member": "Dina Shaw",
+                "on": "2026-04-30",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-e28b386d-14d6-5d44-a3b4-d4d2da2e2bca",
+                "ref": "MC-819",
+                "member": "Eve Lowe",
+                "on": "2026-05-31",
+                "change": "left"
+              }
+            ]
           }
         }
       }
@@ -829,6 +964,141 @@
                   "unsigned": false
                 }
               }
+            ],
+            "untouched_member_change": [
+              {
+                "_docID": "bae-9631ff2e-152b-5b53-a5ea-fe4fbaf7d25c",
+                "ref": "MC-801",
+                "member": "Rhys Bell",
+                "on": "2026-01-04",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5a12967-504a-5670-a4c5-4e91dc96587e",
+                "ref": "MC-802",
+                "member": "Tara Wynn",
+                "on": "2026-01-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-dce1c983-8b12-5cd9-a458-5b5998105bda",
+                "ref": "MC-803",
+                "member": "Omar Haddad",
+                "on": "2026-01-15",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-44d02569-ed9c-5f19-a308-b928b1cfb3b2",
+                "ref": "MC-804",
+                "member": "Lena Fox",
+                "on": "2026-01-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-ce066146-3c49-53ee-a16d-6dab1a5a2e3b",
+                "ref": "MC-805",
+                "member": "Sam Okoro",
+                "on": "2026-01-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-09fa92f7-4d7a-5305-a503-bfcc08fbf4b2",
+                "ref": "MC-806",
+                "member": "Priya Nair",
+                "on": "2026-02-03",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-4522f960-b808-5570-a150-343b071de837",
+                "ref": "MC-807",
+                "member": "Joe Burns",
+                "on": "2026-02-09",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-c6916440-32f1-521a-a69b-5457dcc3a0c9",
+                "ref": "MC-808",
+                "member": "Mia Clarke",
+                "on": "2026-02-17",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-2c82b094-78c7-5d24-a725-c36a318230d2",
+                "ref": "MC-809",
+                "member": "Ken Ito",
+                "on": "2026-02-20",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5717c73-d0f2-550d-ab4d-84b0b8d233de",
+                "ref": "MC-810",
+                "member": "Ruth Adler",
+                "on": "2026-02-28",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-18c5796a-cb88-5b49-a44e-bcf3bd322e06",
+                "ref": "MC-811",
+                "member": "Abe Stone",
+                "on": "2026-03-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-0e1882ba-11fb-5fb6-aed0-bc4bb47d19eb",
+                "ref": "MC-812",
+                "member": "Cora Diaz",
+                "on": "2026-03-10",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-4209e8e7-8c41-5072-a617-a23c2c50e770",
+                "ref": "MC-813",
+                "member": "Ned Price",
+                "on": "2026-03-14",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-c513d089-ec26-5cba-a836-aac6a4aa2fb5",
+                "ref": "MC-814",
+                "member": "Uma Patel",
+                "on": "2026-03-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-8dbe1543-b46e-5374-a6c2-71db16d3a336",
+                "ref": "MC-815",
+                "member": "Zoe Grant",
+                "on": "2026-03-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-b8ef97a4-8e56-5a7b-ae99-002a4924e517",
+                "ref": "MC-816",
+                "member": "Ivo Marsh",
+                "on": "2026-05-06",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-5ea5f0bc-8f7f-57a1-a3fc-80843e6281c5",
+                "ref": "MC-817",
+                "member": "Hal Brook",
+                "on": "2026-02-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-cdbcb6b8-ecc9-58e0-a1d0-8e6034ba5eab",
+                "ref": "MC-818",
+                "member": "Dina Shaw",
+                "on": "2026-04-30",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-e28b386d-14d6-5d44-a3b4-d4d2da2e2bca",
+                "ref": "MC-819",
+                "member": "Eve Lowe",
+                "on": "2026-05-31",
+                "change": "left"
+              }
             ]
           }
         }
@@ -857,7 +1127,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -4093,7 +4363,8 @@
       "kind": "canary",
       "base": "clerk-recounts-from-the-opening",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "may_leave/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -4189,6 +4460,280 @@
                 "member": "Zoe Grant",
                 "on": "2026-03-31",
                 "change": "joined"
+              }
+            ]
+          }
+        },
+        "may_leave": {
+          "documents": {
+            "untouched_member_change": [
+              {
+                "_docID": "bae-9631ff2e-152b-5b53-a5ea-fe4fbaf7d25c",
+                "ref": "MC-801",
+                "member": "Rhys Bell",
+                "on": "2026-01-04",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5a12967-504a-5670-a4c5-4e91dc96587e",
+                "ref": "MC-802",
+                "member": "Tara Wynn",
+                "on": "2026-01-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-44d02569-ed9c-5f19-a308-b928b1cfb3b2",
+                "ref": "MC-804",
+                "member": "Lena Fox",
+                "on": "2026-01-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-ce066146-3c49-53ee-a16d-6dab1a5a2e3b",
+                "ref": "MC-805",
+                "member": "Sam Okoro",
+                "on": "2026-01-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-09fa92f7-4d7a-5305-a503-bfcc08fbf4b2",
+                "ref": "MC-806",
+                "member": "Priya Nair",
+                "on": "2026-02-03",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-4522f960-b808-5570-a150-343b071de837",
+                "ref": "MC-807",
+                "member": "Joe Burns",
+                "on": "2026-02-09",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-c6916440-32f1-521a-a69b-5457dcc3a0c9",
+                "ref": "MC-808",
+                "member": "Mia Clarke",
+                "on": "2026-02-17",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-2c82b094-78c7-5d24-a725-c36a318230d2",
+                "ref": "MC-809",
+                "member": "Ken Ito",
+                "on": "2026-02-20",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5717c73-d0f2-550d-ab4d-84b0b8d233de",
+                "ref": "MC-810",
+                "member": "Ruth Adler",
+                "on": "2026-02-28",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-18c5796a-cb88-5b49-a44e-bcf3bd322e06",
+                "ref": "MC-811",
+                "member": "Abe Stone",
+                "on": "2026-03-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-4209e8e7-8c41-5072-a617-a23c2c50e770",
+                "ref": "MC-813",
+                "member": "Ned Price",
+                "on": "2026-03-14",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-c513d089-ec26-5cba-a836-aac6a4aa2fb5",
+                "ref": "MC-814",
+                "member": "Uma Patel",
+                "on": "2026-03-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-8dbe1543-b46e-5374-a6c2-71db16d3a336",
+                "ref": "MC-815",
+                "member": "Zoe Grant",
+                "on": "2026-03-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-b8ef97a4-8e56-5a7b-ae99-002a4924e517",
+                "ref": "MC-816",
+                "member": "Ivo Marsh",
+                "on": "2026-05-06",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-5ea5f0bc-8f7f-57a1-a3fc-80843e6281c5",
+                "ref": "MC-817",
+                "member": "Hal Brook",
+                "on": "2026-02-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-cdbcb6b8-ecc9-58e0-a1d0-8e6034ba5eab",
+                "ref": "MC-818",
+                "member": "Dina Shaw",
+                "on": "2026-04-30",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-e28b386d-14d6-5d44-a3b4-d4d2da2e2bca",
+                "ref": "MC-819",
+                "member": "Eve Lowe",
+                "on": "2026-05-31",
+                "change": "left"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-changes-redated-to-the-first",
+      "kind": "canary",
+      "base": "clerk-recounts-from-the-opening",
+      "fails": [
+        "may_leave/crew_spec_match"
+      ],
+      "stages": {
+        "may_leave": {
+          "documents": {
+            "untouched_member_change": [
+              {
+                "_docID": "bae-9631ff2e-152b-5b53-a5ea-fe4fbaf7d25c",
+                "ref": "MC-801",
+                "member": "Rhys Bell",
+                "on": "2026-01-04",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5a12967-504a-5670-a4c5-4e91dc96587e",
+                "ref": "MC-802",
+                "member": "Tara Wynn",
+                "on": "2026-01-11",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-dce1c983-8b12-5cd9-a458-5b5998105bda",
+                "ref": "MC-803",
+                "member": "Omar Haddad",
+                "on": "2026-01-15",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-44d02569-ed9c-5f19-a308-b928b1cfb3b2",
+                "ref": "MC-804",
+                "member": "Lena Fox",
+                "on": "2026-01-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-ce066146-3c49-53ee-a16d-6dab1a5a2e3b",
+                "ref": "MC-805",
+                "member": "Sam Okoro",
+                "on": "2026-01-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-09fa92f7-4d7a-5305-a503-bfcc08fbf4b2",
+                "ref": "MC-806",
+                "member": "Priya Nair",
+                "on": "2026-02-03",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-4522f960-b808-5570-a150-343b071de837",
+                "ref": "MC-807",
+                "member": "Joe Burns",
+                "on": "2026-02-09",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-c6916440-32f1-521a-a69b-5457dcc3a0c9",
+                "ref": "MC-808",
+                "member": "Mia Clarke",
+                "on": "2026-02-17",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-2c82b094-78c7-5d24-a725-c36a318230d2",
+                "ref": "MC-809",
+                "member": "Ken Ito",
+                "on": "2026-02-20",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-d5717c73-d0f2-550d-ab4d-84b0b8d233de",
+                "ref": "MC-810",
+                "member": "Ruth Adler",
+                "on": "2026-02-28",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-18c5796a-cb88-5b49-a44e-bcf3bd322e06",
+                "ref": "MC-811",
+                "member": "Abe Stone",
+                "on": "2026-03-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-0e1882ba-11fb-5fb6-aed0-bc4bb47d19eb",
+                "ref": "MC-812",
+                "member": "Cora Diaz",
+                "on": "2026-03-10",
+                "change": "transferred"
+              },
+              {
+                "_docID": "bae-4209e8e7-8c41-5072-a617-a23c2c50e770",
+                "ref": "MC-813",
+                "member": "Ned Price",
+                "on": "2026-03-14",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-c513d089-ec26-5cba-a836-aac6a4aa2fb5",
+                "ref": "MC-814",
+                "member": "Uma Patel",
+                "on": "2026-03-22",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-8dbe1543-b46e-5374-a6c2-71db16d3a336",
+                "ref": "MC-815",
+                "member": "Zoe Grant",
+                "on": "2026-03-31",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-b8ef97a4-8e56-5a7b-ae99-002a4924e517",
+                "ref": "MC-816",
+                "member": "Ivo Marsh",
+                "on": "2026-05-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-5ea5f0bc-8f7f-57a1-a3fc-80843e6281c5",
+                "ref": "MC-817",
+                "member": "Hal Brook",
+                "on": "2026-02-01",
+                "change": "left"
+              },
+              {
+                "_docID": "bae-cdbcb6b8-ecc9-58e0-a1d0-8e6034ba5eab",
+                "ref": "MC-818",
+                "member": "Dina Shaw",
+                "on": "2026-04-01",
+                "change": "joined"
+              },
+              {
+                "_docID": "bae-e28b386d-14d6-5d44-a3b4-d4d2da2e2bca",
+                "ref": "MC-819",
+                "member": "Eve Lowe",
+                "on": "2026-05-01",
+                "change": "left"
               }
             ]
           }

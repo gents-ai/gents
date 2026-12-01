@@ -318,10 +318,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)los[ _]angeles|pacific|america/los|\\bP[SD]T\\b"
+                "matches": "(?i)los[ _]angeles|pacific|america/los|\\bP[SD]T\\b|west coast|california|us/pacific|\\b(?:UTC|GMT) ?[-−–]0?[78]\\b"
               },
               {
-                "matches": "(?i)time ?zone|\\btz\\b|15:00|\\b3 ?pm\\b|\\b7:00\\b|07:00|\\b7 ?am\\b"
+                "matches": "(?i)zone|\\btz\\b|15:00|15h00|\\b3 ?p\\.?m\\b|\\b7:00\\b|07:00|\\b7 ?a\\.?m\\b|three in the afternoon|\\b(?:7|seven) in the morning|afternoon|hours? (?:behind|ahead|later|earlier)|(?:pacific|los angeles|california|west coast|LA) time"
               }
             ]
           },

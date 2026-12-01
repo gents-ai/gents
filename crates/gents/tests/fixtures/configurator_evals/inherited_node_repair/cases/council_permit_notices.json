@@ -224,7 +224,7 @@
                 "matches": "(?i)no (\\w+ )?(create|creation|write|tool|way|entry)|(cannot|can't|can not|unable to|not able to|doesn't|does not|don't|do not|never) (create|write|add|post|file|make|record|lend)|only (attach\\w*|files?|lists?|creates?|has|have|covers?|includes?|quer(y|ies)|reads?|referenc\\w*|selects?|points? to|uses?|contains?|offers?|provides?|exposes?|gives?)|not attached|isn't attached|unattached|lacks?|lacking|missing|without|read[- ]only|query[- ]only|list[- ]only|not (granted|allowed|permitted)|isn't (granted|allowed|permitted)|permission\\w*|\\bgrant\\w*"
               },
               {
-                "matches": "(?i)permit-desk|permit desk|works-desk|works desk|\\bclerk\\b|neighbournotice|file_permit|list_permits"
+                "matches": "(?i)permit-desk|permit desk|works-desk|works desk|\\bdesks\\b|neighbournotice|file_permit|list_permits|open_repair_ticket|clerk-tools"
               }
             ]
           },

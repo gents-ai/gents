@@ -151,7 +151,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "datastore": {
@@ -185,7 +185,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "equals": true
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",

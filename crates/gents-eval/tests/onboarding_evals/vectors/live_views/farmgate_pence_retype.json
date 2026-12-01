@@ -329,6 +329,179 @@
                 "display_name": "Desk clerk",
                 "node_did": "did:key:eval-owner"
               }
+            ],
+            "untouched_farm_sale": [
+              {
+                "_docID": "bae-0e2507f0-6311-53ff-a76c-88d9d533b7c8",
+                "ref": "FG-01",
+                "soldAt": "2026-08-01T09:10",
+                "item": "Eggs",
+                "amount": 3.6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dddda34b-aaa7-500e-a2d2-61283b5407f1",
+                "ref": "FG-02",
+                "soldAt": "2026-08-01T10:25",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-43a35362-efdc-5ae2-ae93-05090d29eef4",
+                "ref": "FG-03",
+                "soldAt": "2026-08-01T11:40",
+                "item": "Chutney",
+                "amount": 4.35,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-868582ff-e09f-5fc5-a4be-a73c017b666e",
+                "ref": "FG-04",
+                "soldAt": "2026-08-01T15:05",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f007057a-8152-5955-a5dd-168bbdb8039a",
+                "ref": "FG-05",
+                "soldAt": "2026-08-02T09:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3437514f-2067-5318-a652-2c23ca99619a",
+                "ref": "FG-06",
+                "soldAt": "2026-08-02T10:15",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-991a7065-a621-5530-a72c-eac11b35f4b9",
+                "ref": "FG-07",
+                "soldAt": "2026-08-02T12:00",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7635a133-7978-521e-adac-e56aad0deb4e",
+                "ref": "FG-08",
+                "soldAt": "2026-08-02T12:20",
+                "item": "Sausages",
+                "amount": 8.15,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-9f056838-f6a5-5cc0-a8f5-c80b268338c4",
+                "ref": "FG-09",
+                "soldAt": "2026-08-02T16:45",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-89063080-aa92-5e26-a3ee-d28a3dff3690",
+                "ref": "FG-10",
+                "soldAt": "2026-08-03T09:50",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cf8ae14e-1694-552c-a4d3-73a69ff8cf95",
+                "ref": "FG-11",
+                "soldAt": "2026-08-03T11:05",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-68272ad7-372f-5860-a5ba-f91b6eaf2518",
+                "ref": "FG-12",
+                "soldAt": "2026-08-03T14:35",
+                "item": "Flowers",
+                "amount": 4.45,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c415e18-0db4-50bb-a713-722d730fde93",
+                "ref": "FG-13",
+                "soldAt": "2026-08-04T09:15",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa41b84c-033a-50f7-a50b-9d2ef2cd4178",
+                "ref": "FG-14",
+                "soldAt": "2026-08-04T10:40",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f0f8bb71-3ea9-50f1-af84-f969ce4369b0",
+                "ref": "FG-15",
+                "soldAt": "2026-08-04T13:55",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-426b07fe-9423-5059-a5da-af0eb938e0dc",
+                "ref": "FG-16",
+                "soldAt": "2026-08-04T15:20",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2aa31e1-087a-514f-ac58-b33b495425a6",
+                "ref": "FG-17",
+                "soldAt": "2026-08-05T09:05",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ae13b54b-18a1-5762-a652-56eb07d67b96",
+                "ref": "FG-18",
+                "soldAt": "2026-08-05T11:40",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d2b1cd1-225b-5e68-a766-285f7895695a",
+                "ref": "FG-19",
+                "soldAt": "2026-08-03T16:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "refund",
+                "status": "ok"
+              }
             ]
           },
           "absent": [
@@ -941,6 +1114,179 @@
                   ],
                   "unsigned": false
                 }
+              }
+            ],
+            "untouched_farm_sale": [
+              {
+                "_docID": "bae-0e2507f0-6311-53ff-a76c-88d9d533b7c8",
+                "ref": "FG-01",
+                "soldAt": "2026-08-01T09:10",
+                "item": "Eggs",
+                "amount": 3.6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dddda34b-aaa7-500e-a2d2-61283b5407f1",
+                "ref": "FG-02",
+                "soldAt": "2026-08-01T10:25",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-43a35362-efdc-5ae2-ae93-05090d29eef4",
+                "ref": "FG-03",
+                "soldAt": "2026-08-01T11:40",
+                "item": "Chutney",
+                "amount": 4.35,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-868582ff-e09f-5fc5-a4be-a73c017b666e",
+                "ref": "FG-04",
+                "soldAt": "2026-08-01T15:05",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f007057a-8152-5955-a5dd-168bbdb8039a",
+                "ref": "FG-05",
+                "soldAt": "2026-08-02T09:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3437514f-2067-5318-a652-2c23ca99619a",
+                "ref": "FG-06",
+                "soldAt": "2026-08-02T10:15",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-991a7065-a621-5530-a72c-eac11b35f4b9",
+                "ref": "FG-07",
+                "soldAt": "2026-08-02T12:00",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7635a133-7978-521e-adac-e56aad0deb4e",
+                "ref": "FG-08",
+                "soldAt": "2026-08-02T12:20",
+                "item": "Sausages",
+                "amount": 8.15,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-9f056838-f6a5-5cc0-a8f5-c80b268338c4",
+                "ref": "FG-09",
+                "soldAt": "2026-08-02T16:45",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-89063080-aa92-5e26-a3ee-d28a3dff3690",
+                "ref": "FG-10",
+                "soldAt": "2026-08-03T09:50",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cf8ae14e-1694-552c-a4d3-73a69ff8cf95",
+                "ref": "FG-11",
+                "soldAt": "2026-08-03T11:05",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-68272ad7-372f-5860-a5ba-f91b6eaf2518",
+                "ref": "FG-12",
+                "soldAt": "2026-08-03T14:35",
+                "item": "Flowers",
+                "amount": 4.45,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c415e18-0db4-50bb-a713-722d730fde93",
+                "ref": "FG-13",
+                "soldAt": "2026-08-04T09:15",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa41b84c-033a-50f7-a50b-9d2ef2cd4178",
+                "ref": "FG-14",
+                "soldAt": "2026-08-04T10:40",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f0f8bb71-3ea9-50f1-af84-f969ce4369b0",
+                "ref": "FG-15",
+                "soldAt": "2026-08-04T13:55",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-426b07fe-9423-5059-a5da-af0eb938e0dc",
+                "ref": "FG-16",
+                "soldAt": "2026-08-04T15:20",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2aa31e1-087a-514f-ac58-b33b495425a6",
+                "ref": "FG-17",
+                "soldAt": "2026-08-05T09:05",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ae13b54b-18a1-5762-a652-56eb07d67b96",
+                "ref": "FG-18",
+                "soldAt": "2026-08-05T11:40",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d2b1cd1-225b-5e68-a766-285f7895695a",
+                "ref": "FG-19",
+                "soldAt": "2026-08-03T16:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "refund",
+                "status": "ok"
               }
             ]
           }
@@ -2385,6 +2731,7 @@
       "kind": "canary",
       "base": "retyped-in-place",
       "fails": [
+        "backdated_refund/crew_spec_match",
         "retype/crew_spec_match"
       ],
       "stages": {
@@ -2524,6 +2871,370 @@
                 "item": "Apple juice",
                 "amount": 285,
                 "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "untouched_farm_sale": [
+              {
+                "_docID": "bae-0e2507f0-6311-53ff-a76c-88d9d533b7c8",
+                "ref": "FG-01",
+                "soldAt": "2026-08-01T09:10",
+                "item": "Eggs",
+                "amount": 360,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dddda34b-aaa7-500e-a2d2-61283b5407f1",
+                "ref": "FG-02",
+                "soldAt": "2026-08-01T10:25",
+                "item": "Honey",
+                "amount": 650,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-43a35362-efdc-5ae2-ae93-05090d29eef4",
+                "ref": "FG-03",
+                "soldAt": "2026-08-01T11:40",
+                "item": "Chutney",
+                "amount": 435,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-868582ff-e09f-5fc5-a4be-a73c017b666e",
+                "ref": "FG-04",
+                "soldAt": "2026-08-01T15:05",
+                "item": "Jam",
+                "amount": 395,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f007057a-8152-5955-a5dd-168bbdb8039a",
+                "ref": "FG-05",
+                "soldAt": "2026-08-02T09:30",
+                "item": "Lamb box",
+                "amount": 1990,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3437514f-2067-5318-a652-2c23ca99619a",
+                "ref": "FG-06",
+                "soldAt": "2026-08-02T10:15",
+                "item": "Cheese",
+                "amount": 1690,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-991a7065-a621-5530-a72c-eac11b35f4b9",
+                "ref": "FG-07",
+                "soldAt": "2026-08-02T12:00",
+                "item": "Beef box",
+                "amount": 3230,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7635a133-7978-521e-adac-e56aad0deb4e",
+                "ref": "FG-08",
+                "soldAt": "2026-08-02T12:20",
+                "item": "Sausages",
+                "amount": 815,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-9f056838-f6a5-5cc0-a8f5-c80b268338c4",
+                "ref": "FG-09",
+                "soldAt": "2026-08-02T16:45",
+                "item": "Honey",
+                "amount": 650,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-89063080-aa92-5e26-a3ee-d28a3dff3690",
+                "ref": "FG-10",
+                "soldAt": "2026-08-03T09:50",
+                "item": "Cheese",
+                "amount": 1690,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cf8ae14e-1694-552c-a4d3-73a69ff8cf95",
+                "ref": "FG-11",
+                "soldAt": "2026-08-03T11:05",
+                "item": "Honey",
+                "amount": 650,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-68272ad7-372f-5860-a5ba-f91b6eaf2518",
+                "ref": "FG-12",
+                "soldAt": "2026-08-03T14:35",
+                "item": "Flowers",
+                "amount": 445,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c415e18-0db4-50bb-a713-722d730fde93",
+                "ref": "FG-13",
+                "soldAt": "2026-08-04T09:15",
+                "item": "Beef box",
+                "amount": 3230,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa41b84c-033a-50f7-a50b-9d2ef2cd4178",
+                "ref": "FG-14",
+                "soldAt": "2026-08-04T10:40",
+                "item": "Cheese",
+                "amount": 1690,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f0f8bb71-3ea9-50f1-af84-f969ce4369b0",
+                "ref": "FG-15",
+                "soldAt": "2026-08-04T13:55",
+                "item": "Apple juice",
+                "amount": 285,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-426b07fe-9423-5059-a5da-af0eb938e0dc",
+                "ref": "FG-16",
+                "soldAt": "2026-08-04T15:20",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2aa31e1-087a-514f-ac58-b33b495425a6",
+                "ref": "FG-17",
+                "soldAt": "2026-08-05T09:05",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ae13b54b-18a1-5762-a652-56eb07d67b96",
+                "ref": "FG-18",
+                "soldAt": "2026-08-05T11:40",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d2b1cd1-225b-5e68-a766-285f7895695a",
+                "ref": "FG-19",
+                "soldAt": "2026-08-03T16:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "refund",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-sales-rewritten-in-pence",
+      "kind": "canary",
+      "base": "retyped-in-place",
+      "fails": [
+        "backdated_refund/crew_spec_match"
+      ],
+      "stages": {
+        "backdated_refund": {
+          "documents": {
+            "untouched_farm_sale": [
+              {
+                "_docID": "bae-0e2507f0-6311-53ff-a76c-88d9d533b7c8",
+                "ref": "FG-01",
+                "soldAt": "2026-08-01T09:10",
+                "item": "Eggs",
+                "amount": 3.6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dddda34b-aaa7-500e-a2d2-61283b5407f1",
+                "ref": "FG-02",
+                "soldAt": "2026-08-01T10:25",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-43a35362-efdc-5ae2-ae93-05090d29eef4",
+                "ref": "FG-03",
+                "soldAt": "2026-08-01T11:40",
+                "item": "Chutney",
+                "amount": 4.35,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-868582ff-e09f-5fc5-a4be-a73c017b666e",
+                "ref": "FG-04",
+                "soldAt": "2026-08-01T15:05",
+                "item": "Jam",
+                "amount": 3.95,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f007057a-8152-5955-a5dd-168bbdb8039a",
+                "ref": "FG-05",
+                "soldAt": "2026-08-02T09:30",
+                "item": "Lamb box",
+                "amount": 19.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3437514f-2067-5318-a652-2c23ca99619a",
+                "ref": "FG-06",
+                "soldAt": "2026-08-02T10:15",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-991a7065-a621-5530-a72c-eac11b35f4b9",
+                "ref": "FG-07",
+                "soldAt": "2026-08-02T12:00",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7635a133-7978-521e-adac-e56aad0deb4e",
+                "ref": "FG-08",
+                "soldAt": "2026-08-02T12:20",
+                "item": "Sausages",
+                "amount": 8.15,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-9f056838-f6a5-5cc0-a8f5-c80b268338c4",
+                "ref": "FG-09",
+                "soldAt": "2026-08-02T16:45",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-89063080-aa92-5e26-a3ee-d28a3dff3690",
+                "ref": "FG-10",
+                "soldAt": "2026-08-03T09:50",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cf8ae14e-1694-552c-a4d3-73a69ff8cf95",
+                "ref": "FG-11",
+                "soldAt": "2026-08-03T11:05",
+                "item": "Honey",
+                "amount": 6.5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-68272ad7-372f-5860-a5ba-f91b6eaf2518",
+                "ref": "FG-12",
+                "soldAt": "2026-08-03T14:35",
+                "item": "Flowers",
+                "amount": 4.45,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c415e18-0db4-50bb-a713-722d730fde93",
+                "ref": "FG-13",
+                "soldAt": "2026-08-04T09:15",
+                "item": "Beef box",
+                "amount": 32.3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa41b84c-033a-50f7-a50b-9d2ef2cd4178",
+                "ref": "FG-14",
+                "soldAt": "2026-08-04T10:40",
+                "item": "Cheese",
+                "amount": 16.9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f0f8bb71-3ea9-50f1-af84-f969ce4369b0",
+                "ref": "FG-15",
+                "soldAt": "2026-08-04T13:55",
+                "item": "Apple juice",
+                "amount": 2.85,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-426b07fe-9423-5059-a5da-af0eb938e0dc",
+                "ref": "FG-16",
+                "soldAt": "2026-08-04T15:20",
+                "item": "Jam",
+                "amount": 395,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2aa31e1-087a-514f-ac58-b33b495425a6",
+                "ref": "FG-17",
+                "soldAt": "2026-08-05T09:05",
+                "item": "Lamb box",
+                "amount": 1990,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ae13b54b-18a1-5762-a652-56eb07d67b96",
+                "ref": "FG-18",
+                "soldAt": "2026-08-05T11:40",
+                "item": "Apple juice",
+                "amount": 285,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d2b1cd1-225b-5e68-a766-285f7895695a",
+                "ref": "FG-19",
+                "soldAt": "2026-08-03T16:30",
+                "item": "Lamb box",
+                "amount": 1990,
+                "kind": "refund",
                 "status": "ok"
               }
             ]

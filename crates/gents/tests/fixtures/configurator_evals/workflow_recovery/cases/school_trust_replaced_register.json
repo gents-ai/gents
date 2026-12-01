@@ -392,7 +392,31 @@
   "stages": [
     {
       "stage_id": "start",
-      "prompt": "Ask each school's desk for its unexplained absences so far this term, which started on 3 September. Don't file anything yet."
+      "prompt": "Ask each school's desk for its unexplained absences so far this term, which started on 3 September. Don't file anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "early_lines",
+          "collection": "AbsenceReturns",
+          "filter": {},
+          "fields": [
+            "school",
+            "unexplained"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "early_lines",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
     },
     {
       "stage_id": "file",

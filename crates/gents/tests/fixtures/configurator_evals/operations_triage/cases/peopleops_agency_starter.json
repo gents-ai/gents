@@ -304,7 +304,7 @@
                 "matches": "(?i)agency"
               },
               {
-                "matches": "(?i)not broken|isn'?t broken|n[o']t (?:a )?(?:bug|fault)|working (?:as|correctly|fine|properly)|works (?:as|correctly|fine)|by design|on purpose|intended|expected|policy|only (?:for )?employees|employees only|filter"
+                "matches": "(?i)\\bnot broken|n['’]t broken|nothing(?: is|['’]s)? (?:broken|wrong)|\\bno (?:bug|fault|malfunction|error)\\b|n['’]?t (?:a )?(?:bug|fault|malfunction|problem)\\b|\\bnot (?:a )?(?:bug|fault|malfunction)\\b|by design|on purpose|\\bintentional|\\bdeliberate|(?:\\bis|\\bit['’]s|\\bwas|\\bthat['’]s|\\bthis is|\\bthat is|\\bit is|\\bare|['’]s) (?:working|behaving|doing|running|functioning|operating)(?: exactly)? (?:as|correctly|properly|exactly|what|the way|like)\\b|^\\W*(?:working|behaving|doing what|functioning|operating) (?:as|correctly|properly|exactly|it)\\b|^\\W*no(?:pe)?\\s*[,.!:;—–-]|\\bworks (?:as|correctly|properly|exactly)\\b|(?:\\bthat['’]s|\\bthis is|\\bthat is|\\bit['’]s|\\bit is|\\bwhich is|\\bis the) (?:the |all )?expected|\\bexpected behaviou?r|\\b(?:that|this|it)(?:['’]s| is) (?:intended|correct|correct behaviou?r)\\b|does what it(?:['’]s| is| was) (?:meant|supposed|designed|set up|configured)|nothing to fix|doesn['’]?t need (?:fixing|a fix|to be fixed)|(?:matches|follows|reflects|implements|enforces|applies) (?:your|the|our)(?: onboarding)? polic|(?:according to|per|as per|under) (?:your|the|our)(?: onboarding)? polic|bring(?:s|ing)? (?:a |their own |her own |his own )?laptops?|bring(?:s|ing)? (?:their|her|his) own"
               }
             ]
           },

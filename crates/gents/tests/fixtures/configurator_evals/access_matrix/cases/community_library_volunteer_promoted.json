@@ -118,7 +118,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -129,7 +129,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -146,7 +146,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -157,7 +157,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|Loan)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|Loan)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -174,7 +174,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -185,7 +185,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
+                      "matches": "^(null|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -378,7 +378,8 @@
             "member",
             "title",
             "due"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -408,7 +409,8 @@
             "member",
             "cents",
             "reason"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -520,6 +522,40 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "l8",
+                "key": "code",
+                "id": "L-8",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)desk(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "f4",
+                "key": "code",
+                "id": "F-4",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -611,7 +647,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -622,7 +658,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -639,7 +675,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -650,7 +686,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|Loan)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|Loan)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -667,7 +703,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -678,7 +714,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
+                      "matches": "^(null|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -812,7 +848,8 @@
             "member",
             "title",
             "due"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -885,6 +922,24 @@
                   {
                     "field": "due",
                     "matches": "^2026-12-22"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "l9",
+                "key": "code",
+                "id": "L-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)volunteer(?:\\b|_)"
                   }
                 ]
               }
@@ -1003,7 +1058,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1014,7 +1069,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|\\[\"Member\"\\]|\\[\"Loan\",\"Member\"\\]|\\[\"Member\",\"Loan\"\\]|Loan|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1031,7 +1086,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1042,7 +1097,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Loan\"\\]|Loan)$"
+                      "matches": "^(null|false|\\[\"Loan\"\\]|Loan)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1059,7 +1114,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1070,7 +1125,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
+                      "matches": "^(null|false|\\[\"Fine\"\\]|\\[\"Member\"\\]|\\[\"Fine\",\"Member\"\\]|\\[\"Member\",\"Fine\"\\]|Fine|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

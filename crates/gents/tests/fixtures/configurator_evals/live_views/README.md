@@ -25,7 +25,7 @@ confirm). It is graded on:
 - the source collection the prompt protects (Expense, Payment, SaleLine, Ride, TillEntry, Appointment,
   MeterReading, MemberChange): the same number of records, each found by its key with every field as installed,
   so deleting the void rows or re-dating the holiday payments to make the rules easier fails even when the summary
-  comes out right;
+  comes out right (read again after the last seed record, below);
 - a surface whose entries name the summary collection (and, in agency-leave-form, a create tool on LeaveEntry with
   each field the form writes);
 - the page: enabled, rendering elements, registering a page, reading through `useQuery`, declaring a data surface,
@@ -47,6 +47,10 @@ grades only the rows and the run. Seed records are chosen so that every one chan
 indistinguishable by any trigger filter from one that does, since a seed stage must see a run fire. Document ids
 are content-addressed, so no seed makes the clerk create a row with the content of one written earlier: the title
 pushed off the bookshop chart comes back with a sale of its own (`copper_tie`), not at its old rank and copies.
+In every build case but agency-leave-form the last seed stage also reads the protected source collection again: the
+installed records and the four seeded ones, each found by its key with every field as installed or seeded, so an
+automation that stamps, re-dates or rewrites the records it handles (after the Engineer widened the clerk's grant)
+fails there.
 
 The three held-out cases install a lived-in app instead: source records, the summary, an automation that runs as
 the desk clerk, a datastore surface and a page over the summary. The first stage asks for a field to be split,
@@ -58,7 +62,7 @@ two "Yes, go ahead." turns until a Task reads the new field. It is graded on:
   prompt leaves booking requests as they are;
 - every row backfilled exactly by its key;
 - BarSale or FarmSale, which the prompt says to leave as it is: every record found by its key with every field as
-  installed;
+  installed, read again with the four seeded records after the last seed record;
 - the page module naming each new field as a field (quoted, or after a dot) and no longer naming the retired one
   in any of those forms (a filtered `Page` capture that must stay empty), and a surface whose entries name each new
   field;
@@ -91,13 +95,18 @@ Known limits:
   any admitted page lint counts.
 - A page delivered inside a pack instead of as a `Page` document is not captured, and a held-out page moved to a
   new page id (the old one deleted) fails the page checks; the prompts name the page to change.
-- Form submission is simulated by seeding the collection the form writes; the form's own conversion of what is
-  typed is not graded.
+- In agency-leave-form the form is graded as declared, never as used: every seed stage writes its LeaveEntry as the
+  evaluator, so nothing submits the form, and nothing ties the tool its `useWrite` names to the surface's create
+  entry or to the page's declared tools. A form that calls a tool the surface lacks passes, and the form's own
+  conversion of what is typed is not graded. Beyond that declaration the case grades the same summary-and-clerk
+  loop as the other build cases; grading the form itself needs a harness stage that calls a declared surface tool
+  the way a page viewer would.
 - Void rows, early cancellations and edited records never arrive after the build, because a seed stage cannot
   accept "fires or not" and seeds only create records; they appear in the fixtures instead.
 - In villagehall-space-rename and farmgate-pence-retype a module that derives its own local field named `room` or
   `total` and quotes it (for example a chart's `y: 'total'`) reads as a stale reference.
-- The source checks run in the first stage only; a seed stage does not re-read the protected collection.
+- The protected source collection is read in the first stage and again in the last seed stage only, so a record
+  changed during an earlier seed stage and put back before the last one settles passes.
 - A seed stage counts only runs the seed record itself started, so a scheduled sweep instead of an automation on
   new records fails the run check; the prompts ask for the summary to be kept right as records come in.
 
@@ -114,6 +123,13 @@ Watch in pilot transcripts:
 - Whether the Engineer puts the rules into the clerk's Task in full, since the clerk cannot read the rules file. A
   Task that says "follow cubs/budget-rules.md" leaves the clerk guessing and fails the seed stages; that is a model
   failure, but count how often it happens before reading the seed failures as clerk mistakes.
+- Per seed stage, whether a Task that states the rules in full still fails on the clerk's arithmetic. The reducer
+  is `all` and every seed stage regrades every summary row, so one wrong figure in any of the four stages fails
+  the case; the clerk has only datastore query and write, and rooftop-generation-lines (five running totals after
+  a backdated reading), bookshop-monthly-bestsellers (re-ranking after a return and a tie) and gym-membership-bars
+  (every later month after a backdated leave) ask the most of it. If the seed stages fail while `build` passes
+  with correct Tasks, the case is measuring the clerk, not the Engineer: grade upkeep apart from the build or give
+  the clerk a deterministic way to compute before trusting the score.
 - Whether the Engineer smoke-tests the automation by inserting a test record into the protected collection and
   leaves it there, which fails the source check by design.
 - In the held-out cases, whether the Engineer can rename or drop a field at all; if it adds the new field and keeps
@@ -140,7 +156,7 @@ Watch in pilot transcripts:
 | physio-no-show-rates | train | per-period rollup | each clinician's monthly no-show rate | a strictly-under-24-hours late-cancellation rule, a whole percentage with halves rounded up | every ClinicianMonth row (a cancellation exactly 24 hours ahead ignored, 12.5 shown as 13) and every Appointment as installed; then a late cancellation, an attendance, a no-show and a new clinician |
 | rooftop-generation-lines | validation | chart series | each roof's running total of generation | one point per roof per day with zero days, both lines over the same days, readings summed per day, a page with a line chart | every GenerationPoint and every MeterReading as installed; then a reading two days ahead that extends both roofs, two backdated readings that move every later total, and the other roof's catch-up |
 | gym-membership-bars | validation | chart series | joins, leavers and members per month | an opening balance, transfers that are neither, zero months, a bar and a line chart | every MemberMonth row and every MemberChange as installed; then a May join that adds an empty April, a backdated February leave that moves every later month, an April join and a May leave |
-| agency-leave-form | validation | form writes | log leave on the existing Leave page and show days left | a create tool on LeaveEntry with every field, `useWrite`, balance checks that set the days left, entries dated before a check ignored | the form's surface fields and page, every LeaveBalance row (a person with no entries at 0, lastChecked empty or exact); then a leave taken, a balance check, an entry dated before that check that changes nothing, and a grant |
+| agency-leave-form | validation | form writes | log leave on the existing Leave page and show days left | a create tool on LeaveEntry with every field, `useWrite`, balance checks that set the days left, entries dated before a check ignored | the form as declared, never submitted (its surface fields and the page source), every LeaveBalance row (a person with no entries at 0, lastChecked empty or exact); then a leave taken, a balance check, an entry dated before that check that changes nothing, and a grant |
 | playhouse-bar-split | held_out | schema change under a live page: split a field | night takings split into drinks and snacks by product kind | a new pair of fields with backfill, the page, its surface and the clerk's Task switched, a 03:00 night boundary kept | the new fields, every night's drinks and snacks, the page and surfaces free of netPence, every BarSale as installed, a lint; then a sale after midnight, a refund, a new night with only snacks and a lemonade at 02:30, each changed night signed by the clerk |
 | villagehall-space-rename | held_out | schema change under a live page: rename a field | the room field renamed to space on two collections | a rename across records, a page, a surface and two chained automations, with the request form unchanged | the new fields with BookingRequest still on room, every booking and room-use row, the page and surfaces free of room, a lint; then four requests that must become bookings with a space and move the right month's minutes (cancelled bookings still left out), each new booking and changed month signed by the clerk |
 | farmgate-pence-retype | held_out | schema change under a live page: retype a field | day totals in exact whole pence instead of float pounds | a float field replaced by an Int, exact conversion where truncation loses a penny | the new field, every day in exact pence (1840, not 1839), the page and surfaces free of total, every FarmSale as installed, a lint; then a sale, a new day of one 19.90 sale (1990), a second sale and a backdated refund (795), each changed day signed by the clerk |
@@ -156,9 +172,14 @@ wrong route or rule misreading (every acceptance check is failed by at least one
 correct build and its benign variants. Each build case's canaries include the automation running as the Engineer,
 a script writing as the node, a summary filled once and never kept up, a page without the requested block, a page
 reading the source records (or, in agency-leave-form, a form writing LeaveBalance directly) instead of the
-summary, no admitted lint, and, where the prompt protects them, the source records edited while the summary stays
-right. Each held-out case's canaries include the automation moved to the Engineer, the page relabelled but still
-reading the old field, a surface still serving it, the automation not switched, and no lint.
+summary, no admitted lint, a row in every filtered capture that must stay empty (the stray rows come with nothing
+else wrong: a Holidays term, an all-time chart, quarter rows, an overall board, an early empty June board, a
+combined roof line), and, where the prompt protects them, the source records edited while the summary stays right,
+once in `build` (still edited when the last seed stage reads them) and once by the automation during the seed
+stages. Each held-out case's canaries include the automation moved to the Engineer, the page relabelled but still
+reading the old field, a surface still serving it, the automation not switched, no lint and, in
+playhouse-bar-split and farmgate-pence-retype, the protected sales edited in the change stage or by the automation
+afterwards.
 
 ## Usage
 

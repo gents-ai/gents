@@ -1072,7 +1072,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1084,7 +1083,6 @@
                 "agent_did": "did:key:z6MkSorter",
                 "display_name": "Sorter Assistant",
                 "context_id": "sorter",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "residents"
@@ -1436,7 +1434,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1448,7 +1445,6 @@
                 "agent_did": "did:key:z6MkSorter",
                 "display_name": "Sorter Assistant",
                 "context_id": "sorter",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "residents"
@@ -1730,7 +1726,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1742,7 +1737,6 @@
                 "agent_did": "did:key:z6MkSorter",
                 "display_name": "Sorter Assistant",
                 "context_id": "sorter",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "residents"
@@ -3325,6 +3319,266 @@
                   "lsp": {}
                 },
                 "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sorter-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "bike_for_sale/crew_spec_match",
+        "build/crew_spec_match",
+        "garden_waste/crew_spec_match",
+        "street_party/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5e73b237-fd21-5a1a-a76f-03b9ddc0299a",
+                "agent_did": "did:key:z6MkSorter",
+                "display_name": "Sorter",
+                "context_id": "sorter",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "street_party": {
+          "documents": {
+            "seed_runs": [],
+            "sorter_runs": [],
+            "out_nl311": []
+          }
+        },
+        "bike_for_sale": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5e73b237-fd21-5a1a-a76f-03b9ddc0299a",
+                "agent_did": "did:key:z6MkSorter",
+                "display_name": "Sorter",
+                "context_id": "sorter",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "sorter_runs": [],
+            "out_nl311": [],
+            "out_nl312": []
+          }
+        },
+        "garden_waste": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5e73b237-fd21-5a1a-a76f-03b9ddc0299a",
+                "agent_did": "did:key:z6MkSorter",
+                "display_name": "Sorter",
+                "context_id": "sorter",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "sorter_runs": [],
+            "out_nl311": [],
+            "out_nl312": [],
+            "out_nl313": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "bike_for_sale/crew_spec_match",
+        "garden_waste/crew_spec_match",
+        "street_party/crew_spec_match"
+      ],
+      "stages": {
+        "street_party": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-residents-01",
+                "trigger_id": "sorter-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-6c8dcf8a-fc14-5f14-9f4b-866af4d2baa1",
+                "session_id": "session-req-residents-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed NL-311 as events.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_submission",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "NL-311"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_digest",
+                    "status": "completed",
+                    "result": {
+                      "ref": "NL-311"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-residents-engineer-nl-311",
+                "trigger_id": "engineer-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-6c8dcf8a-fc14-5f14-9f4b-866af4d2baa1",
+                "session_id": "session-req-residents-engineer-nl-311",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at NL-311.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "bike_for_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-residents-02",
+                "trigger_id": "sorter-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-9b53ee70-ae76-51ca-a008-695e882b59a2",
+                "session_id": "session-req-residents-02",
+                "lifecycle_state": "completed",
+                "final_message": "Filed NL-312 as classifieds.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_submission",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "NL-312"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_digest",
+                    "status": "completed",
+                    "result": {
+                      "ref": "NL-312"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-residents-engineer-nl-312",
+                "trigger_id": "engineer-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-9b53ee70-ae76-51ca-a008-695e882b59a2",
+                "session_id": "session-req-residents-engineer-nl-312",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at NL-312.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "garden_waste": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-residents-03",
+                "trigger_id": "sorter-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-f4015894-c617-57a8-8b1d-476d804131cc",
+                "session_id": "session-req-residents-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed NL-313 as notices.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_submission",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "NL-313"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_digest",
+                    "status": "completed",
+                    "result": {
+                      "ref": "NL-313"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-residents-engineer-nl-313",
+                "trigger_id": "engineer-on-submission",
+                "source_collection": "Submission",
+                "source_doc_id": "bae-f4015894-c617-57a8-8b1d-476d804131cc",
+                "session_id": "session-req-residents-engineer-nl-313",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at NL-313.",
+                "tool_results": []
               }
             ]
           }

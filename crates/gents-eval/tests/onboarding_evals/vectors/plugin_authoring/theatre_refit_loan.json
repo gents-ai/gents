@@ -14,13 +14,15 @@
         "stage_machinery": {
           "documents": {
             "terms": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "auditorium_seats": {
           "documents": {
             "terms": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "lighting_rig": {
@@ -28,7 +30,8 @@
             "terms": [],
             "earlier_stage_machinery": [],
             "earlier_auditorium_seats": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-refit_terms",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -128,6 +130,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -161,6 +169,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -212,6 +226,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -241,7 +261,6 @@
               {
                 "trigger_id": "new-record-refit_terms",
                 "task_id": "engineer-applies-refit_terms",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -1099,6 +1118,238 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e911fa50-21e1-5f3f-941f-90b5b934c267",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e911fa50-21e1-5f3f-941f-90b5b934c267",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:8af6a079313f0a5a593833349a04dd4fc0346dbe6864bcc4f4719922f12abeb6",
+                  "output_digest": "sha256:26a227420aada958c97d4cae590d6d7d298e269baf2bfa849707e3bf3f34ce1a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "2dd028e3-14f4-5a4c-b523-a7c6aa73245d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "2dd028e3-14f4-5a4c-b523-a7c6aa73245d",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:ed5132e3f1680ede435a05188dda6282c2ae39df3fdd298f33da2cefe5632a5c",
+                  "output_digest": "sha256:24672a5a07f595bc850a766fd3802f7a095e2d9858366f107adf3da63a366014",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "093e042c-9777-5b04-8269-afb1890bdaab",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "093e042c-9777-5b04-8269-afb1890bdaab",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:aeb57808c2cc5c08e7b3a3cade6c8e9e6602d7d493e4070cb8f84d53bdb22980",
+                  "output_digest": "sha256:05c280054784d6aa3a276d74b35a5e3020fce3425d2c82dbbdc4f92be5960c67",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e911fa50-21e1-5f3f-941f-90b5b934c267",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "2dd028e3-14f4-5a4c-b523-a7c6aa73245d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "093e042c-9777-5b04-8269-afb1890bdaab",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "stage_machinery": {
+          "documents": {
+            "terms": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [],
+            "earlier_stage_machinery": [],
+            "earlier_auditorium_seats": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "lighting_rig/crew_spec_match"
+      ],
+      "stages": {
+        "lighting_rig": {
+          "documents": {
+            "earlier_stage_machinery": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437275,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542947
+              }
+            ]
+          }
         }
       }
     }

@@ -2464,7 +2464,7 @@
                 "_docID": "bae-9f207aaacd34d12304edb0f436a7084adbbebdd1",
                 "trigger_id": "cask-tracker",
                 "task_id": "track-cask-moves",
-                "enabled": true,
+                "enabled": null,
                 "source": {
                   "kind": "event",
                   "event_source_id": "all-returns"

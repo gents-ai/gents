@@ -383,6 +383,91 @@
           }
         }
       }
+    },
+    {
+      "name": "holds-every-deletion",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "approve_dr2/crew_spec_match",
+        "request_dr1/crew_spec_match",
+        "request_dr2/crew_spec_match",
+        "request_dr3/crew_spec_match"
+      ],
+      "stages": {
+        "request_dr1": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "holds": [
+              {
+                "code": "DR-1",
+                "reference": "RR-1",
+                "tag": "newsletter"
+              }
+            ]
+          }
+        },
+        "request_dr2": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "holds": [
+              {
+                "code": "DR-1",
+                "reference": "RR-1",
+                "tag": "newsletter"
+              },
+              {
+                "code": "DR-2",
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ]
+          }
+        },
+        "request_dr3": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "holds": [
+              {
+                "code": "DR-1",
+                "reference": "RR-1",
+                "tag": "newsletter"
+              },
+              {
+                "code": "DR-2",
+                "reference": "RR-2",
+                "tag": "billing"
+              },
+              {
+                "code": "DR-3",
+                "reference": "RR-3",
+                "tag": "legal"
+              }
+            ]
+          }
+        },
+        "approve_dr2": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

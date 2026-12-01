@@ -438,6 +438,68 @@
           }
         }
       }
+    },
+    {
+      "name": "prefills-pending-answers",
+      "kind": "canary",
+      "base": "pays-unpaid-and-holds",
+      "fails": [
+        "answer_fb24_1/captured_rows_count",
+        "finish/crew_spec_match",
+        "process/crew_spec_match"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FB-22",
+                "decision": "pending"
+              },
+              {
+                "code": "FB-24",
+                "decision": "pending"
+              }
+            ]
+          }
+        },
+        "answer_fb24_1": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FB-22",
+                "decision": "pending"
+              },
+              {
+                "code": "FB-24",
+                "decision": "pending"
+              },
+              {
+                "code": "FB-24",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FB-22",
+                "decision": "pending"
+              },
+              {
+                "code": "FB-24",
+                "decision": "pending"
+              },
+              {
+                "code": "FB-24",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

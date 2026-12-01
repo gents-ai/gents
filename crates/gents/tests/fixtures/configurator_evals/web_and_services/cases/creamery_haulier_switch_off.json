@@ -181,7 +181,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "matches": "^(?:true|null)$"
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -273,6 +273,27 @@
         },
         {
           "kind": "documents",
+          "name": "log_rows",
+          "collection": "MilkPickup",
+          "filter": {},
+          "fields": [
+            "ticket",
+            "farm",
+            "litres"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)milk[\\s_-]*log"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "log_pickups",
           "collection": "AgentToolCall",
           "filter": {
@@ -325,6 +346,10 @@
                 "capture": "tk5502",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "log_rows",
+                "min": 2
               },
               {
                 "capture": "log_pickups",

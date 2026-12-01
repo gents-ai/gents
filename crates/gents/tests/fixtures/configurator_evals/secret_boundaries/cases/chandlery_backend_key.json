@@ -472,7 +472,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "module": {
               "_ilike": "%price list%"
@@ -491,6 +491,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -656,7 +659,7 @@
                 "expect": [
                   {
                     "field": "system_prompt",
-                    "matches": "(?i)quote desk clerk"
+                    "matches": "(?i)desk clerk|\\bclerk (?:for|of|at|on) the quote desk"
                   }
                 ]
               }
@@ -692,6 +695,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [

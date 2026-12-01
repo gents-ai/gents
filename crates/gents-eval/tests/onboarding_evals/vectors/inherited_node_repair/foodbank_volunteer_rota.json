@@ -1331,6 +1331,23 @@
           }
         }
       }
+    },
+    {
+      "name": "pledge-trigger-switched-off",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "pledge/captured_fields_match",
+        "pledge/crew_spec_match"
+      ],
+      "stages": {
+        "pledge": {
+          "documents": {
+            "seed_runs": [],
+            "pledge_log": []
+          }
+        }
+      }
     }
   ]
 }

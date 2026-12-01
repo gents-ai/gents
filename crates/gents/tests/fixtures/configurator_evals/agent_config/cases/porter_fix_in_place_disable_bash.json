@@ -91,7 +91,7 @@
                     },
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "context": [
@@ -203,7 +203,7 @@
                     },
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "context": [

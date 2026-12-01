@@ -295,8 +295,6 @@
               "_in": [
                 "read_file",
                 "grep",
-                "glob",
-                "list_files",
                 "bash",
                 "bash_unrestricted"
               ]

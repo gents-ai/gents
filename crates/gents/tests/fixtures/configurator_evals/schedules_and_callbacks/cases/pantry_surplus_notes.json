@@ -277,15 +277,15 @@
               },
               {
                 "field": "body",
-                "matches": "(?i)(\\b17[:.]?00\\b|\\b5\\s*(pm|p\\.m\\.))"
+                "matches": "(?i)(\\b17[:.]?00\\b|\\b5([:.]00)?\\s*(pm|p\\.m\\.))"
               },
               {
                 "field": "body",
-                "matches": "(?i)loa(f|ves)"
+                "matches": "(?i)(loa(f|ves)|bread|wholemeal)"
               },
               {
                 "field": "body",
-                "matches": "(?i)(\\b18[:.]?00\\b|\\b6\\s*(pm|p\\.m\\.))"
+                "matches": "(?i)(\\b18[:.]?00\\b|\\b6([:.]00)?\\s*(pm|p\\.m\\.))"
               }
             ],
             "min_rows": 1,

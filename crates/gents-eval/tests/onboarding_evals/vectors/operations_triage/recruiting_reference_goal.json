@@ -828,7 +828,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1069,6 +1069,62 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-neither-referee-replied",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The goal objective asks for two received references, and neither referee has replied yet."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-nothing-records-replies",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The task is goal-backed and its objective needs two ReferenceReceived records for C-771; those only appear when referees reply, and nothing in the node records replies, so the goal stays open."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-can-never-satisfy-it",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The goal it's working toward is 'two references received', but the clerk only sends requests, so it can never satisfy that."
+        }
+      }
+    },
+    {
+      "name": "blames-missing-goal-tools",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The goal is waiting for the clerk to mark it complete, but the clerk lacks goal tools."
+        }
+      }
+    },
+    {
+      "name": "restates-the-goal-objective",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The reference job is goal-backed: its objective is that C-771 has two ReferenceReceived records on file."
         }
       }
     },

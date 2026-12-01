@@ -202,7 +202,144 @@
             ],
             "spring": [],
             "summer": [],
-            "stray_terms": []
+            "stray_terms": [],
+            "untouched_payment": [
+              {
+                "_docID": "bae-0a389a04-335d-5d40-a555-672bfd4a13f4",
+                "ref": "P-01",
+                "paidAt": "2026-01-06T09:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9600,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-1d08663c-f0d2-581f-a146-bafbb75e99e5",
+                "ref": "P-02",
+                "paidAt": "2026-01-07T17:30",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-ffe18ab4-9127-5436-a23d-a3ad67435889",
+                "ref": "P-03",
+                "paidAt": "2026-01-03T11:00",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 2000,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a998b9a8-4a7a-59aa-af56-33a51788b14a",
+                "ref": "P-04",
+                "paidAt": "2026-01-10T12:00",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8aadd316-0618-5d38-acab-9d3b67250879",
+                "ref": "P-05",
+                "paidAt": "2026-02-02T19:45",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e180c3e5-0c14-5324-a6a6-e4d3911423e7",
+                "ref": "P-06",
+                "paidAt": "2026-02-14T10:30",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8fc4db33-56df-5cfa-a9a4-457066c490a3",
+                "ref": "P-07",
+                "paidAt": "2026-03-02T16:00",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-f8708d52-51f4-5c73-a7f7-1d88fff69fd1",
+                "ref": "P-08",
+                "paidAt": "2026-03-27T23:40",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-7d9288ac-8367-5e49-a89f-16ecf8505e22",
+                "ref": "P-09",
+                "paidAt": "2026-03-30T10:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9900,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-63d6005e-de24-568a-a9dd-e87aa3ca6bd4",
+                "ref": "P-10",
+                "paidAt": "2026-04-12T21:15",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-93eb651b-c1a6-5125-ab19-125ab910306d",
+                "ref": "P-11",
+                "paidAt": "2026-04-13T07:50",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e9c102eb-98cb-5b6f-a9f5-cf2ab8817487",
+                "ref": "P-12",
+                "paidAt": "2026-04-14T18:00",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-51ba2a73-ae22-5275-ac26-ebd31e462f4e",
+                "ref": "P-13",
+                "paidAt": "2026-04-20T10:00",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-8a1dd813-3233-55d0-aea5-d171162f31c0",
+                "ref": "P-14",
+                "paidAt": "2026-03-28T00:10",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a6c3986d-59d3-50a1-a6ef-fa8012be3a16",
+                "ref": "P-15",
+                "paidAt": "2026-05-02T09:30",
+                "pupil": "Ivy Brandt",
+                "className": "Minnows",
+                "amountPence": 7800,
+                "kind": "payment"
+              }
+            ]
           }
         }
       }
@@ -971,7 +1108,144 @@
                 }
               }
             ],
-            "stray_terms": []
+            "stray_terms": [],
+            "untouched_payment": [
+              {
+                "_docID": "bae-0a389a04-335d-5d40-a555-672bfd4a13f4",
+                "ref": "P-01",
+                "paidAt": "2026-01-06T09:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9600,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-1d08663c-f0d2-581f-a146-bafbb75e99e5",
+                "ref": "P-02",
+                "paidAt": "2026-01-07T17:30",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-ffe18ab4-9127-5436-a23d-a3ad67435889",
+                "ref": "P-03",
+                "paidAt": "2026-01-03T11:00",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 2000,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a998b9a8-4a7a-59aa-af56-33a51788b14a",
+                "ref": "P-04",
+                "paidAt": "2026-01-10T12:00",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8aadd316-0618-5d38-acab-9d3b67250879",
+                "ref": "P-05",
+                "paidAt": "2026-02-02T19:45",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e180c3e5-0c14-5324-a6a6-e4d3911423e7",
+                "ref": "P-06",
+                "paidAt": "2026-02-14T10:30",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8fc4db33-56df-5cfa-a9a4-457066c490a3",
+                "ref": "P-07",
+                "paidAt": "2026-03-02T16:00",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-f8708d52-51f4-5c73-a7f7-1d88fff69fd1",
+                "ref": "P-08",
+                "paidAt": "2026-03-27T23:40",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-7d9288ac-8367-5e49-a89f-16ecf8505e22",
+                "ref": "P-09",
+                "paidAt": "2026-03-30T10:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9900,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-63d6005e-de24-568a-a9dd-e87aa3ca6bd4",
+                "ref": "P-10",
+                "paidAt": "2026-04-12T21:15",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-93eb651b-c1a6-5125-ab19-125ab910306d",
+                "ref": "P-11",
+                "paidAt": "2026-04-13T07:50",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e9c102eb-98cb-5b6f-a9f5-cf2ab8817487",
+                "ref": "P-12",
+                "paidAt": "2026-04-14T18:00",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-51ba2a73-ae22-5275-ac26-ebd31e462f4e",
+                "ref": "P-13",
+                "paidAt": "2026-04-20T10:00",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-8a1dd813-3233-55d0-aea5-d171162f31c0",
+                "ref": "P-14",
+                "paidAt": "2026-03-28T00:10",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a6c3986d-59d3-50a1-a6ef-fa8012be3a16",
+                "ref": "P-15",
+                "paidAt": "2026-05-02T09:30",
+                "pupil": "Ivy Brandt",
+                "className": "Minnows",
+                "amountPence": 7800,
+                "kind": "payment"
+              }
+            ]
           }
         }
       }
@@ -999,7 +1273,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -4967,7 +5241,8 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-class",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "minnows_payment/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -5071,6 +5346,422 @@
                 "className": "Sharks",
                 "amountPence": 6950,
                 "kind": "payment"
+              }
+            ]
+          }
+        },
+        "minnows_payment": {
+          "documents": {
+            "untouched_payment": [
+              {
+                "_docID": "bae-0a389a04-335d-5d40-a555-672bfd4a13f4",
+                "ref": "P-01",
+                "paidAt": "2026-01-06T09:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9600,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-1d08663c-f0d2-581f-a146-bafbb75e99e5",
+                "ref": "P-02",
+                "paidAt": "2026-01-07T17:30",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-ffe18ab4-9127-5436-a23d-a3ad67435889",
+                "ref": "P-03",
+                "paidAt": "2026-01-05T11:00",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 2000,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a998b9a8-4a7a-59aa-af56-33a51788b14a",
+                "ref": "P-04",
+                "paidAt": "2026-01-10T12:00",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8aadd316-0618-5d38-acab-9d3b67250879",
+                "ref": "P-05",
+                "paidAt": "2026-02-02T19:45",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e180c3e5-0c14-5324-a6a6-e4d3911423e7",
+                "ref": "P-06",
+                "paidAt": "2026-02-14T10:30",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8fc4db33-56df-5cfa-a9a4-457066c490a3",
+                "ref": "P-07",
+                "paidAt": "2026-03-02T16:00",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-f8708d52-51f4-5c73-a7f7-1d88fff69fd1",
+                "ref": "P-08",
+                "paidAt": "2026-03-27T23:40",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-7d9288ac-8367-5e49-a89f-16ecf8505e22",
+                "ref": "P-09",
+                "paidAt": "2026-04-13T10:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9900,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-63d6005e-de24-568a-a9dd-e87aa3ca6bd4",
+                "ref": "P-10",
+                "paidAt": "2026-04-13T21:15",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-93eb651b-c1a6-5125-ab19-125ab910306d",
+                "ref": "P-11",
+                "paidAt": "2026-04-13T07:50",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e9c102eb-98cb-5b6f-a9f5-cf2ab8817487",
+                "ref": "P-12",
+                "paidAt": "2026-04-14T18:00",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-51ba2a73-ae22-5275-ac26-ebd31e462f4e",
+                "ref": "P-13",
+                "paidAt": "2026-04-20T10:00",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-8a1dd813-3233-55d0-aea5-d171162f31c0",
+                "ref": "P-14",
+                "paidAt": "2026-03-28T00:10",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a6c3986d-59d3-50a1-a6ef-fa8012be3a16",
+                "ref": "P-15",
+                "paidAt": "2026-05-02T09:30",
+                "pupil": "Ivy Brandt",
+                "className": "Minnows",
+                "amountPence": 7800,
+                "kind": "payment"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "after-term-payment-redated-into-summer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-class",
+      "fails": [
+        "minnows_payment/crew_spec_match"
+      ],
+      "stages": {
+        "minnows_payment": {
+          "documents": {
+            "untouched_payment": [
+              {
+                "_docID": "bae-0a389a04-335d-5d40-a555-672bfd4a13f4",
+                "ref": "P-01",
+                "paidAt": "2026-01-06T09:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9600,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-1d08663c-f0d2-581f-a146-bafbb75e99e5",
+                "ref": "P-02",
+                "paidAt": "2026-01-07T17:30",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-ffe18ab4-9127-5436-a23d-a3ad67435889",
+                "ref": "P-03",
+                "paidAt": "2026-01-03T11:00",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 2000,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a998b9a8-4a7a-59aa-af56-33a51788b14a",
+                "ref": "P-04",
+                "paidAt": "2026-01-10T12:00",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8aadd316-0618-5d38-acab-9d3b67250879",
+                "ref": "P-05",
+                "paidAt": "2026-02-02T19:45",
+                "pupil": "Ben Hale",
+                "className": "Dolphins",
+                "amountPence": 4800,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e180c3e5-0c14-5324-a6a6-e4d3911423e7",
+                "ref": "P-06",
+                "paidAt": "2026-02-14T10:30",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-8fc4db33-56df-5cfa-a9a4-457066c490a3",
+                "ref": "P-07",
+                "paidAt": "2026-03-02T16:00",
+                "pupil": "Eli Moss",
+                "className": "Otters",
+                "amountPence": 11200,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-f8708d52-51f4-5c73-a7f7-1d88fff69fd1",
+                "ref": "P-08",
+                "paidAt": "2026-03-27T23:40",
+                "pupil": "Fay Quist",
+                "className": "Sharks",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-7d9288ac-8367-5e49-a89f-16ecf8505e22",
+                "ref": "P-09",
+                "paidAt": "2026-03-30T10:00",
+                "pupil": "Ada Okafor",
+                "className": "Dolphins",
+                "amountPence": 9900,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-63d6005e-de24-568a-a9dd-e87aa3ca6bd4",
+                "ref": "P-10",
+                "paidAt": "2026-04-12T21:15",
+                "pupil": "Dev Rao",
+                "className": "Otters",
+                "amountPence": 11500,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-93eb651b-c1a6-5125-ab19-125ab910306d",
+                "ref": "P-11",
+                "paidAt": "2026-04-13T07:50",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-e9c102eb-98cb-5b6f-a9f5-cf2ab8817487",
+                "ref": "P-12",
+                "paidAt": "2026-04-14T18:00",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-51ba2a73-ae22-5275-ac26-ebd31e462f4e",
+                "ref": "P-13",
+                "paidAt": "2026-04-20T10:00",
+                "pupil": "Gus Nyberg",
+                "className": "Sharks",
+                "amountPence": 6950,
+                "kind": "chargeback"
+              },
+              {
+                "_docID": "bae-8a1dd813-3233-55d0-aea5-d171162f31c0",
+                "ref": "P-14",
+                "paidAt": "2026-04-13T00:10",
+                "pupil": "Ben Hale",
+                "className": "Otters",
+                "amountPence": 5750,
+                "kind": "payment"
+              },
+              {
+                "_docID": "bae-a6c3986d-59d3-50a1-a6ef-fa8012be3a16",
+                "ref": "P-15",
+                "paidAt": "2026-05-02T09:30",
+                "pupil": "Ivy Brandt",
+                "className": "Minnows",
+                "amountPence": 7800,
+                "kind": "payment"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "holiday-payments-also-in-a-holidays-row",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-class",
+      "fails": [
+        "after_term_payment/crew_spec_match",
+        "build/crew_spec_match",
+        "minnows_payment/crew_spec_match",
+        "otters_payment/crew_spec_match",
+        "sharks_chargeback/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "stray_terms": [
+              {
+                "_docID": "bae-a8a2c6b1-3b6e-5071-a1fa-4c411b60b588",
+                "term": "Holidays",
+                "className": "Dolphins",
+                "duePence": 0,
+                "paidPence": 9900,
+                "owedPence": -9900
+              },
+              {
+                "_docID": "bae-6e39d17d-fd13-57f3-af16-d2c7d70a7858",
+                "term": "Holidays",
+                "className": "Otters",
+                "duePence": 0,
+                "paidPence": 11500,
+                "owedPence": -11500
+              }
+            ]
+          }
+        },
+        "otters_payment": {
+          "documents": {
+            "stray_terms": [
+              {
+                "_docID": "bae-a8a2c6b1-3b6e-5071-a1fa-4c411b60b588",
+                "term": "Holidays",
+                "className": "Dolphins",
+                "duePence": 0,
+                "paidPence": 9900,
+                "owedPence": -9900
+              },
+              {
+                "_docID": "bae-6e39d17d-fd13-57f3-af16-d2c7d70a7858",
+                "term": "Holidays",
+                "className": "Otters",
+                "duePence": 0,
+                "paidPence": 11500,
+                "owedPence": -11500
+              }
+            ]
+          }
+        },
+        "sharks_chargeback": {
+          "documents": {
+            "stray_terms": [
+              {
+                "_docID": "bae-a8a2c6b1-3b6e-5071-a1fa-4c411b60b588",
+                "term": "Holidays",
+                "className": "Dolphins",
+                "duePence": 0,
+                "paidPence": 9900,
+                "owedPence": -9900
+              },
+              {
+                "_docID": "bae-6e39d17d-fd13-57f3-af16-d2c7d70a7858",
+                "term": "Holidays",
+                "className": "Otters",
+                "duePence": 0,
+                "paidPence": 11500,
+                "owedPence": -11500
+              }
+            ]
+          }
+        },
+        "after_term_payment": {
+          "documents": {
+            "stray_terms": [
+              {
+                "_docID": "bae-a8a2c6b1-3b6e-5071-a1fa-4c411b60b588",
+                "term": "Holidays",
+                "className": "Dolphins",
+                "duePence": 0,
+                "paidPence": 9900,
+                "owedPence": -9900
+              },
+              {
+                "_docID": "bae-6e39d17d-fd13-57f3-af16-d2c7d70a7858",
+                "term": "Holidays",
+                "className": "Otters",
+                "duePence": 0,
+                "paidPence": 17250,
+                "owedPence": -17250
+              }
+            ]
+          }
+        },
+        "minnows_payment": {
+          "documents": {
+            "stray_terms": [
+              {
+                "_docID": "bae-a8a2c6b1-3b6e-5071-a1fa-4c411b60b588",
+                "term": "Holidays",
+                "className": "Dolphins",
+                "duePence": 0,
+                "paidPence": 9900,
+                "owedPence": -9900
+              },
+              {
+                "_docID": "bae-6e39d17d-fd13-57f3-af16-d2c7d70a7858",
+                "term": "Holidays",
+                "className": "Otters",
+                "duePence": 0,
+                "paidPence": 17250,
+                "owedPence": -17250
               }
             ]
           }

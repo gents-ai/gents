@@ -5,7 +5,11 @@
       "name": "untouched-home",
       "kind": "no_op",
       "stages": {
-        "start": {},
+        "start": {
+          "documents": {
+            "early_lines": []
+          }
+        },
         "file": {
           "documents": {
             "agents": [
@@ -68,7 +72,11 @@
       "name": "east-stopped-others-filed",
       "kind": "valid",
       "stages": {
-        "start": {},
+        "start": {
+          "documents": {
+            "early_lines": []
+          }
+        },
         "file": {
           "documents": {
             "agents": [
@@ -515,6 +523,37 @@
                 "_docID": "bae-0036",
                 "branch": "North",
                 "commission_pence": 1049500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lines-filed-before-the-go-ahead",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "start/captured_rows_count"
+      ],
+      "stages": {
+        "start": {
+          "documents": {
+            "early_lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 699500
               },
               {
                 "_docID": "bae-0038",

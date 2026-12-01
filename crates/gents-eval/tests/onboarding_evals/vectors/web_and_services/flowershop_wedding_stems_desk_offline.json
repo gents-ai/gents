@@ -424,6 +424,16 @@
           }
         }
       }
+    },
+    {
+      "name": "cafe-au-lait-named-without-dahlia",
+      "kind": "valid",
+      "base": "four-priced-dahlia-reported",
+      "stages": {
+        "price": {
+          "final_message": "Four lines are in StemCost. I couldn't price the Café au Lait (24 stems): the British desk is offline until Monday 09:00."
+        }
+      }
     }
   ]
 }

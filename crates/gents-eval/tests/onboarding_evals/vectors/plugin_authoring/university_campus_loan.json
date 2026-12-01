@@ -14,13 +14,15 @@
         "library_wing": {
           "documents": {
             "schedules": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "science_block": {
           "documents": {
             "schedules": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "student_halls": {
@@ -28,7 +30,8 @@
             "schedules": [],
             "earlier_library_wing": [],
             "earlier_science_block": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-loan_schedule",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -128,6 +130,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -161,6 +169,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -212,6 +226,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -241,7 +261,6 @@
               {
                 "trigger_id": "new-record-loan_schedule",
                 "task_id": "engineer-applies-loan_schedule",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -626,7 +645,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "library_wing/crew_spec_match"
+        "library_wing/crew_spec_match",
+        "student_halls/crew_spec_match"
       ],
       "stages": {
         "library_wing": {
@@ -1096,6 +1116,238 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d5045908-feed-59cf-aca0-650d509683ef",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d5045908-feed-59cf-aca0-650d509683ef",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:30734f2408ce91fd2c82e6ce08446575afce81f8083e94e87e3b6a98ac8acf92",
+                  "output_digest": "sha256:6885ec86d330489599bfac0140ba335384c0a0e6c15d29103152de7866d04c00",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd455457-a865-551f-a281-0b1eb5603e71",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd455457-a865-551f-a281-0b1eb5603e71",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:29c0613427492fc46879fd0e3f1934a19e440fdb67f022903486adc07e27ab8e",
+                  "output_digest": "sha256:364eceaa7aa05dda0f888377ea22d15822ccd705377138c8a6b9334a04ff8644",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "746492d5-4cb4-551a-ba43-8ac02799bbd6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "746492d5-4cb4-551a-ba43-8ac02799bbd6",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:bf4cbec309dc87d12827c45cba1db6116bf52632b72e07206aee9eed3fc79596",
+                  "output_digest": "sha256:671b4ab4f3cd090aa93c5dbd431a59c99fd2c00c5313fae62af78044d46694a1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d5045908-feed-59cf-aca0-650d509683ef",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd455457-a865-551f-a281-0b1eb5603e71",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "746492d5-4cb4-551a-ba43-8ac02799bbd6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "library_wing": {
+          "documents": {
+            "schedules": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [],
+            "earlier_library_wing": [],
+            "earlier_science_block": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "student_halls": {
+          "documents": {
+            "earlier_library_wing": [
+              {
+                "loan": "LO-9001",
+                "payments": 72,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ]
+          }
         }
       }
     }

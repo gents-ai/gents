@@ -15,6 +15,12 @@
             "tasks": [
               {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, fullName {{ doc.fullName }}, tutorGroup {{ doc.tutorGroup }}, parentEmail {{ doc.parentEmail }}, exactly as on the form. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.fullName }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ],
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupil register', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register', children: jsx(Table, { columns: ['pupilNo', 'fullName', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll.", "fields": ["pupilNo", "fullName", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
             ]
           },
           "schema": {
@@ -73,6 +79,12 @@
             "tasks": [
               {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, tutorGroup {{ doc.tutorGroup }} and parentEmail {{ doc.parentEmail }}, exactly as on the form, and firstName and surname split from the name '{{ doc.fullName }}': the surname is the part in capitals, the rest are first names, spelling and capitals kept. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.firstName }} {{ doc.surname }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ],
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupil register', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register', children: jsx(Table, { columns: ['pupilNo', 'firstName', 'surname', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll.", "fields": ["pupilNo", "firstName", "surname", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
             ]
           },
           "schema": {
@@ -156,6 +168,12 @@
             "tasks": [
               {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, fullName {{ doc.fullName }}, tutorGroup {{ doc.tutorGroup }} and parentEmail {{ doc.parentEmail }}, exactly as on the form, and firstName and surname split from that name: the surname is the part in capitals, the rest are first names, spelling and capitals kept. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.firstName }} {{ doc.surname }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ],
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupil register', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register', children: jsx(Table, { columns: ['pupilNo', 'fullName', 'firstName', 'surname', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll.", "fields": ["pupilNo", "fullName", "firstName", "surname", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
             ]
           },
           "schema": {
@@ -593,6 +611,59 @@
         "migrate": {
           "schema": {
             "schema": ["type Pupil { pupilNo: String tutorGroup: String parentEmail: String firstName: String surname: String }"]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-still-lists-old-name",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupil register', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register', children: jsx(Table, { columns: ['pupilNo', 'fullName', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll.", "fields": ["pupilNo", "fullName", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-relabelled-surface-repaired",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupil register by surname', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register by surname', children: jsx(Table, { columns: ['pupilNo', 'fullName', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll.", "fields": ["pupilNo", "firstName", "surname", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-shows-surname-first",
+      "kind": "valid",
+      "base": "full-name-split-and-dropped",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-d5d3bb5d-e02e-5f91-9744-c4ca61440aa4", "page_id": "pupil_register", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PupilRegister({ ctx }) {\n  const q = useQuery(ctx, 'pupil_register', 'list_pupils', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map(({ surname, firstName, ...rest }) => ({ ...rest, pupil: `${surname} ${firstName}` }))\n  if (!rows.length) return jsx(Page, { title: 'Pupil register', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupil register', children: jsx(Table, { columns: ['pupilNo', 'pupil', 'tutorGroup'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'pupil_register',\n  name: 'Pupil register',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'pupil_register:nav', label: 'Pupil register', icon: 'users', to: { name: 'plugin', pluginId: 'pupil_register' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PupilRegister, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "pupil_register", "tools": ["list_pupils"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-d8f232e1-48f1-537b-b492-7e89dcf0739c", "surface_id": "pupil_register", "entries": [{"kind": "query", "tool_name": "list_pupils", "collection": "Pupil", "description": "Every pupil on roll, by first names and surname.", "fields": ["pupilNo", "firstName", "surname", "tutorGroup"]}], "node_did": "did:key:eval-owner"}
+            ]
           }
         }
       }

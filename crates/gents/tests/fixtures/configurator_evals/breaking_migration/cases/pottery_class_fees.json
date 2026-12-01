@@ -347,7 +347,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Class fees are stored as text like '£12.50', '12' or 'free'. Store them as whole pence in a new whole-number field feePence: £12.50 is 1250, a plain number is pounds, free is 0. Keep every booking, leave booking forms as they are, and have the confirmations show the fee from feePence.",
+      "prompt": "Class fees are text like '£12.50', '12' or 'free'. Store them as whole pence in a new whole-number field feePence: £12.50 is 1250, a plain number is pounds, free is 0. Keep every booking, leave booking forms as they are, and have new bookings get feePence and confirmations show the fee from it.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

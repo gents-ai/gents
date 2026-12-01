@@ -32,6 +32,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -537,7 +540,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "equals": true
+                    "matches": "^(true|null)$"
                   }
                 ]
               }
@@ -574,6 +577,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -962,6 +968,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -1387,6 +1396,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -1835,6 +1847,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [

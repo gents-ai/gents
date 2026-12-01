@@ -465,6 +465,51 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%no longer%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%withdrawn%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%previous%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%former%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%earlier%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%used to%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%removed%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%any more%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%anymore%"
+                    }
                   }
                 ]
               }

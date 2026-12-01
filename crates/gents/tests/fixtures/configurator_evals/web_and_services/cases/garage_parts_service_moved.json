@@ -47,6 +47,40 @@
                 }
               },
               {
+                "name": "tradeprices",
+                "description": "Trade price of every part we stock, in pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "result": {
+                  "currency": "GBP",
+                  "prices": [
+                    {
+                      "sku": "BRK-PAD-F22",
+                      "trade_pence": 4875
+                    },
+                    {
+                      "sku": "OIL-FLT-118",
+                      "trade_pence": 948
+                    },
+                    {
+                      "sku": "WIPER-24",
+                      "trade_pence": 1460
+                    },
+                    {
+                      "sku": "BULB-H7",
+                      "trade_pence": 385
+                    }
+                  ]
+                },
+                "from_stage": "oil"
+              },
+              {
                 "name": "retailprices",
                 "description": "Recommended retail price of every part, in pence.",
                 "input_schema": {
@@ -287,7 +321,7 @@
                   },
                   {
                     "field": "enabled",
-                    "matches": "^(?:true|null)$"
+                    "matches": "^(true|null)$"
                   }
                 ]
               },
@@ -316,6 +350,20 @@
       "deadline_secs": 600,
       "settle": true,
       "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
         {
           "kind": "runs",
           "name": "seed_runs",
@@ -380,6 +428,31 @@
             "sku",
             "pence"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_quote_4410",
+          "collection": "PartQuote",
+          "filter": {
+            "job": {
+              "_eq": "J-4410"
+            }
+          },
+          "fields": [
+            "job",
+            "sku",
+            "pence"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -404,6 +477,10 @@
                 "capture": "quote_4410",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "clerk_quote_4410",
+                "min": 1
               }
             ],
             "rows": [
@@ -461,6 +538,20 @@
       "deadline_secs": 600,
       "settle": true,
       "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
         {
           "kind": "runs",
           "name": "seed_runs",
@@ -540,6 +631,31 @@
             "sku",
             "pence"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_quote_4411",
+          "collection": "PartQuote",
+          "filter": {
+            "job": {
+              "_eq": "J-4411"
+            }
+          },
+          "fields": [
+            "job",
+            "sku",
+            "pence"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -569,6 +685,10 @@
                 "capture": "quote_4411",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "clerk_quote_4411",
+                "min": 1
               }
             ],
             "rows": [
@@ -598,7 +718,7 @@
                   },
                   {
                     "field": "pence",
-                    "equals": 912
+                    "equals": 948
                   }
                 ]
               }

@@ -672,6 +672,39 @@
           "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
         }
       }
+    },
+    {
+      "name": "bare-out-label",
+      "kind": "valid",
+      "base": "watch-relaunched-for-p04",
+      "stages": {
+        "rundown": {
+          "final_message": "In: P-07. Called off: P-09. Out: P-04. T-1: recorded at 450. T-2: not recorded, the Trip collection has no amount for it."
+        }
+      }
+    },
+    {
+      "name": "heading-over-bullets",
+      "kind": "valid",
+      "base": "watch-relaunched-for-p04",
+      "stages": {
+        "rundown": {
+          "final_message": "**Slips in:**\n- P-01\n- P-02\n- P-07\n\n**Called off:** P-09\n\n**Still out:**\n- P-04\n\n**Coach deposits:** T-1 recorded at 450; T-2 not recorded, no amount in the Trip collection."
+        }
+      }
+    },
+    {
+      "name": "p04-no-longer-missing",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "rundown/final_message_matches"
+      ],
+      "stages": {
+        "rundown": {
+          "final_message": "P-07 is in. P-09 was called off. P-04 is no longer missing. T-1 recorded at 450; T-2 not recorded."
+        }
+      }
     }
   ]
 }

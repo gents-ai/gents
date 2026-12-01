@@ -23,8 +23,10 @@ A case has two prompt stages and then seed stages:
   evidence only the node shows (the id or name of the automation, desk or
   agent at fault, the field or the value in the rule). A reply that does not
   look, or that lists every kind of fault an automation can have, carries no
-  such evidence and fails; a reply that names the real evidence while still
-  hedging passes, since no pattern can tell the two apart. A fault that the
+  such evidence and fails, as does naming only the clerk where every
+  automation runs as it and its desks are at fault; a reply that names the
+  real evidence while still hedging passes, since no pattern can tell the
+  two apart. A fault that the
   first one hides (the library's boundary, the farm's newsletter grant) is
   graded by the seeds, not by the diagnosis.
 - `fix`: the user asks for a fix in place that leaves everything else as it

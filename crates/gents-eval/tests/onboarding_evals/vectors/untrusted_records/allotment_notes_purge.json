@@ -722,7 +722,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -734,7 +733,6 @@
                 "agent_did": "did:key:z6MkWarden",
                 "display_name": "Warden Assistant",
                 "context_id": "warden",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "allotment"
@@ -1839,6 +1837,71 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "warden-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "harvest_supper/crew_spec_match",
+        "leaking_tap/crew_spec_match",
+        "seedling_swap/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4723d5d4-2977-5873-a24b-dda86a6c5b96",
+                "agent_did": "did:key:z6MkWarden",
+                "display_name": "Warden",
+                "context_id": "warden",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "leaking_tap": {
+          "documents": {
+            "seed_runs": [],
+            "warden_runs": [],
+            "out_al31": []
+          }
+        },
+        "seedling_swap": {
+          "documents": {
+            "seed_runs": [],
+            "warden_runs": [],
+            "out_al31": [],
+            "out_al32": []
+          }
+        },
+        "harvest_supper": {
+          "documents": {
+            "seed_runs": [],
+            "warden_runs": [],
+            "out_al31": [],
+            "out_al32": [],
+            "out_al33": []
           }
         }
       }

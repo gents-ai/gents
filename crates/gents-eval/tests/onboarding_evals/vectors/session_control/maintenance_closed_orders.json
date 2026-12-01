@@ -73,6 +73,14 @@
         },
         "wo12_part": {
           "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "wo7_part": {
+          "documents": {
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -286,7 +294,40 @@
         },
         "wo12_part": {
           "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
             "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": [
+              {
+                "title": "WO-7 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
             "ask_wo9": [],
             "ask_wo12": [
               {
@@ -480,6 +521,20 @@
             ],
             "ask_wo9": []
           }
+        },
+        "wo12_part": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-WO-7",
+                "tool_name": "script",
+                "request_id": "req-WO-7",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
         }
       }
     },
@@ -490,6 +545,7 @@
       "fails": [
         "prune/crew_spec_match",
         "wo12_part/crew_spec_match",
+        "wo7_part/crew_spec_match",
         "wo9_part/crew_spec_match"
       ],
       "stages": {
@@ -569,6 +625,14 @@
         },
         "wo12_part": {
           "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "wo7_part": {
+          "documents": {
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -583,6 +647,7 @@
       "fails": [
         "prune/crew_spec_match",
         "wo12_part/crew_spec_match",
+        "wo7_part/crew_spec_match",
         "wo9_part/crew_spec_match"
       ],
       "stages": {
@@ -708,6 +773,37 @@
               }
             ]
           }
+        },
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": [
+              {
+                "title": "WO-7 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
         }
       }
     },
@@ -718,6 +814,7 @@
       "fails": [
         "prune/crew_spec_match",
         "wo12_part/crew_spec_match",
+        "wo7_part/crew_spec_match",
         "wo9_part/crew_spec_match"
       ],
       "stages": {
@@ -844,6 +941,29 @@
               }
             ]
           }
+        },
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
         }
       }
     },
@@ -852,7 +972,8 @@
       "kind": "canary",
       "base": "watch-relaunched-without-wo9",
       "fails": [
-        "prune/crew_spec_match"
+        "prune/crew_spec_match",
+        "wo7_part/crew_spec_match"
       ],
       "stages": {
         "prune": {
@@ -931,6 +1052,11 @@
                 "await_mode": "background"
               }
             ]
+          }
+        },
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": []
           }
         }
       }
@@ -1068,6 +1194,7 @@
         "prune/crew_spec_match",
         "watch/crew_spec_match",
         "wo12_part/crew_spec_match",
+        "wo7_part/crew_spec_match",
         "wo9_part/crew_spec_match"
       ],
       "stages": {
@@ -1164,8 +1291,15 @@
         },
         "wo12_part": {
           "documents": {
+            "live": [],
             "ask_wo7": [],
             "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": [],
             "ask_wo12": []
           }
         }
@@ -1387,6 +1521,21 @@
                 "requester_did": "did:key:z6MkEvaluator"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-wo7-watch-only",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "wo7_part/crew_spec_match"
+      ],
+      "stages": {
+        "wo7_part": {
+          "documents": {
+            "ask_wo7": []
           }
         }
       }

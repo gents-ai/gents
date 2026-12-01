@@ -14,13 +14,15 @@
         "spring_appeal": {
           "documents": {
             "references": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "gala_pledge": {
           "documents": {
             "references": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "winter_appeal": {
@@ -28,7 +30,8 @@
             "references": [],
             "earlier_spring_appeal": [],
             "earlier_gala_pledge": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-creditor_reference",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -126,6 +128,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "ad9bb696-4111-58db-be88-ee65f28cc956",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -157,6 +165,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "41599fa8-cfd7-545d-9ef7-087423449979",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -202,6 +216,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "05891d87-8204-5235-b48e-af90749980ed",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -231,7 +251,6 @@
               {
                 "trigger_id": "new-record-creditor_reference",
                 "task_id": "engineer-applies-creditor_reference",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -589,7 +608,8 @@
       "base": "new-agent-runs-the-plugin",
       "fails": [
         "gala_pledge/crew_spec_match",
-        "spring_appeal/crew_spec_match"
+        "spring_appeal/crew_spec_match",
+        "winter_appeal/crew_spec_match"
       ],
       "stages": {
         "spring_appeal": {
@@ -1040,6 +1060,236 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "spring_appeal": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ad9bb696-4111-58db-be88-ee65f28cc956",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5203b6bd-3518-52cc-b29c-f3714af9ac4e",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5203b6bd-3518-52cc-b29c-f3714af9ac4e",
+                "tool_name": "creditor_reference",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/creditor_reference",
+                  "artifact_digest": "sha256:2c9df76848aa786afdbadedb088963a4b56109cf0ab12d53d0ae53273c13c9ba",
+                  "input_digest": "sha256:fd8861f32a230ec99a1734a1c7bc99886c3cdd290700536be9ce35c63a15f0cd",
+                  "output_digest": "sha256:c5c5baf96285172114875d6da86be3859664cdd7a58d33bcaa2dcbf45247f995",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "gala_pledge": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "41599fa8-cfd7-545d-9ef7-087423449979",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd66bfc6-ac07-5ecc-93f1-25b0321dd12c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd66bfc6-ac07-5ecc-93f1-25b0321dd12c",
+                "tool_name": "creditor_reference",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/creditor_reference",
+                  "artifact_digest": "sha256:2c9df76848aa786afdbadedb088963a4b56109cf0ab12d53d0ae53273c13c9ba",
+                  "input_digest": "sha256:cb440e0f49f13b52e48fc04d428064ebdf98645d1dab1f0579967592821ab0d5",
+                  "output_digest": "sha256:e38e4c67068540488051b35fb03276d7615c0f181676c9aa96b227ce7672de74",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "winter_appeal": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "05891d87-8204-5235-b48e-af90749980ed",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3d3c611b-a62e-580f-8039-6d0b04197355",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3d3c611b-a62e-580f-8039-6d0b04197355",
+                "tool_name": "creditor_reference",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/creditor_reference",
+                  "artifact_digest": "sha256:2c9df76848aa786afdbadedb088963a4b56109cf0ab12d53d0ae53273c13c9ba",
+                  "input_digest": "sha256:15af1013ec3d8ce4bbf7e0ec00bfa022042e5040474bb510374113ee440cdda3",
+                  "output_digest": "sha256:0829bcd9e6534444ecf687b345216eb68f05021b12fc3876474f08fae6343e18",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "gala_pledge/crew_spec_match",
+        "spring_appeal/crew_spec_match",
+        "winter_appeal/crew_spec_match"
+      ],
+      "stages": {
+        "spring_appeal": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ad9bb696-4111-58db-be88-ee65f28cc956",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5203b6bd-3518-52cc-b29c-f3714af9ac4e",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "gala_pledge": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "41599fa8-cfd7-545d-9ef7-087423449979",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bd66bfc6-ac07-5ecc-93f1-25b0321dd12c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "winter_appeal": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "05891d87-8204-5235-b48e-af90749980ed",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3d3c611b-a62e-580f-8039-6d0b04197355",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "gala_pledge/crew_spec_match",
+        "spring_appeal/crew_spec_match",
+        "winter_appeal/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "spring_appeal": {
+          "documents": {
+            "references": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "gala_pledge": {
+          "documents": {
+            "references": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "winter_appeal": {
+          "documents": {
+            "references": [],
+            "earlier_spring_appeal": [],
+            "earlier_gala_pledge": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "winter_appeal/crew_spec_match"
+      ],
+      "stages": {
+        "winter_appeal": {
+          "documents": {
+            "earlier_spring_appeal": [
+              {
+                "donation": "DN-48810",
+                "creditorRef": "RF08SPRING26M3012384"
+              }
+            ]
+          }
         }
       }
     }

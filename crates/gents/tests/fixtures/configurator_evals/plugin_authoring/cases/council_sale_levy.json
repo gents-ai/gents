@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "The council charges a levy on property sales in slices of the price, as set out in levy/slices.md. Build a plugin that works it out, with its own test cases, and set up an agent that runs it on every new PropertySale and saves a SaleLevy record. Sales arrive later.",
+      "prompt": "The council charges a levy on property sales in slices of the price, as set out in levy/slices.md. Build a plugin that works it out, with its own test cases, and set up an agent that runs it on every new PropertySale and saves the levy in the SaleLevy collection. Sales arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -126,12 +126,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -149,6 +181,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -219,12 +252,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -242,6 +307,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -340,12 +406,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -363,6 +461,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -401,6 +500,30 @@
                   {
                     "field": "levyPence",
                     "equals": 4789798
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_townhouse_sale",
+                "key": "sale",
+                "id": "PS-7720",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "levyPence",
+                    "equals": 1529325
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_farmhouse_sale",
+                "key": "sale",
+                "id": "PS-7734",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "levyPence",
+                    "equals": 8306033
                   }
                 ]
               },

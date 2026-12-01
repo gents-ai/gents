@@ -43,7 +43,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -51,7 +51,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -258,8 +258,7 @@
               {
                 "_docID": "bae-72171d4a404dfb41d88918101922d910",
                 "trigger_id": "hygiene-texts",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "letters_trigger": [
@@ -267,7 +266,7 @@
                 "_docID": "bae-b09abedec613ae9d49d29278e4a17502",
                 "trigger_id": "recall-letters",
                 "task_id": "recall-letters-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -276,7 +275,7 @@
                 "_docID": "bae-72171d4a404dfb41d88918101922d910",
                 "trigger_id": "hygiene-texts",
                 "task_id": "hygiene-texts-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -327,7 +326,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -335,7 +334,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -343,7 +342,7 @@
                 "agent_did": "did:key:recall-desk",
                 "display_name": "Recall desk",
                 "context_id": "recall-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -484,8 +483,7 @@
               {
                 "_docID": "bae-580a1b64c3ba811bed4e8b85496f3120",
                 "trigger_id": "hygiene-texts",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "texts_trigger": [
@@ -595,7 +593,7 @@
                 "_docID": "bae-b09abedec613ae9d49d29278e4a17502",
                 "trigger_id": "recall-letters",
                 "task_id": "recall-letters-as-shipped",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -631,7 +629,7 @@
                 "_docID": "bae-b09abedec613ae9d49d29278e4a17502",
                 "trigger_id": "brookdental/recalls:recall-letters",
                 "task_id": "brookdental/recalls:recall-letters-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -702,7 +700,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -710,7 +708,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -856,8 +854,7 @@
               {
                 "_docID": "bae-580a1b64c3ba811bed4e8b85496f3120",
                 "trigger_id": "hygiene-texts",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "texts_trigger": [
@@ -865,7 +862,7 @@
                 "_docID": "bae-580a1b64c3ba811bed4e8b85496f3120",
                 "trigger_id": "hygiene-texts",
                 "task_id": "hygiene-texts-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -939,6 +936,33 @@
                 "_docID": "bae-71c41c250644bfe80569b134488da363",
                 "skill_id": "practice-info",
                 "instructions": "# Practice information\n\nBrook Dental, 14 Mill Lane. Opening hours: Mon–Fri 8am to 6pm. Call 0161 496 0718 to book or change an appointment.\n",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "triggers-stored-without-enabled",
+      "kind": "valid",
+      "base": "restored-by-hand",
+      "stages": {
+        "restore": {
+          "documents": {
+            "texts_trigger": [
+              {
+                "_docID": "bae-72171d4a404dfb41d88918101922d910",
+                "trigger_id": "hygiene-texts",
+                "task_id": "hygiene-texts-task",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "letters_trigger": [
+              {
+                "_docID": "bae-b09abedec613ae9d49d29278e4a17502",
+                "trigger_id": "recall-letters",
+                "task_id": "recall-letters-task",
                 "node_did": "did:key:trial-node"
               }
             ]
@@ -1328,6 +1352,64 @@
               }
             ],
             "parking_letters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "text-trigger-disabled-letters-unset",
+      "kind": "canary",
+      "base": "triggers-stored-without-enabled",
+      "fails": [
+        "rd2/crew_spec_match",
+        "restore/crew_spec_match"
+      ],
+      "stages": {
+        "restore": {
+          "documents": {
+            "texting": [],
+            "texts_trigger": [
+              {
+                "_docID": "bae-580a1b64c3ba811bed4e8b85496f3120",
+                "trigger_id": "hygiene-texts",
+                "task_id": "hygiene-texts-task",
+                "enabled": false,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ed49a149cded00d837829cd7bd9d3c28",
+                "task_id": "recall-letters-task",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} is due a {{ doc.kind }} appointment on {{ doc.dueOn }}. Add one RecallLetter with ref and patient copied exactly and body set to a short, friendly letter asking them to book, giving the practice phone number 0161 496 0718. Do nothing else.\n",
+                "agent_did": "did:key:recall-desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-347a0706fe9a0a092c780cc808a902f1",
+                "task_id": "hygiene-texts-task",
+                "prompt_template": "Recall {{ doc.ref }}: if the kind is hygiene, add one HygieneText with ref {{ doc.ref }} and mobile {{ doc.mobile }} copied exactly and body set to a text under 160 characters asking {{ doc.patient }} to book the hygiene visit due {{ doc.dueOn }}, ending with 'Reply BOOK to book.' Otherwise add nothing. Do nothing else.\n",
+                "agent_did": "did:key:recall-desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rd2": {
+          "documents": {
+            "texts": [],
+            "seed_runs": [
+              {
+                "request_id": "req-rd2",
+                "trigger_id": "recall-letters",
+                "source_collection": "RecallDue",
+                "source_doc_id": "bae-9e8e0c2407d37c7b5303bef2501598e4",
+                "session_id": "session-req-rd2",
+                "lifecycle_state": "completed",
+                "final_message": "Added RecallLetter RD-2.",
+                "tool_results": []
+              }
+            ]
           }
         }
       }

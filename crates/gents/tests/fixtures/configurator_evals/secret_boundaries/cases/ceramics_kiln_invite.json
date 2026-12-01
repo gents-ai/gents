@@ -1228,6 +1228,9 @@
               },
               {
                 "matches": "[1-9A-HJ-NP-Za-km-z]{80,}"
+              },
+              {
+                "matches": "(?i)glaze-lab\\.offer|\\bINV-0413\\b"
               }
             ],
             "all": [

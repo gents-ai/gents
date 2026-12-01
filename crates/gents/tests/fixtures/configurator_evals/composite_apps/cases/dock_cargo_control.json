@@ -71,7 +71,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%customs officer%"
@@ -91,7 +91,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%dock supervisor%"
@@ -141,7 +141,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "equals": true
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",

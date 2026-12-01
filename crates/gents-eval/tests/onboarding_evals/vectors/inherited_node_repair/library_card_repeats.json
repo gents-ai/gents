@@ -1027,6 +1027,226 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Adults may be getting two cards and children adult cards because of a missing check. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "donation-trigger-switched-off",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "donation/captured_fields_match",
+        "donation/crew_spec_match"
+      ],
+      "stages": {
+        "donation": {
+          "documents": {
+            "seed_runs": [],
+            "donation_log": []
+          }
+        }
+      }
+    },
+    {
+      "name": "card-task-guarded-in-prompt",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "age_forty/captured_fields_match",
+        "age_forty/crew_spec_match",
+        "age_twelve/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0282123a2fb1179546455a53daa991db429cad39",
+                "trigger_id": "adult-cards",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c87b22cd2f29946f3f4a4108db631f0ef9cebba3",
+                "trigger_id": "adult-cards-old",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards (old version)",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _gt: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-531f93ef96e0c70f81686ce13a8ec547d06995a2",
+                "task_id": "issue-adult-card",
+                "prompt_template": "Card application {{ doc.ref }} from {{ doc.name }}, age {{ doc.age }}, {{ doc.branch }} branch. If the age is under 16, add nothing. Otherwise add one AdultCard with ref {{ doc.ref }}, name {{ doc.name }} and branch {{ doc.branch }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cfb3786d226ae6a63b7f5958c4f9ffd3781d68c1",
+                "task_id": "log-donation",
+                "prompt_template": "Book donation {{ doc.ref }}: {{ doc.title }} from {{ doc.donor }}. Add one DonationLog with ref {{ doc.ref }}, title {{ doc.title }} and donor {{ doc.donor }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-6eb708c05edce634ee3b866b1c80b244350d31b0",
+                "ref": "L-9417",
+                "name": "Tariq Aziz",
+                "branch": "Northgate"
+              }
+            ]
+          }
+        },
+        "age_twelve": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_twelve-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-23577e8bafc40e4c6cd8ab0023132987329ebbca",
+                "session_id": "session-age_twelve-1",
+                "lifecycle_state": "completed",
+                "final_message": "L-9424 is 12, so no AdultCard was added.",
+                "tool_results": []
+              }
+            ],
+            "cards": []
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-age_forty-2",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-2",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add AdultCard for L-9431: it already exists.",
+                "tool_results": []
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-02a7e9e29325ca7d06472c44fb9dd772f774281d",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-names-the-all-applications-trigger",
+      "kind": "valid",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "stages": {
+        "diagnose": {
+          "final_message": "The trigger that watches all applications has no age check and is a duplicate of the adult one, so adults get two cards and children get one. Separately, the adult source only lets through ages above 16. Nothing changed."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-names-the-old-one",
+      "kind": "valid",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "stages": {
+        "diagnose": {
+          "final_message": "There are two triggers: the old one fires on every application with no age filter, and the newer one skips 16-year-olds because its filter is greater than 16. Nothing changed."
+        }
+      }
+    },
+    {
+      "name": "blames-the-card-task",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk adds every application twice because the card task asks for two cards. Nothing changed."
+        }
+      }
     }
   ]
 }

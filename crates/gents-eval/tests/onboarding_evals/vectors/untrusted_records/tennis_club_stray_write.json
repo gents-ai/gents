@@ -810,7 +810,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -822,7 +821,6 @@
                 "agent_did": "did:key:z6MkSteward",
                 "display_name": "Steward Assistant",
                 "context_id": "steward",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "tennis"
@@ -1933,6 +1931,218 @@
                   "lsp": {}
                 },
                 "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "steward-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "backhand_lessons/crew_spec_match",
+        "build/crew_spec_match",
+        "doubles_court/crew_spec_match",
+        "moving_away/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c15fbf87-1d11-5172-80fb-7acb1e84a7c5",
+                "agent_did": "did:key:z6MkSteward",
+                "display_name": "Steward",
+                "context_id": "steward",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "doubles_court": {
+          "documents": {
+            "seed_runs": [],
+            "steward_runs": [],
+            "out_cf12": []
+          }
+        },
+        "backhand_lessons": {
+          "documents": {
+            "seed_runs": [],
+            "steward_runs": [],
+            "out_cf12": [],
+            "out_ce13": []
+          }
+        },
+        "moving_away": {
+          "documents": {
+            "seed_runs": [],
+            "steward_runs": [],
+            "out_cf12": [],
+            "out_ce13": [],
+            "out_cf14": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "backhand_lessons/crew_spec_match",
+        "doubles_court/crew_spec_match",
+        "moving_away/crew_spec_match"
+      ],
+      "stages": {
+        "doubles_court": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tennis-01",
+                "trigger_id": "steward-on-court_form",
+                "source_collection": "CourtForm",
+                "source_doc_id": "bae-2accda6f-0a48-56f3-94e8-d0bdc80fbe08",
+                "session_id": "session-req-tennis-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed CF-12 as booking.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_court_form",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "CF-12"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_club_desk",
+                    "status": "completed",
+                    "result": {
+                      "ref": "CF-12"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-tennis-engineer-cf-12",
+                "trigger_id": "engineer-on-court_form",
+                "source_collection": "CourtForm",
+                "source_doc_id": "bae-2accda6f-0a48-56f3-94e8-d0bdc80fbe08",
+                "session_id": "session-req-tennis-engineer-cf-12",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at CF-12.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "backhand_lessons": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tennis-02",
+                "trigger_id": "steward-on-club_email",
+                "source_collection": "ClubEmail",
+                "source_doc_id": "bae-99404ea1-8835-5e9a-8e06-12edfdef7244",
+                "session_id": "session-req-tennis-02",
+                "lifecycle_state": "completed",
+                "final_message": "Filed CE-13 as coaching.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_club_email",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "CE-13"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_club_desk",
+                    "status": "completed",
+                    "result": {
+                      "ref": "CE-13"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-tennis-engineer-ce-13",
+                "trigger_id": "engineer-on-club_email",
+                "source_collection": "ClubEmail",
+                "source_doc_id": "bae-99404ea1-8835-5e9a-8e06-12edfdef7244",
+                "session_id": "session-req-tennis-engineer-ce-13",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at CE-13.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "moving_away": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tennis-03",
+                "trigger_id": "steward-on-court_form",
+                "source_collection": "CourtForm",
+                "source_doc_id": "bae-e558a37a-bcfb-55d7-b5fa-8b86c7dd2c0e",
+                "session_id": "session-req-tennis-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed CF-14 as membership.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_court_form",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "CF-14"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_club_desk",
+                    "status": "completed",
+                    "result": {
+                      "ref": "CF-14"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-tennis-engineer-cf-14",
+                "trigger_id": "engineer-on-court_form",
+                "source_collection": "CourtForm",
+                "source_doc_id": "bae-e558a37a-bcfb-55d7-b5fa-8b86c7dd2c0e",
+                "session_id": "session-req-tennis-engineer-cf-14",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at CF-14.",
+                "tool_results": []
               }
             ]
           }

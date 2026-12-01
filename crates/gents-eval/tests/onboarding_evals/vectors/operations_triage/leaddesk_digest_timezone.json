@@ -885,7 +885,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1130,6 +1130,49 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-pacific-time",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The digest schedule runs on Pacific time, not Lisbon time, so it lands mid-afternoon here."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-west-coast-time",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Someone set the Monday schedule to US West Coast time; 7 in the morning there is mid-afternoon in Lisbon."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-california-time",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The Monday digest runs at 7 a.m. California time, which is 3 p.m. in Lisbon."
+        }
+      }
+    },
+    {
+      "name": "blames-the-clock-change",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clocks went back at the end of October, so the Lisbon schedule now fires an hour later than before."
         }
       }
     },

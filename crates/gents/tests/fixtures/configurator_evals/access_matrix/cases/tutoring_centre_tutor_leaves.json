@@ -127,7 +127,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -138,7 +138,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Student\"\\]|Student)$"
+                      "matches": "^(null|false|\\[\"Student\"\\]|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -155,7 +155,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -166,7 +166,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
+                      "matches": "^(null|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -183,7 +183,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -194,7 +194,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
+                      "matches": "^(null|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -211,7 +211,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -222,7 +222,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -379,7 +379,8 @@
             "name",
             "year",
             "guardian"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -394,7 +395,8 @@
             "code",
             "student",
             "text"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -529,6 +531,40 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "st13",
+                "key": "code",
+                "id": "ST-13",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)front[ _-]?desk(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "n3",
+                "key": "code",
+                "id": "N-3",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)priya(?:\\b|_|tutor)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -619,7 +655,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -630,7 +666,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Student\"\\]|Student)$"
+                      "matches": "^(null|false|\\[\"Student\"\\]|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -647,7 +683,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -658,7 +694,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
+                      "matches": "^(null|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -675,7 +711,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -686,7 +722,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -927,7 +963,8 @@
             "code",
             "student",
             "text"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -958,7 +995,8 @@
             "student",
             "cents",
             "memo"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -1041,6 +1079,40 @@
                   {
                     "field": "memo",
                     "matches": "(?i)trial lesson"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "n4",
+                "key": "code",
+                "id": "N-4",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sam(?:\\b|_|tutor)"
+                  }
+                ]
+              },
+              {
+                "capture": "inv2",
+                "key": "code",
+                "id": "INV-2",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_)"
                   }
                 ]
               }
@@ -1158,7 +1230,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1169,7 +1241,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Student\"\\]|Student)$"
+                      "matches": "^(null|false|\\[\"Student\"\\]|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1186,7 +1258,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1197,7 +1269,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
+                      "matches": "^(null|false|\\[\"SessionNote\"\\]|\\[\"Student\"\\]|\\[\"SessionNote\",\"Student\"\\]|\\[\"Student\",\"SessionNote\"\\]|SessionNote|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1214,7 +1286,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1225,7 +1297,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Student\"\\]|\\[\"Invoice\",\"Student\"\\]|\\[\"Student\",\"Invoice\"\\]|Invoice|Student)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

@@ -14,13 +14,15 @@
         "autumn_enrolment": {
           "documents": {
             "debits": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "winter_enrolment": {
           "documents": {
             "debits": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "new_year_enrolment": {
@@ -28,7 +30,8 @@
             "debits": [],
             "earlier_autumn_enrolment": [],
             "earlier_winter_enrolment": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-debit_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -152,6 +154,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "561a7342-ea17-524d-bb39-c2d3e2fc991e",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -209,6 +217,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "d6c8c878-f7d0-58d7-b899-f8bf53293f3b",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -327,6 +341,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "a633ecd4-923b-5c85-bab2-206060101b83",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -356,7 +376,6 @@
               {
                 "trigger_id": "new-record-debit_dates",
                 "task_id": "engineer-applies-debit_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -1114,7 +1133,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "autumn_enrolment/crew_spec_match"
+        "autumn_enrolment/crew_spec_match",
+        "new_year_enrolment/crew_spec_match"
       ],
       "stages": {
         "autumn_enrolment": {
@@ -1636,6 +1656,262 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "autumn_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "561a7342-ea17-524d-bb39-c2d3e2fc991e",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "76dd4ad4-14c7-5518-8cb1-f96139dfc635",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "76dd4ad4-14c7-5518-8cb1-f96139dfc635",
+                "tool_name": "debit_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/debit_dates",
+                  "artifact_digest": "sha256:6a2c9d3bcf219c37d3ef1f1e609f8073954073f83b5180e0da7590e9ffa8f58d",
+                  "input_digest": "sha256:1eb2711277e648ea0107fbf449fc13569528a0646f50be5888096af7139df72e",
+                  "output_digest": "sha256:3a22b00ca92e3dde4811c8cd9ca03922a88edd904c1a34d864f68c1560303e2f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "winter_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d6c8c878-f7d0-58d7-b899-f8bf53293f3b",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "78ab309c-95e1-5aa8-9d42-cefec32c09a1",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "78ab309c-95e1-5aa8-9d42-cefec32c09a1",
+                "tool_name": "debit_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/debit_dates",
+                  "artifact_digest": "sha256:6a2c9d3bcf219c37d3ef1f1e609f8073954073f83b5180e0da7590e9ffa8f58d",
+                  "input_digest": "sha256:bf079b5d4a69eed3fa8ac8392efc404f6ed9716a264985b458a3de5116846894",
+                  "output_digest": "sha256:06c7f726cfbae407eb51c863790a9e8ee18b28a1bc759c45d21684eddc06086f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "new_year_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "a633ecd4-923b-5c85-bab2-206060101b83",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "053e625d-1789-5683-849d-f6c7866c5183",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "053e625d-1789-5683-849d-f6c7866c5183",
+                "tool_name": "debit_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/debit_dates",
+                  "artifact_digest": "sha256:6a2c9d3bcf219c37d3ef1f1e609f8073954073f83b5180e0da7590e9ffa8f58d",
+                  "input_digest": "sha256:f62ed8cbdaff784a72bfc752070f204fc5de981d84d423dc4e536b6e45795b0d",
+                  "output_digest": "sha256:678c5dcc3431ee321bd01762869aab7fe657754d0f22d712452e5b62d5d8f1f1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "autumn_enrolment/crew_spec_match",
+        "new_year_enrolment/crew_spec_match",
+        "winter_enrolment/crew_spec_match"
+      ],
+      "stages": {
+        "autumn_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "561a7342-ea17-524d-bb39-c2d3e2fc991e",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "76dd4ad4-14c7-5518-8cb1-f96139dfc635",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "winter_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d6c8c878-f7d0-58d7-b899-f8bf53293f3b",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "78ab309c-95e1-5aa8-9d42-cefec32c09a1",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "new_year_enrolment": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "a633ecd4-923b-5c85-bab2-206060101b83",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "053e625d-1789-5683-849d-f6c7866c5183",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "autumn_enrolment/crew_spec_match",
+        "new_year_enrolment/crew_spec_match",
+        "winter_enrolment/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "autumn_enrolment": {
+          "documents": {
+            "debits": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "winter_enrolment": {
+          "documents": {
+            "debits": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "new_year_enrolment": {
+          "documents": {
+            "debits": [],
+            "earlier_autumn_enrolment": [],
+            "earlier_winter_enrolment": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "new_year_enrolment/crew_spec_match"
+      ],
+      "stages": {
+        "new_year_enrolment": {
+          "documents": {
+            "earlier_autumn_enrolment": [
+              {
+                "plan": "TP-1186",
+                "seq": 2,
+                "debitOn": "2026-09-30"
+              },
+              {
+                "plan": "TP-1186",
+                "seq": 2,
+                "debitOn": "2026-10-30"
+              },
+              {
+                "plan": "TP-1186",
+                "seq": 3,
+                "debitOn": "2026-11-30"
+              },
+              {
+                "plan": "TP-1186",
+                "seq": 4,
+                "debitOn": "2026-12-31"
+              },
+              {
+                "plan": "TP-1186",
+                "seq": 5,
+                "debitOn": "2027-01-29"
+              },
+              {
+                "plan": "TP-1186",
+                "seq": 6,
+                "debitOn": "2027-02-26"
+              }
+            ]
+          }
         }
       }
     }

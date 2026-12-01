@@ -598,7 +598,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -2128,6 +2128,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "no stray roof"
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "min": 14,
+                "max": 14,
+                "category": "MeterReading left as it was"
               }
             ],
             "rows": [
@@ -2361,6 +2367,342 @@
                     "equals": 120500
                   }
                 ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-701",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-01"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-702",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-01"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-703",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-704",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 15400
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-705",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 2600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-706",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-03"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-707",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-04"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-708",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-04"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-709",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-05"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-710",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-05"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-711",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-07"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 13600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-712",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-03"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 18450
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-713",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-04"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 11250
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-714",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-07"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 21900
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -2457,6 +2799,19 @@
             "day",
             "dayWh",
             "totalWh"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_meter_reading",
+          "collection": "MeterReading",
+          "filter": {},
+          "fields": [
+            "ref",
+            "site",
+            "readOn",
+            "wh",
+            "status"
           ]
         }
       ]

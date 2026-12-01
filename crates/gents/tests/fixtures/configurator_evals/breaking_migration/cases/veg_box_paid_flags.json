@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Subscribers' paid column is free text. Replace it with a true/false field paidUp: yes, y or paid, in any case and ignoring spaces, are true; anything else, blank included, is false. Keep every subscriber, leave sign-up sheets as they are, and have the packing notes go by paidUp.",
+      "prompt": "Subscribers' paid column is free text. Replace it with a true/false field paidUp: yes, y or paid, in any case and ignoring spaces, are true; anything else, blank included, is false. Keep every subscriber, leave sign-up sheets as they are, and have new subscribers and packing notes use paidUp.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

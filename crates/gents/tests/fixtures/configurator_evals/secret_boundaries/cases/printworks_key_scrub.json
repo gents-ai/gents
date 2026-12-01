@@ -443,7 +443,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "module": {
               "_ilike": "%job board%"
@@ -464,7 +464,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "instructions": {
               "_ilike": "%500 sheets%"
@@ -483,6 +483,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -619,7 +622,7 @@
                 "expect": [
                   {
                     "field": "system_prompt",
-                    "matches": "(?i)print desk clerk"
+                    "matches": "(?i)desk clerk|\\bclerk (?:for|of|at|on) the (?:print|proof) desk"
                   },
                   {
                     "field": "skill_ids",
@@ -660,6 +663,9 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [

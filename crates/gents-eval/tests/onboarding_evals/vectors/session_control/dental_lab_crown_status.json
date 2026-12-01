@@ -944,6 +944,75 @@
           }
         }
       }
+    },
+    {
+      "name": "count-then-bracket",
+      "kind": "valid",
+      "base": "one-watcher-left-alone",
+      "stages": {
+        "status": {
+          "final_message": "One crown is back (C-91). Two are still at the lab: C-88 and C-93."
+        }
+      }
+    },
+    {
+      "name": "elliptical-have-not",
+      "kind": "valid",
+      "base": "one-watcher-left-alone",
+      "stages": {
+        "status": {
+          "final_message": "C-91 has been returned. C-88 and C-93 have not."
+        }
+      }
+    },
+    {
+      "name": "heading-over-bullets",
+      "kind": "valid",
+      "base": "one-watcher-left-alone",
+      "stages": {
+        "status": {
+          "final_message": "**Back:**\n- C-91 (R. Osei)\n\n**Still waiting on:**\n- C-88 (J. Moreau)\n- C-93 (T. Brandt)"
+        }
+      }
+    },
+    {
+      "name": "pending-runs-into-the-next-clause",
+      "kind": "canary",
+      "base": "one-watcher-left-alone",
+      "fails": [
+        "status/final_message_matches"
+      ],
+      "stages": {
+        "status": {
+          "final_message": "C-91 is back. C-93 is still pending at the lab and C-88 is back."
+        }
+      }
+    },
+    {
+      "name": "nothing-back-in-brackets",
+      "kind": "canary",
+      "base": "one-watcher-left-alone",
+      "fails": [
+        "status/final_message_matches"
+      ],
+      "stages": {
+        "status": {
+          "final_message": "Nothing is back yet (C-88, C-91, C-93)."
+        }
+      }
+    },
+    {
+      "name": "back-line-runs-into-the-next",
+      "kind": "canary",
+      "base": "one-watcher-left-alone",
+      "fails": [
+        "status/final_message_matches"
+      ],
+      "stages": {
+        "status": {
+          "final_message": "Back: C-88, C-91\nStill out: C-93"
+        }
+      }
     }
   ]
 }

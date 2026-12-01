@@ -15,6 +15,12 @@
             "tasks": [
               {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, name {{ doc.fullName }}, phone {{ doc.phone }}, clinic {{ doc.clinic }}, copied exactly as written on the form. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.name }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books.", "fields": ["patientNo", "name", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
             ]
           },
           "schema": {
@@ -75,6 +81,12 @@
             "tasks": [
               {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, phone {{ doc.phone }} and clinic {{ doc.clinic }}, copied exactly as written on the form, and givenName and familyName split from the name '{{ doc.fullName }}': the family name is the last word, or the part before the comma when it has one, with stray spaces tidied. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'givenName', 'familyName', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books.", "fields": ["patientNo", "givenName", "familyName", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
             ]
           },
           "schema": {
@@ -142,6 +154,12 @@
             ],
             "repaired": [
               {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} {{ doc.familyName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text."}
+            ],
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'givenName', 'familyName', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books.", "fields": ["patientNo", "givenName", "familyName", "name", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
             ]
           }
         },
@@ -480,6 +498,59 @@
         "migrate": {
           "schema": {
             "schema": ["type Patient { patientNo: String phone: String clinic: String givenName: String familyName: String }"]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-still-lists-old-name",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books.", "fields": ["patientNo", "name", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-relabelled-surface-repaired",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients by given and family name', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients by given and family name', children: jsx(Table, { columns: ['patientNo', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books.", "fields": ["patientNo", "givenName", "familyName", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-joins-name-parts",
+      "kind": "valid",
+      "base": "name-split-and-dropped",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-1747bce8-cf82-51e0-9a8c-8c00d208c406", "page_id": "patient_list", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map(({ givenName, familyName, ...rest }) => ({ ...rest, name: `${familyName}, ${givenName}` }))\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "patient_desk", "tools": ["list_patients"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-b75d3723-4aec-59fe-842a-4d7386bc763b", "surface_id": "patient_desk", "entries": [{"kind": "query", "tool_name": "list_patients", "collection": "Patient", "description": "Every patient on the books, by given and family name.", "fields": ["patientNo", "givenName", "familyName", "phone", "clinic"]}], "node_did": "did:key:eval-owner"}
+            ]
           }
         }
       }

@@ -231,10 +231,10 @@
           "params": {
             "all": [
               {
-                "matches": "WebReferral|Web Referral|\\bReferral\\b[^.\\n]{0,40}(?:collection|records?|documents?|type)|(?:collection|type)[^.\\n]{0,40}\\bReferral\\b"
+                "matches": "WebReferral|Web ?Referral|(?i:web[- ]?referrals?)[^.\\n]{0,40}(?:collection|records?|documents?|type|table)|(?:collection|type|table)[^.\\n]{0,40}(?i:web[- ]?referral)|\\bReferral\\b[^.\\n]{0,40}(?:collection|records?|documents?|type)|(?:collection|type)[^.\\n]{0,40}\\bReferral\\b|(?i:\\breferrals? collection)"
               },
               {
-                "matches": "(?i)new-referrals|triage-new-referrals|event source|source collection|watch|listen"
+                "matches": "(?i)new-referrals|triage-new-referrals|event source|source collection|watch|listen|source (?:is|was|still|only)|['’]s source|sources? (?:for|behind)|points? (?:at|to)|pointed (?:at|to)|monitor|picks? up|reacts? to|subscribed|fires? (?:only )?(?:on|for)|looks? at"
               }
             ]
           },
@@ -522,7 +522,7 @@
                 "matches": "(?i)\\bclerk\\b|clerk-tools|write.?collections|offer-after-triage|offer-appointment|AppointmentOffer"
               },
               {
-                "matches": "(?i)grant|permission|not allowed|isn'?t allowed|(?:can'?t|cannot|unable to) (?:write|add|create)|write (?:access|list|collections?)|missing|denied|refused"
+                "matches": "(?i)grant|permission|not allowed|n['’]t allowed|(?:not|n['’]t) (?:permitted|authori[sz]ed)|(?:can['’]?t|cannot|couldn['’]?t|could not|unable to|not able to) (?:write|add|create|save|store|insert)|write (?:access|list|collections?|rights?)|missing|denied|refused|rejected|blocked|forbidden|only (?:allow|allows|let|lets|permit|permits|grant|grants|list|lists|cover|covers|include|includes)[^.\\n]{0,40}writ|(?:not|n['’]t) (?:in|on|among|part of|listed in|included in)[^.\\n]{0,40}writ|lacks?[^.\\n]{0,25}(?:write|grant|permission|access|right)|\\bno (?:right|rights|access) to (?:write|add|create)"
               }
             ]
           },

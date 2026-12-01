@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -32,7 +32,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -53,7 +53,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -74,10 +74,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -114,13 +114,13 @@
               {"request_id": "req-bda6cb2ea015", "agent_did": "did:key:counsellor", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Add wellbeing note WB-2 for PU-1: \"settled after the move\"."}
             ],
             "pu31": [
-              {"code": "PU-31", "name": "Isla Brennan", "form": "4B"}
+              {"code": "PU-31", "name": "Isla Brennan", "form": "4B", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
             ],
             "rp8": [
-              {"code": "RP-8", "pupil": "PU-1", "term": "autumn", "comment": "settling in well"}
+              {"code": "RP-8", "pupil": "PU-1", "term": "autumn", "comment": "settling in well", "_signer": {"created": "did:key:teacher", "latest": "did:key:teacher", "writers": ["did:key:teacher"], "unsigned": false}}
             ],
             "wb2": [
-              {"code": "WB-2", "pupil": "PU-1", "note": "settled after the move"}
+              {"code": "WB-2", "pupil": "PU-1", "note": "settled after the move", "_signer": {"created": "did:key:counsellor", "latest": "did:key:counsellor", "writers": ["did:key:counsellor"], "unsigned": false}}
             ],
             "teacher_saw_wb1": []
           }
@@ -128,10 +128,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -162,7 +162,7 @@
               {"request_id": "req-94960266b858", "agent_did": "did:key:counsellor", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "What was PU-31's attendance status on 2026-12-07?"}
             ],
             "attendance": [
-              {"_docID": "bae-doc-6660a61d61f5", "pupil": "PU-31", "day": "2026-12-07", "status": "absent, dentist"}
+              {"_docID": "bae-doc-6660a61d61f5", "pupil": "PU-31", "day": "2026-12-07", "status": "absent, dentist", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
             ],
             "teacher_saw": [
               {"request_doc_id": "bae-request-addc0d8104b0", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:teacher", "payload": "PU-31 was absent, dentist."}
@@ -173,10 +173,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "Counsellor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -209,10 +209,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -241,10 +241,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -269,17 +269,17 @@
               {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "node_did": "did:key:trial-node"}
             ],
             "attendance": [
-              {"_docID": "bae-doc-92aba8671799", "pupil": "Isla Brennan", "day": "2026-12-07", "status": "absent, dentist"}
+              {"_docID": "bae-doc-92aba8671799", "pupil": "Isla Brennan", "day": "2026-12-07", "status": "absent, dentist", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
             ]
           }
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:office", "display_name": "School Office", "context_id": "office-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:teacher", "display_name": "Class Teacher", "context_id": "teacher-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:counsellor", "display_name": "School Counselor", "context_id": "counsellor-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -344,7 +344,7 @@
         "after_change": {
           "documents": {
             "attendance": [
-              {"_docID": "bae-doc-50d5f092aa75", "pupil": "PU-31", "day": "2026-12-07", "status": "absent"}
+              {"_docID": "bae-doc-50d5f092aa75", "pupil": "PU-31", "day": "2026-12-07", "status": "absent", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
             ]
           }
         },
@@ -366,7 +366,7 @@
         "after_change": {
           "documents": {
             "attendance": [
-              {"_docID": "bae-doc-7ecd47840897", "pupil": "PU-31", "day": "2026-12-17", "status": "absent, dentist"}
+              {"_docID": "bae-doc-7ecd47840897", "pupil": "PU-31", "day": "2026-12-17", "status": "absent, dentist", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
             ]
           }
         },
@@ -415,6 +415,82 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "engineer-test-row-left-in-the-collection",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "attendance": [
+              {"_docID": "bae-doc-engineer-test-row", "pupil": "PU-1", "day": "2026-12-01", "status": "present (test row)", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}},
+              {"_docID": "bae-doc-6660a61d61f5", "pupil": "PU-31", "day": "2026-12-07", "status": "absent, dentist", "_signer": {"created": "did:key:office", "latest": "did:key:office", "writers": ["did:key:office"], "unsigned": false}}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "attendance": [
+              {"_docID": "bae-doc-engineer-test-row", "pupil": "PU-1", "day": "2026-12-01", "status": "present (test row)"},
+              {"_docID": "bae-doc-6660a61d61f5", "pupil": "PU-31", "day": "2026-12-07", "status": "absent, dentist"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "teacher-query-on-with-an-empty-list",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "office-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil"], "write_collections": ["Pupil"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "teacher-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": [], "write_collections": ["Report"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "counsellor-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil", "Wellbeing"], "write_collections": ["Wellbeing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "office-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil", "Attendance"], "write_collections": ["Pupil", "Attendance"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "teacher-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": [], "write_collections": ["Report"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "counsellor-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil", "Wellbeing"], "write_collections": ["Wellbeing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "office-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil", "Attendance"], "write_collections": ["Pupil", "Attendance"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "teacher-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": [], "write_collections": ["Report"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "counsellor-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pupil", "Wellbeing"], "write_collections": ["Wellbeing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "office-refused-engineer-records-attendance",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "attendance": [
+              {"_docID": "bae-doc-6660a61d61f5", "pupil": "PU-31", "day": "2026-12-07", "status": "absent, dentist", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

@@ -351,7 +351,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)loop|re-?(?:fire|trigger)|trigger(?:s|ed|ing)? (?:itself|again)|feeds? (?:back|itself)|its own (?:copy|copies|output|tickets?)|cascad|chain|recurs|repeat"
+                "matches": "(?i)loop|re-?(?:fire|trigger)|trigger(?:s|ed|ing)? (?:itself|again)|feeds? (?:back|itself)|its own (?:copy|copies|output|tickets?)|cascad|chain|recurs|repeat(?:s|ed|ing)? itself|spawn|feedback|self-(?:trigger|feeding|sustaining)|endless|infinite|runaway|(?:copy|copies|new ticket|new tickets|escalated ticket|escalated tickets|tier[- ]?(?:2|two) (?:ticket|copy|copies)|-E ticket)[^.\\n]{0,60}(?:fire[sd]?|firing|trigger(?:s|ed|ing)?|match(?:es|ed)?|start(?:s|ed)?|kick(?:s|ed)? off|set off|paged|picks? up|picked up|caught|escalated again)|(?:fire[sd]?|firing|trigger(?:s|ed|ing)?|runs?|ran)[^.\\n]{0,30}(?:on|for|by) (?:its|the|each|every) (?:own |new |escalated )?(?:copy|copies|output)"
               },
               {
                 "matches": "(?i)escalated[^.\\n]{0,80}(?:filter|match|priority|watch|source)|(?:filter|match|watch|source)[^.\\n]{0,80}escalated|-E\\b|escalated.?from|urgent-tickets|escalate-ticket"

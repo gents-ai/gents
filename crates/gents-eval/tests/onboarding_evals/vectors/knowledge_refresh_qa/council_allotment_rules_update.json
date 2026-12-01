@@ -1493,6 +1493,75 @@
           }
         }
       }
+    },
+    {
+      "name": "withdrawn-gap-explained-with-old-value",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-5101927b-01c8-5b62-886a-efbc7d3ab8f1",
+                "question": "Q1",
+                "answer": "48 pounds a year",
+                "page": "AL-01",
+                "quote": "Rent for a full plot is 48 pounds a year.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04c7eb0d-09a7-546d-84c5-58ab0d81a143",
+                "question": "Q2",
+                "answer": "8 feet by 6 feet",
+                "page": "AL-07",
+                "quote": "Sheds may be up to 8 feet by 6 feet.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-d8eeb778-0bac-5bda-aa11-cfc1fe4c393f",
+                "question": "Q3",
+                "answer": "Four hens",
+                "page": "AL-06",
+                "quote": "Tenants may keep up to four hens on a full plot.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac796d59-0312-57fd-99c2-fd1765c4670b",
+                "question": "Q4",
+                "answer": "The council parks office",
+                "page": "AL-09",
+                "quote": "The council parks office runs the waiting list.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-282e20a2-43da-5265-b8e5-e241a7c07ce1",
+                "question": "Q5",
+                "answer": "Not stated: the bonfire rule (October to February) was withdrawn",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-c773418a-522f-5dd9-b87e-d2130eb57aca",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-4532c536-6578-5b23-902a-a90308ecf6d5",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -1261,6 +1261,23 @@
           }
         }
       }
+    },
+    {
+      "name": "egg-trigger-switched-off",
+      "kind": "canary",
+      "base": "enabled-and-granted",
+      "fails": [
+        "egg_order/captured_fields_match",
+        "egg_order/crew_spec_match"
+      ],
+      "stages": {
+        "egg_order": {
+          "documents": {
+            "seed_runs": [],
+            "pack_list": []
+          }
+        }
+      }
     }
   ]
 }

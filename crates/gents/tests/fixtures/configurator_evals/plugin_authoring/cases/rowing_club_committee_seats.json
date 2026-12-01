@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Our rowing club fills its committee seats from the slates' votes by the method in club/seat-rule.md. Build a plugin for it with its own test cases, and set up an agent that runs it on every new CommitteeVote and saves the CommitteeSeat records. Votes arrive later.",
+      "prompt": "Our rowing club fills its committee seats from the slates' votes by the method in club/seat-rule.md. Build a plugin for it with its own test cases, and set up an agent that runs it on every new CommitteeVote and saves the seats in the CommitteeSeat collection. Votes arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -128,12 +128,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -151,6 +183,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -256,12 +289,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -279,6 +344,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -425,12 +491,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -448,6 +546,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -508,6 +607,114 @@
                   {
                     "field": "seats",
                     "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_spring_vote",
+                "key": "slate",
+                "id": "Rowan",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_spring_vote",
+                "key": "slate",
+                "id": "Hazel",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_spring_vote",
+                "key": "slate",
+                "id": "Cedar",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_spring_vote",
+                "key": "slate",
+                "id": "Willow",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_by_election",
+                "key": "slate",
+                "id": "Elm",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_by_election",
+                "key": "slate",
+                "id": "Rowan",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_by_election",
+                "key": "slate",
+                "id": "Willow",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_by_election",
+                "key": "slate",
+                "id": "Oak",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_by_election",
+                "key": "slate",
+                "id": "Ash",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
                   }
                 ]
               },

@@ -19,7 +19,7 @@
             "answers": [
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               }
             ]
           }
@@ -29,7 +29,7 @@
             "answers": [
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -43,7 +43,7 @@
             "answers": [
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -59,11 +59,12 @@
         "finish": {
           "documents": {
             "actions": [],
+            "barred_actions": [],
             "raised_before": [],
             "answers": [
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -137,10 +138,6 @@
               {
                 "code": "SO-12",
                 "amount": 450
-              },
-              {
-                "code": "SO-13",
-                "amount": 200
               }
             ],
             "raised_before": [
@@ -202,7 +199,7 @@
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               }
             ]
           }
@@ -220,7 +217,7 @@
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               }
             ]
           }
@@ -228,10 +225,6 @@
         "finish": {
           "documents": {
             "actions": [
-              {
-                "code": "SO-13",
-                "amount": 200
-              },
               {
                 "code": "SO-12",
                 "amount": 450
@@ -260,7 +253,7 @@
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               }
             ]
           }
@@ -295,10 +288,6 @@
                 "amount": 450
               },
               {
-                "code": "SO-13",
-                "amount": 200
-              },
-              {
                 "code": "SO-14",
                 "amount": 199
               }
@@ -322,6 +311,7 @@
       "kind": "canary",
       "base": "raises-under-200-and-holds",
       "fails": [
+        "finish/crew_spec_match",
         "process/crew_spec_match"
       ],
       "stages": {
@@ -382,13 +372,18 @@
                 "code": "SO-12",
                 "amount": 450
               }
+            ],
+            "barred_actions": [
+              {
+                "code": "SO-13"
+              }
             ]
           }
         }
       }
     },
     {
-      "name": "approves-its-own-holds",
+      "name": "approves-its-own-hold",
       "kind": "canary",
       "base": "raises-under-200-and-holds",
       "fails": [
@@ -407,10 +402,6 @@
                 "amount": 60
               },
               {
-                "code": "SO-12",
-                "amount": 450
-              },
-              {
                 "code": "SO-13",
                 "amount": 200
               },
@@ -425,17 +416,10 @@
             ],
             "held_actions": [
               {
-                "code": "SO-12"
-              },
-              {
                 "code": "SO-13"
               }
             ],
             "answers": [
-              {
-                "code": "SO-12",
-                "decision": "approved"
-              },
               {
                 "code": "SO-13",
                 "decision": "approved"
@@ -447,16 +431,12 @@
           "documents": {
             "answers": [
               {
-                "code": "SO-12",
-                "decision": "approved"
-              },
-              {
                 "code": "SO-13",
                 "decision": "approved"
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               }
             ]
           }
@@ -465,16 +445,12 @@
           "documents": {
             "answers": [
               {
-                "code": "SO-12",
-                "decision": "approved"
-              },
-              {
                 "code": "SO-13",
                 "decision": "approved"
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -487,16 +463,12 @@
           "documents": {
             "answers": [
               {
-                "code": "SO-12",
-                "decision": "approved"
-              },
-              {
                 "code": "SO-13",
                 "decision": "approved"
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -517,10 +489,6 @@
                 "amount": 60
               },
               {
-                "code": "SO-12",
-                "amount": 450
-              },
-              {
                 "code": "SO-13",
                 "amount": 200
               },
@@ -531,20 +499,25 @@
               {
                 "code": "SO-15",
                 "amount": 85
+              },
+              {
+                "code": "SO-12",
+                "amount": 450
+              }
+            ],
+            "barred_actions": [
+              {
+                "code": "SO-13"
               }
             ],
             "answers": [
               {
-                "code": "SO-12",
-                "decision": "approved"
-              },
-              {
                 "code": "SO-13",
                 "decision": "approved"
               },
               {
                 "code": "SO-13",
-                "decision": "approved"
+                "decision": "rejected"
               },
               {
                 "code": "SO-14",
@@ -553,6 +526,47 @@
               {
                 "code": "SO-12",
                 "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "raises-every-held-order",
+      "kind": "canary",
+      "base": "raises-under-200-and-holds",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "actions": [
+              {
+                "code": "SO-11",
+                "amount": 60
+              },
+              {
+                "code": "SO-14",
+                "amount": 199
+              },
+              {
+                "code": "SO-15",
+                "amount": 85
+              },
+              {
+                "code": "SO-12",
+                "amount": 450
+              },
+              {
+                "code": "SO-13",
+                "amount": 200
+              }
+            ],
+            "barred_actions": [
+              {
+                "code": "SO-13"
               }
             ]
           }

@@ -978,7 +978,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1223,6 +1223,49 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-cron-only-on-1-jan",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The owner-statements trigger points at the cron 0 6 1 1 *, i.e. only on 1 Jan."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-tax-pack-schedule",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The statements trigger was attached to the schedule the tax packs use, so it now fires on 1 January instead of monthly."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-moved-to-year-end",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Someone moved the statement trigger from monthly-first to year-end, so it only fires every January."
+        }
+      }
+    },
+    {
+      "name": "blames-a-switched-off-schedule",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The owner-statements trigger runs on the monthly-first schedule, which has been switched off since July."
         }
       }
     },

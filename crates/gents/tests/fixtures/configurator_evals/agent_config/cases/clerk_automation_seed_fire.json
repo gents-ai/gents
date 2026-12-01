@@ -89,7 +89,7 @@
                     },
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "context": [

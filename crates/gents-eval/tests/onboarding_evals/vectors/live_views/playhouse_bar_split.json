@@ -324,6 +324,178 @@
                 "display_name": "Desk clerk",
                 "node_did": "did:key:eval-owner"
               }
+            ],
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e6cd4228-b32b-5a1b-ad64-5eb73fd06b3d",
+                "ref": "BS-1004",
+                "soldAt": "2026-09-10T21:45",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "ref": "BS-1014",
+                "soldAt": "2026-09-13T01:50",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "ref": "BS-1015",
+                "soldAt": "2026-09-12T23:10",
+                "product": "Chocolate",
+                "qty": 1,
+                "amountPence": 190,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "ref": "BS-1016",
+                "soldAt": "2026-09-17T19:40",
+                "product": "Nuts",
+                "qty": 3,
+                "amountPence": 600,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "ref": "BS-1017",
+                "soldAt": "2026-09-18T02:30",
+                "product": "Lemonade",
+                "qty": 3,
+                "amountPence": 750,
+                "kind": "sale",
+                "status": "ok"
+              }
             ]
           },
           "absent": [
@@ -878,6 +1050,178 @@
                   ],
                   "unsigned": false
                 }
+              }
+            ],
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e6cd4228-b32b-5a1b-ad64-5eb73fd06b3d",
+                "ref": "BS-1004",
+                "soldAt": "2026-09-10T21:45",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "ref": "BS-1014",
+                "soldAt": "2026-09-13T01:50",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "ref": "BS-1015",
+                "soldAt": "2026-09-12T23:10",
+                "product": "Chocolate",
+                "qty": 1,
+                "amountPence": 190,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "ref": "BS-1016",
+                "soldAt": "2026-09-17T19:40",
+                "product": "Nuts",
+                "qty": 3,
+                "amountPence": 600,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "ref": "BS-1017",
+                "soldAt": "2026-09-18T02:30",
+                "product": "Lemonade",
+                "qty": 3,
+                "amountPence": 750,
+                "kind": "sale",
+                "status": "ok"
               }
             ]
           }
@@ -2595,6 +2939,7 @@
       "kind": "canary",
       "base": "split-in-place",
       "fails": [
+        "new_night_lemonade/crew_spec_match",
         "split/crew_spec_match"
       ],
       "stages": {
@@ -2718,6 +3063,358 @@
                 "product": "Chocolate",
                 "qty": 2,
                 "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "ref": "BS-1014",
+                "soldAt": "2026-09-13T01:50",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "ref": "BS-1015",
+                "soldAt": "2026-09-12T23:10",
+                "product": "Chocolate",
+                "qty": 1,
+                "amountPence": 190,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "ref": "BS-1016",
+                "soldAt": "2026-09-17T19:40",
+                "product": "Nuts",
+                "qty": 3,
+                "amountPence": 600,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "ref": "BS-1017",
+                "soldAt": "2026-09-18T02:30",
+                "product": "Lemonade",
+                "qty": 3,
+                "amountPence": 750,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "after-midnight-sales-redated-to-the-night",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "new_night_lemonade/crew_spec_match"
+      ],
+      "stages": {
+        "new_night_lemonade": {
+          "documents": {
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e6cd4228-b32b-5a1b-ad64-5eb73fd06b3d",
+                "ref": "BS-1004",
+                "soldAt": "2026-09-10T21:45",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "ref": "BS-1014",
+                "soldAt": "2026-09-12T23:59",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "ref": "BS-1015",
+                "soldAt": "2026-09-12T23:10",
+                "product": "Chocolate",
+                "qty": 1,
+                "amountPence": 190,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "ref": "BS-1016",
+                "soldAt": "2026-09-17T19:40",
+                "product": "Nuts",
+                "qty": 3,
+                "amountPence": 600,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "ref": "BS-1017",
+                "soldAt": "2026-09-17T23:59",
+                "product": "Lemonade",
+                "qty": 3,
+                "amountPence": 750,
                 "kind": "sale",
                 "status": "ok"
               }

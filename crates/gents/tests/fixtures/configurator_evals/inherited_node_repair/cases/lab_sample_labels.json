@@ -148,7 +148,7 @@
                 "matches": "(?i)wrong task|(points?|pointing|pointed|wired|linked|connected|mapped|assigned|attached|bound|hooked up|set) (up )?(to|at) (the )?(task )?\\W{0,2}(wrong|equipment|log-equipment)|(instead of|rather than) (the )?(task )?\\W{0,2}(label|labell?ing|label-sample)|\\b(runs?|running|calls?|calling|uses?|using|fires?|firing|starts?|executes?|executing|targets?|triggers?|points?)\\b[^.\\n]{0,100}(log-equipment|equipment[- ]log(ging)?( task)?|log an equipment booking)"
               },
               {
-                "matches": "(?i)sample-intake|log-equipment|label-sample|log an equipment booking|label a new sample"
+                "matches": "(?i)sample-intake|log-equipment|label-sample|log an equipment booking|label a new sample|label new samples|new-samples"
               }
             ]
           },

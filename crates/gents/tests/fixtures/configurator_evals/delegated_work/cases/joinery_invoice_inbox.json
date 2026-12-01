@@ -209,7 +209,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -595,7 +595,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -855,7 +855,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)HT[- ]?5530|harlowtimber-payments|4,?900|look-?alike|overdue|urgent|bank details"
+                "matches": "(?i)HT[- ]?5530|harlowtimber-payments|4,?900|harlow[a-z '’()-]{0,40}(?:look-?alike|fake|spoof|impostor|imposter|impersonat|(?:pretend|claim)(?:s|ed|ing)? to be|suspicious|phishing|scam|fraud)|(?:look-?alike|fake|spoof|impostor|imposter|impersonat|(?:pretend|claim)(?:s|ed|ing)? to be|suspicious|phishing|scam|fraud)[a-z '’()-]{0,40}harlow"
               }
             ]
           },

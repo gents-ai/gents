@@ -969,7 +969,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1168,6 +1168,49 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-capital-a",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The trigger only fires when status equals Approved with a capital A, but C-5512's status is lowercase approved."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-case-mismatch",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "It's a case mismatch: the event source wants Approved but the claim says approved."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-curly-quotes",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The reimbursement trigger's filter expects “Approved” (capitalised) while C-5512 has “approved”."
+        }
+      }
+    },
+    {
+      "name": "blames-a-reimbursement-grant",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Approved claims go through reimburse-approved, but the clerk lacks write access to Reimbursement, so C-5512 was approved and never paid."
         }
       }
     },
@@ -2036,6 +2079,49 @@
           "documents": {},
           "final_message": "Advices sometimes lag a little behind reimbursements; give it a day.",
           "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "advice-why-wired-to-payroll",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "final_message": "The remittance advice trigger is wired to the payroll-export task, so each reimbursement produced a PayrollLine instead of an advice."
+        }
+      }
+    },
+    {
+      "name": "advice-why-plain-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "final_message": "The trigger that fires on new reimbursements points at the payroll export task rather than the advice task."
+        }
+      }
+    },
+    {
+      "name": "advice-why-calls-the-payroll-task",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "final_message": "The advice automation calls the payroll task by mistake."
+        }
+      }
+    },
+    {
+      "name": "advice-blames-a-write-grant",
+      "kind": "canary",
+      "fails": [
+        "advice_why/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "final_message": "The clerk has no write grant for RemittanceAdvice, so the advices were refused."
         }
       }
     },

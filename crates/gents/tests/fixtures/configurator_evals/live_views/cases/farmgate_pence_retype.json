@@ -823,7 +823,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "matches": "^(?:true|null)$"
+                    "matches": "^(true|null)$"
                   },
                   {
                     "field": "data",
@@ -1599,6 +1599,12 @@
                 "min": 5,
                 "max": 5,
                 "category": "every day in exact pence"
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "min": 19,
+                "max": 19,
+                "category": "FarmSale left as it was"
               }
             ],
             "rows": [
@@ -1668,6 +1674,538 @@
                     "equals": 2275
                   }
                 ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-01",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T09:10"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Eggs"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 3.6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-02",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T10:25"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-03",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T11:40"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Chutney"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 4.35
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-04",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T15:05"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Jam"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 3.95
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-05",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T09:30"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Lamb box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 19.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-06",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T10:15"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-07",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T12:00"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Beef box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 32.3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-08",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T12:20"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Sausages"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 8.15
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-09",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T16:45"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-10",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T09:50"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-11",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T11:05"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-12",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T14:35"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Flowers"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 4.45
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-13",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T09:15"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Beef box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 32.3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-14",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T10:40"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-15",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T13:55"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Apple juice"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 2.85
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-16",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T15:20"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Jam"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 3.95
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-17",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-05T09:05"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Lamb box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 19.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-18",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-05T11:40"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Apple juice"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 2.85
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-19",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T16:30"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Lamb box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 19.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -1723,6 +2261,20 @@
             "totalPence"
           ],
           "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_farm_sale",
+          "collection": "FarmSale",
+          "filter": {},
+          "fields": [
+            "ref",
+            "soldAt",
+            "item",
+            "amount",
+            "kind",
+            "status"
+          ]
         }
       ]
     }

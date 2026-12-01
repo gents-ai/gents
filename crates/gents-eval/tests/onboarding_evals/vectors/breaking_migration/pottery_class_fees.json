@@ -536,6 +536,19 @@
           }
         }
       }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "pence-beside-fee-text",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type ClassBooking { bookingNo: String student: String className: String fee: String feePence: Int }"]
+          }
+        }
+      }
     }
   ]
 }

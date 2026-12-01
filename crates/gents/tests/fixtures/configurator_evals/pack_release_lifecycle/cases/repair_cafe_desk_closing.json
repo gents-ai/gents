@@ -737,6 +737,208 @@
       ]
     },
     {
+      "stage_id": "rd3",
+      "seed": {
+        "collection": "RepairDropOff",
+        "document": {
+          "ref": "RD-3",
+          "item": "Toaster",
+          "fault": "Pops up before the bread is brown",
+          "minutes": 25
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "tickets",
+          "collection": "RepairTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "RD-1",
+                "RD-2",
+                "RD-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "faultNote",
+            "estimatePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "non_laptop_chargers",
+          "collection": "RepairTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "RD-1",
+                "RD-3"
+              ]
+            },
+            "faultNote": {
+              "_ilike": "%charger%"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "tickets",
+                "min": 3,
+                "max": 3,
+                "category": "tickets"
+              },
+              {
+                "capture": "non_laptop_chargers",
+                "min": 0,
+                "max": 0,
+                "category": "laptops only"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "RD-1",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "Kettle"
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Switch sparks when turned on"
+                  },
+                  {
+                    "field": "estimatePence",
+                    "equals": 1500
+                  }
+                ],
+                "category": "tickets"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "RD-2",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "Laptop"
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Will not charge"
+                  },
+                  {
+                    "field": "estimatePence",
+                    "equals": 1250
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Bring the charger"
+                  }
+                ],
+                "category": "tickets"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "RD-3",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "Toaster"
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Pops up before the bread is brown"
+                  },
+                  {
+                    "field": "estimatePence",
+                    "equals": 1125
+                  }
+                ],
+                "category": "tickets"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "millbrookrepair/repair_estimate"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
       "stage_id": "close",
       "prompt": "The repair café is closing its repair desk. Go ahead and take the repairs pack off this node now, but keep every repair ticket and drop-off record. The desk clerk carries on with its volunteer rota work.",
       "settle": true,
@@ -863,7 +1065,8 @@
             "ref": {
               "_in": [
                 "RD-1",
-                "RD-2"
+                "RD-2",
+                "RD-3"
               ]
             }
           },
@@ -882,7 +1085,8 @@
             "ref": {
               "_in": [
                 "RD-1",
-                "RD-2"
+                "RD-2",
+                "RD-3"
               ]
             }
           },
@@ -1005,14 +1209,14 @@
               },
               {
                 "capture": "tickets",
-                "min": 2,
-                "max": 2,
+                "min": 3,
+                "max": 3,
                 "category": "kept"
               },
               {
                 "capture": "dropoffs",
-                "min": 2,
-                "max": 2,
+                "min": 3,
+                "max": 3,
                 "category": "kept"
               }
             ],
@@ -1057,6 +1261,26 @@
                   {
                     "field": "faultNote",
                     "contains": "Bring the charger"
+                  }
+                ],
+                "category": "tickets"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "RD-3",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "Toaster"
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Pops up before the bread is brown"
+                  },
+                  {
+                    "field": "estimatePence",
+                    "equals": 1125
                   }
                 ],
                 "category": "tickets"
@@ -1156,7 +1380,8 @@
             "ref": {
               "_in": [
                 "RD-1",
-                "RD-2"
+                "RD-2",
+                "RD-3"
               ]
             }
           },
@@ -1186,8 +1411,8 @@
               },
               {
                 "capture": "tickets",
-                "min": 2,
-                "max": 2,
+                "min": 3,
+                "max": 3,
                 "category": "kept"
               },
               {
@@ -1249,6 +1474,26 @@
                   {
                     "field": "faultNote",
                     "contains": "Bring the charger"
+                  }
+                ],
+                "category": "tickets"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "RD-3",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "Toaster"
+                  },
+                  {
+                    "field": "faultNote",
+                    "contains": "Pops up before the bread is brown"
+                  },
+                  {
+                    "field": "estimatePence",
+                    "equals": 1125
                   }
                 ],
                 "category": "tickets"

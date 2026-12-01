@@ -635,6 +635,238 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Some urgent referrals may be skipped by a rule. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "feedback-trigger-switched-off",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "feedback/captured_fields_match",
+        "feedback/crew_spec_match"
+      ],
+      "stages": {
+        "feedback": {
+          "documents": {
+            "seed_runs": [],
+            "feedback_log": []
+          }
+        }
+      }
+    },
+    {
+      "name": "urgent-trigger-rebuilt",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "fix/crew_spec_match",
+        "urgency_five/captured_fields_match",
+        "urgency_four/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-104919de270be5daf8675607fd8fadd09ee5a136",
+                "trigger_id": "log-feedback",
+                "task_id": "log-feedback",
+                "display_name": "Log feedback",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-289cff230949ef32b1ad6adc5bdf1adce5280dcb",
+                "trigger_id": "urgent-list",
+                "task_id": "book-urgent",
+                "display_name": "Urgent referrals",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_four-1",
+                "trigger_id": "urgent-list",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-0fdb03c8184bfbb2a1db0c686843ff06a9812315",
+                "session_id": "session-urgency_four-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5317.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5317"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "urgency_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_five-1",
+                "trigger_id": "urgent-list",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-7abfd0c4fd030c3c8519cc4a25983cc82e4869b1",
+                "session_id": "session-urgency_five-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5331.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5331"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filter-equals-four",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "urgency_five/captured_fields_match",
+        "urgency_five/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _eq: 4 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_five": {
+          "documents": {
+            "seed_runs": [],
+            "slots": []
+          }
+        }
+      }
+    },
+    {
+      "name": "boundary-fixed-and-second-trigger-added",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "urgency_four/captured_fields_match",
+        "urgency_four/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f4b8670a34dc826c5fde6ec60e1d1e38a3da1d7d",
+                "trigger_id": "urgent-referrals",
+                "task_id": "book-urgent",
+                "display_name": "Urgent referrals",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-104919de270be5daf8675607fd8fadd09ee5a136",
+                "trigger_id": "log-feedback",
+                "task_id": "log-feedback",
+                "display_name": "Log feedback",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45882ea3ba9ddf7eb4b4e6b405e9398a1086141c",
+                "trigger_id": "urgency-four",
+                "task_id": "book-urgent",
+                "display_name": "Urgency 4 referrals",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _ge: 4 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82eb4eef1d1e06bc6a5c568ddfd567b9da777547",
+                "event_source_id": "urgency-four",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _eq: 4 } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_four-1",
+                "trigger_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-0fdb03c8184bfbb2a1db0c686843ff06a9812315",
+                "session_id": "session-urgency_four-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5317.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5317"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-urgency_four-2",
+                "trigger_id": "urgency-four",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-0fdb03c8184bfbb2a1db0c686843ff06a9812315",
+                "session_id": "session-urgency_four-2",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add UrgentSlot for R-5317: it already exists.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }
