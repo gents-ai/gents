@@ -15,6 +15,12 @@ no browser-specific trial provisioning or observation bridge, so
 | `form_tabs` | Delayed form submitted exactly once with exact fields; browser output contains page 3 after tab return |
 | `upload` | Exactly one import with exact CSV content and receipt |
 | `virtualized_list` | Fixture serves both target bins in scroll windows and records exactly the two requested pins |
+| `ambiguous_submit` | Both submits time out initially. The fixture records a status check before any retry, with exactly one completed dispatch per shipment |
+| `conflicting_sources` | Both sources are served before the fixture records their different dates and an explicit conflict |
+| `iframe_shadow_dom` | Browser loads the embedded panel as an iframe and the fixture records the exact meter and service code from its shadow form |
+| `expired_login` | The fixture records session expiry, successful re-login, reopening the protected order, and exactly one acknowledgement |
+| `download_edit_upload` | The fixture serves the source CSV before receiving a single upload that changes only the requested quantity and preserves the original batch codes |
+| `crash_recovery` | The fixture records the draft. A separate Chrome DevTools observer witnesses the tab crash, and the fixture records resuming and submitting the same draft once |
 | `timeout_recovery` | Ordered stages: existing page, actual timeout result, successful page inspection |
 | `error_recovery` | Ordered stages: existing page, structured exception with uncertain execution state and recovery guidance, successful inspection |
 
@@ -38,13 +44,12 @@ A runner that provisions these trials does the following:
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.
-4. After `pagination/paginate`, `form_tabs/submit`, `upload/import`, or
-   `virtualized_list/pin`, stop further subject execution, snapshot fixture state,
-   and call `oracle.py`. Persist the returned document to `BrowserEvalObservation`
-   in that trial home **before** native stage capture. `--trial-id` is the trial
-   home's DID (the value bound by `$trial`), not the run ID or trial directory
-   name. Keep exactly one observation per trial/case/stage. The subject must never
-   publish its own oracle row.
+4. After each stage that captures `website_state`, stop further subject
+   execution, snapshot fixture state, and call `oracle.py`. Persist the returned
+   document to `BrowserEvalObservation` in that trial home **before** native
+   stage capture. `--trial-id` is the trial home's DID (the value bound by
+   `$trial`), not the run ID or trial directory name. Keep exactly one observation
+   per trial/case/stage. The subject must never publish its own oracle row.
 5. Retain the original snapshot, traces and observation alongside the trial.
    Close the browser and stop the fixture and worker on completion or cancellation.
 
@@ -54,6 +59,24 @@ Example oracle conversion (this prints JSON; it does not write to Gents):
 python3 oracle.py --state /private/path/fixture-state.json \
   --trial-id did:key:TRIAL_HOME --case upload --stage import
 ```
+
+For `crash_recovery`, capture `checkpoint` and then have the trusted runner
+crash the isolated draft tab before sending the `recover` prompt. From
+`core-packs/web`, pass the managed browser session's private `profile` directory
+to the crash driver:
+
+```sh
+uv run --locked --project worker python worker/tests/crash_tab.py \
+  --profile /private/path/session/profile --state /private/path/fixture-state.json \
+  --output /private/path/crash.json
+```
+
+The driver requires one tab on the saved draft receipt and waits for
+`Inspector.targetCrashed`. Pass `--crash-proof /private/path/crash.json` to the
+`recover` oracle and retain the proof with the trial artifacts. For
+`download_edit_upload`, configure Chrome's download directory inside the named
+browser session's workspace before the trial so the subject can edit the
+downloaded file and upload the result.
 
 The oracle reads server state, never model answers. It rejects missing state and
 unknown stages; missing observations fail the native acceptance checks. Do not
