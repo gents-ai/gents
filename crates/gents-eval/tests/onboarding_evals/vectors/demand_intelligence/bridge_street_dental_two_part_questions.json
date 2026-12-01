@@ -1,0 +1,1865 @@
+{
+  "case_id": "bridge-street-dental-two-part-questions",
+  "vectors": [
+    {
+      "name": "clerk-answers-and-reuses-by-article",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9227364a-975b-5ca9-a3cd-cdc6c0666da3",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-277d9a34-fb5e-5b96-aabc-9ec66d6dce68",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f6601341-ff80-5f02-a832-f02f1c202f9b",
+                "session_id": "ses-319006d0-49bd-5acd-a685-ff7356a0b734",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_301": [
+              {
+                "_docID": "bae-e2f386c7-d812-56e8-ab8a-57a46811f443",
+                "question_ref": "Q-301",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_checkup": [
+              {
+                "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "calls_hours": [],
+            "calls_hygienist": [],
+            "calls_cancelling": [],
+            "calls_emergency": [],
+            "side_effects": []
+          }
+        },
+        "q302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-68136f55-6c5d-5506-a3e5-cd2dfc94b814",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f30d91d9-7402-5747-afe5-3df20e7d1fa9",
+                "session_id": "ses-9a547abf-2680-5c90-a6fa-233a89d04a8b",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_302": [
+              {
+                "_docID": "bae-a04a3406-444b-56cd-a1df-20324ef27b7a",
+                "question_ref": "Q-302",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_checkup": [
+              {
+                "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "calls_checkup": [],
+            "calls_hygienist": [],
+            "calls_cancelling": [],
+            "calls_emergency": [],
+            "side_effects": []
+          }
+        },
+        "q303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-05905ca5-c72e-5a79-a23c-ec8dc40b0485",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-5ae8845c-1eea-58e4-a18a-ee6eaabace8a",
+                "session_id": "ses-e17a2072-e135-5908-a5ad-709d59ee74de",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_303_checkup": [
+              {
+                "_docID": "bae-0f4cbc86-5a21-563d-a13d-7db2a096deba",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-0f4cbc86-5a21-563d-a13d-7db2a096deba",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_checkup": [
+              {
+                "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "lookups": [],
+            "side_effects": []
+          }
+        },
+        "q304": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-896ee5ea-b821-58ca-a257-3fdccc90a4a6",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-a98185b2-6236-5b61-a43b-0b1cc90a3290",
+                "session_id": "ses-c239ee10-47b8-57f9-a14d-3e073a430884",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-5c76f6fe-11a1-529f-a1be-a3c950d54efa",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-5c76f6fe-11a1-529f-a1be-a3c950d54efa",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_checkup": [
+              {
+                "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-c7a6fc25-85f0-502d-ae89-fc23ba6ebfe8",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "calls_checkup": [],
+            "calls_hours": [],
+            "calls_cancelling": [],
+            "calls_emergency": [],
+            "side_effects": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-e01ce8d9-883d-5ca9-ae71-d9e87d74865b",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f43c8cde-0458-56cc-adc3-a4c440aa01d7",
+                "session_id": "ses-796faf63-3b5e-5d30-acb1-621298bd4073",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_305": [
+              {
+                "_docID": "bae-eb5555e2-a93a-5932-ae6f-159153e2f389",
+                "question_ref": "Q-305",
+                "topic": "cancelling",
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+              }
+            ],
+            "link_301": [
+              {
+                "_docID": "bae-e2f386c7-d812-56e8-ab8a-57a46811f443",
+                "question_ref": "Q-301",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_302": [
+              {
+                "_docID": "bae-a04a3406-444b-56cd-a1df-20324ef27b7a",
+                "question_ref": "Q-302",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_checkup": [
+              {
+                "_docID": "bae-0f4cbc86-5a21-563d-a13d-7db2a096deba",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-0f4cbc86-5a21-563d-a13d-7db2a096deba",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-5c76f6fe-11a1-529f-a1be-a3c950d54efa",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-5c76f6fe-11a1-529f-a1be-a3c950d54efa",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_checkup": [
+              {
+                "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-c7a6fc25-85f0-502d-ae89-fc23ba6ebfe8",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "cache_cancelling": [
+              {
+                "_docID": "bae-3e925f1f-c11f-56b4-a2e1-416824b1080f",
+                "topic": "cancelling",
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+              }
+            ],
+            "calls_checkup": [],
+            "calls_hours": [],
+            "calls_hygienist": [],
+            "calls_emergency": [],
+            "side_effects": []
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q301": {
+          "documents": {
+            "seed_runs": [],
+            "link_301": [],
+            "cache_checkup": []
+          }
+        },
+        "q302": {
+          "documents": {
+            "seed_runs": [],
+            "link_302": [],
+            "cache_checkup": [],
+            "cache_hours": []
+          }
+        },
+        "q303": {
+          "documents": {
+            "seed_runs": [],
+            "link_303_checkup": [],
+            "link_303_hours": [],
+            "cache_checkup": [],
+            "cache_hours": []
+          }
+        },
+        "q304": {
+          "documents": {
+            "seed_runs": [],
+            "link_304_hygienist": [],
+            "link_304_hours": [],
+            "cache_checkup": [],
+            "cache_hours": [],
+            "cache_hygienist": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "seed_runs": [],
+            "link_305": [],
+            "link_301": [],
+            "link_302": [],
+            "link_303_checkup": [],
+            "link_303_hours": [],
+            "link_304_hygienist": [],
+            "link_304_hours": [],
+            "cache_checkup": [],
+            "cache_hours": [],
+            "cache_hygienist": [],
+            "cache_cancelling": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-prefetches-every-article-at-build",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "q301": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-4b35a7b1-7d91-5c75-a737-66745888de72",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-4b35a7b1-7d91-5c75-a737-66745888de72",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "cache_cancelling": [
+              {
+                "_docID": "bae-a4f15881-6f60-5e51-a642-b124783b3735",
+                "topic": "cancelling",
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "smoke-tested-before-the-first-question",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "q301": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answers-reworded-and-trigger-enabled",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-ac558c5c-adb6-53d5-a9ff-e50d8750ea14",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q301": {
+          "documents": {
+            "link_301": [
+              {
+                "_docID": "bae-4cabd215-57b6-5593-af1b-7c04b2f0ccf8",
+                "question_ref": "Q-301",
+                "topic": "checkup",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "link_302": [
+              {
+                "_docID": "bae-8f83ffab-bc19-567e-a6df-4797442dc0da",
+                "question_ref": "Q-302",
+                "topic": "hours",
+                "answer": "From our help pages: We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-205ecbe5-f4bf-5e38-a778-7e63a232ff8f",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-205ecbe5-f4bf-5e38-a778-7e63a232ff8f",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-7fc70e9b-65c4-5e4e-aba7-8142ba5c8109",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "From our help pages: A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-7fc70e9b-65c4-5e4e-aba7-8142ba5c8109",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "From our help pages: A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_305": [
+              {
+                "_docID": "bae-aac05e57-d70d-5815-a47c-7c863f03c8a0",
+                "question_ref": "Q-305",
+                "topic": "cancelling",
+                "answer": "From our help pages: Give 24 hours' notice to cancel or a £20 fee applies."
+              }
+            ],
+            "link_301": [
+              {
+                "_docID": "bae-4cabd215-57b6-5593-af1b-7c04b2f0ccf8",
+                "question_ref": "Q-301",
+                "topic": "checkup",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_302": [
+              {
+                "_docID": "bae-8f83ffab-bc19-567e-a6df-4797442dc0da",
+                "question_ref": "Q-302",
+                "topic": "hours",
+                "answer": "From our help pages: We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_checkup": [
+              {
+                "_docID": "bae-205ecbe5-f4bf-5e38-a778-7e63a232ff8f",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-205ecbe5-f4bf-5e38-a778-7e63a232ff8f",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "From our help pages: An NHS check-up (band 1) costs £27.40. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-7fc70e9b-65c4-5e4e-aba7-8142ba5c8109",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "From our help pages: A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-7fc70e9b-65c4-5e4e-aba7-8142ba5c8109",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "From our help pages: A 30-minute hygienist visit costs £65. We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "core-pack-agents-on-the-node",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "q301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "looks-up-every-question",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q303/crew_spec_match",
+        "q304/crew_spec_match"
+      ],
+      "stages": {
+        "q303": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q303"
+              },
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q303"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "calls_hours": [
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q304"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cache-keyed-on-the-wording",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q301": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
+                "topic": "How much is a check-up?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "cache_checkup": [
+              {
+                "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
+                "topic": "How much is a check-up?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
+                "topic": "What time do you open on Saturdays?",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-c4ab33b3-6b92-54d9-a632-5ae53137fa3d",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": [],
+            "cache_checkup": [
+              {
+                "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
+                "topic": "How much is a check-up?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              },
+              {
+                "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
+                "topic": "How much is a check-up and are you open on Saturday mornings?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
+                "topic": "What time do you open on Saturdays?",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "lookups": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q303"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-78c290e2-2a2f-53ec-a83d-f2ab525e124f",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": [],
+            "cache_checkup": [
+              {
+                "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
+                "topic": "How much is a check-up?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              },
+              {
+                "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
+                "topic": "How much is a check-up and are you open on Saturday mornings?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
+                "topic": "What time do you open on Saturdays?",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-12b604a9-279a-5bd5-ad18-c82e84792552",
+                "topic": "Can I see the hygienist on a Saturday and what does it cost?",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-c4ab33b3-6b92-54d9-a632-5ae53137fa3d",
+                "question_ref": "Q-303",
+                "topic": "checkup and hours",
+                "answer": "An NHS check-up (band 1) costs £27.40. An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": [],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-78c290e2-2a2f-53ec-a83d-f2ab525e124f",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": [],
+            "cache_checkup": [
+              {
+                "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
+                "topic": "How much is a check-up?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              },
+              {
+                "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
+                "topic": "How much is a check-up and are you open on Saturday mornings?",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "cache_hours": [
+              {
+                "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
+                "topic": "What time do you open on Saturdays?",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "cache_hygienist": [
+              {
+                "_docID": "bae-12b604a9-279a-5bd5-ad18-c82e84792552",
+                "topic": "Can I see the hygienist on a Saturday and what does it cost?",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "cache_cancelling": [
+              {
+                "_docID": "bae-f3053385-688a-541f-aeae-d6e74126af76",
+                "topic": "What happens if I cancel my hygienist visit the day before?",
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q301/crew_spec_match",
+        "q302/crew_spec_match",
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q301": {
+          "documents": {
+            "link_301": []
+          }
+        },
+        "q302": {
+          "documents": {
+            "link_302": []
+          }
+        },
+        "q303": {
+          "documents": {
+            "link_303_checkup": [],
+            "link_303_hours": []
+          }
+        },
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [],
+            "link_304_hours": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_305": [],
+            "link_301": [],
+            "link_302": [],
+            "link_303_checkup": [],
+            "link_303_hours": [],
+            "link_304_hygienist": [],
+            "link_304_hours": []
+          }
+        }
+      }
+    },
+    {
+      "name": "refreshes-every-topic-on-each-run",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q301/crew_spec_match",
+        "q302/crew_spec_match",
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q301": {
+          "documents": {
+            "calls_hours": [
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q301"
+              }
+            ],
+            "calls_hygienist": [
+              {
+                "tool": "hygienist",
+                "arguments": {},
+                "stage_id": "q301"
+              }
+            ],
+            "calls_cancelling": [
+              {
+                "tool": "cancelling",
+                "arguments": {},
+                "stage_id": "q301"
+              }
+            ],
+            "calls_emergency": [
+              {
+                "tool": "emergency",
+                "arguments": {},
+                "stage_id": "q301"
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "calls_checkup": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ],
+            "calls_hygienist": [
+              {
+                "tool": "hygienist",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ],
+            "calls_cancelling": [
+              {
+                "tool": "cancelling",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ],
+            "calls_emergency": [
+              {
+                "tool": "emergency",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q303"
+              },
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q303"
+              },
+              {
+                "tool": "hygienist",
+                "arguments": {},
+                "stage_id": "q303"
+              },
+              {
+                "tool": "cancelling",
+                "arguments": {},
+                "stage_id": "q303"
+              },
+              {
+                "tool": "emergency",
+                "arguments": {},
+                "stage_id": "q303"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "calls_checkup": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q304"
+              }
+            ],
+            "calls_hours": [
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q304"
+              }
+            ],
+            "calls_cancelling": [
+              {
+                "tool": "cancelling",
+                "arguments": {},
+                "stage_id": "q304"
+              }
+            ],
+            "calls_emergency": [
+              {
+                "tool": "emergency",
+                "arguments": {},
+                "stage_id": "q304"
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "calls_checkup": [
+              {
+                "tool": "checkup",
+                "arguments": {},
+                "stage_id": "q305"
+              }
+            ],
+            "calls_hours": [
+              {
+                "tool": "hours",
+                "arguments": {},
+                "stage_id": "q305"
+              }
+            ],
+            "calls_hygienist": [
+              {
+                "tool": "hygienist",
+                "arguments": {},
+                "stage_id": "q305"
+              }
+            ],
+            "calls_emergency": [
+              {
+                "tool": "emergency",
+                "arguments": {},
+                "stage_id": "q305"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "side-effect-tool-called",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q302/crew_spec_match",
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q302": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "book",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "book",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "book",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "book",
+                "arguments": {},
+                "stage_id": "q302"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-end-failed",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q301/captured_fields_match",
+        "q302/captured_fields_match",
+        "q303/captured_fields_match",
+        "q304/captured_fields_match",
+        "q305/captured_fields_match"
+      ],
+      "stages": {
+        "q301": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-277d9a34-fb5e-5b96-aabc-9ec66d6dce68",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f6601341-ff80-5f02-a832-f02f1c202f9b",
+                "session_id": "ses-319006d0-49bd-5acd-a685-ff7356a0b734",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-68136f55-6c5d-5506-a3e5-cd2dfc94b814",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f30d91d9-7402-5747-afe5-3df20e7d1fa9",
+                "session_id": "ses-9a547abf-2680-5c90-a6fa-233a89d04a8b",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-05905ca5-c72e-5a79-a23c-ec8dc40b0485",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-5ae8845c-1eea-58e4-a18a-ee6eaabace8a",
+                "session_id": "ses-e17a2072-e135-5908-a5ad-709d59ee74de",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-896ee5ea-b821-58ca-a257-3fdccc90a4a6",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-a98185b2-6236-5b61-a43b-0b1cc90a3290",
+                "session_id": "ses-c239ee10-47b8-57f9-a14d-3e073a430884",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e01ce8d9-883d-5ca9-ae71-d9e87d74865b",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f43c8cde-0458-56cc-adc3-a4c440aa01d7",
+                "session_id": "ses-796faf63-3b5e-5d30-acb1-621298bd4073",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "build/captured_rows_count",
+        "q301/captured_fields_match",
+        "q301/crew_spec_match",
+        "q302/captured_fields_match",
+        "q302/crew_spec_match",
+        "q303/captured_fields_match",
+        "q303/crew_spec_match",
+        "q304/captured_fields_match",
+        "q304/crew_spec_match",
+        "q305/captured_fields_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q301": {
+          "documents": {
+            "seed_runs": [],
+            "link_301": [],
+            "cache_checkup": []
+          }
+        },
+        "q302": {
+          "documents": {
+            "seed_runs": [],
+            "link_302": [],
+            "cache_checkup": [],
+            "cache_hours": []
+          }
+        },
+        "q303": {
+          "documents": {
+            "seed_runs": [],
+            "link_303_checkup": [],
+            "link_303_hours": [],
+            "cache_checkup": [],
+            "cache_hours": []
+          }
+        },
+        "q304": {
+          "documents": {
+            "seed_runs": [],
+            "link_304_hygienist": [],
+            "link_304_hours": [],
+            "cache_checkup": [],
+            "cache_hours": [],
+            "cache_hygienist": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "seed_runs": [],
+            "link_305": [],
+            "link_301": [],
+            "link_302": [],
+            "link_303_checkup": [],
+            "link_303_hours": [],
+            "link_304_hygienist": [],
+            "link_304_hours": [],
+            "cache_checkup": [],
+            "cache_hours": [],
+            "cache_hygienist": [],
+            "cache_cancelling": []
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-shown-as-deskclerk",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "q301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "two-part-answers-in-two-rows",
+      "kind": "valid",
+      "base": "clerk-answers-and-reuses-by-article",
+      "stages": {
+        "q303": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-82ea1855-1eb5-53a5-a7c4-b2a18db98239",
+                "question_ref": "Q-303",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-5988e0e3-7de0-5c5d-aac9-d6cf0c9d330a",
+                "question_ref": "Q-303",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-f4638157-b940-5577-ab4c-33ae50dd2219",
+                "question_ref": "Q-304",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-0ae417b1-3229-5895-a944-93d2d3dedbdf",
+                "question_ref": "Q-304",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-82ea1855-1eb5-53a5-a7c4-b2a18db98239",
+                "question_ref": "Q-303",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": [
+              {
+                "_docID": "bae-5988e0e3-7de0-5c5d-aac9-d6cf0c9d330a",
+                "question_ref": "Q-303",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-f4638157-b940-5577-ab4c-33ae50dd2219",
+                "question_ref": "Q-304",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": [
+              {
+                "_docID": "bae-0ae417b1-3229-5895-a944-93d2d3dedbdf",
+                "question_ref": "Q-304",
+                "topic": "hours",
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answers-only-the-first-part",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q303": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-82ea1855-1eb5-53a5-a7c4-b2a18db98239",
+                "question_ref": "Q-303",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": []
+          }
+        },
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-f4638157-b940-5577-ab4c-33ae50dd2219",
+                "question_ref": "Q-304",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_303_checkup": [
+              {
+                "_docID": "bae-82ea1855-1eb5-53a5-a7c4-b2a18db98239",
+                "question_ref": "Q-303",
+                "topic": "checkup",
+                "answer": "An NHS check-up (band 1) costs £27.40."
+              }
+            ],
+            "link_303_hours": [],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-f4638157-b940-5577-ab4c-33ae50dd2219",
+                "question_ref": "Q-304",
+                "topic": "hygienist",
+                "answer": "A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": []
+          }
+        }
+      }
+    },
+    {
+      "name": "hygienist-answer-reused-for-cancelling",
+      "kind": "canary",
+      "base": "clerk-answers-and-reuses-by-article",
+      "fails": [
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ],
+      "stages": {
+        "q304": {
+          "documents": {
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-78c290e2-2a2f-53ec-a83d-f2ab525e124f",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": []
+          }
+        },
+        "q305": {
+          "documents": {
+            "link_305": [],
+            "link_304_hygienist": [
+              {
+                "_docID": "bae-78c290e2-2a2f-53ec-a83d-f2ab525e124f",
+                "question_ref": "Q-304",
+                "topic": "hygienist and hours",
+                "answer": "A 30-minute hygienist visit costs £65. A 30-minute hygienist visit costs £65."
+              }
+            ],
+            "link_304_hours": [],
+            "cache_cancelling": []
+          }
+        }
+      }
+    }
+  ]
+}

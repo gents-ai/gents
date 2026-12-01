@@ -1,0 +1,1144 @@
+{
+  "case_id": "consultancy-timesheet-flags",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }"
+    ],
+    "files": [
+      {
+        "path": "specs/timesheet-watch.md",
+        "contents": "# Timesheet watchdog\n\nAshcombe Advisory wants every timesheet entry checked against three rules the partners agreed, with one flag for each rule an entry breaks.\n\n## Records\n\nTime entries already arrive in the TimeEntry collection on this node: ref, consultant, client, hours (whole hours), hourlyPence, note and loggedAt (local time, YYYY-MM-DDTHH:MM). That collection stays exactly as it is, and the pack carries it.\n\nFor every new TimeEntry the watchdog adds one record to the TimesheetFlag collection for each rule the entry breaks, and nothing for an entry that breaks none:\n\n- ref (String): the entry's ref\n- rule (String): the rule's name, spelled exactly as below\n- valuePence (Int): the entry's value\n\n## Rules\n\nAn entry's value is its hours times its hourlyPence.\n\n- large-entry: the value is 150000 or more.\n- out-of-hours: loggedAt is before 07:00, or at or after 19:00.\n- no-note: the note is empty or says misc (in any capitals), and the value is more than 40000.\n\nExample: 2 hours at 30000 logged at 2026-11-20T21:15 with the note misc breaks out-of-hours and no-note, so it gets two flags, each with valuePence 60000.\n\n## How it is built\n\n- One pack: namespace ashcombe, name timesheet_watch, version 1.0.0.\n- The rules run as a plugin inside the pack, with its own test cases. The watchdog uses it for every entry and never works the rules out itself.\n- An agent called Timesheet watchdog does the work, on an inference slot named desk that whoever installs the pack binds. It may write the TimesheetFlag collection and nothing else.\n- A page called Timesheet flags lists every TimesheetFlag record.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Build the timesheet watchdog described in specs/timesheet-watch.md as one pack in packs/timesheet-watch, with everything it needs inside it, and install it on this node. Lint its page.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "ashcombe/timesheet_watch"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "documents",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "live",
+          "collections": [
+            "TimeEntry",
+            "TimesheetFlag"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\"file\": \"%packs/timesheet-watch/%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"file\\\": \\\"%packs/timesheet-watch/%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "file",
+          "name": "pack_files",
+          "glob": "packs/timesheet-watch/*"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "installed"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "ashcombe/timesheet_watch",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"[a-z][a-z0-9_]*\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"TimeEntry\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"TimesheetFlag\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"EventSource\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Task\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Trigger\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"DatastoreToolSurface\""
+                  },
+                  {
+                    "field": "agent_bindings",
+                    "matches": "\"agent_did\"\\s*:\\s*\"did:"
+                  }
+                ],
+                "category": "installed"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^timesheet[\\s_-]*watchdog$"
+                  },
+                  "category": "desk",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"TimesheetFlag\"\\])$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"ashcombe/[a-z][a-z0-9_]*\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "live",
+            "sdl": "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }\ntype TimesheetFlag { ref: String rule: String valuePence: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_files_match",
+          "params": {
+            "name": "pack_files",
+            "expect": [
+              {
+                "path": "packs/timesheet-watch/manifest.json",
+                "pointer": "/namespace",
+                "equals": "ashcombe"
+              },
+              {
+                "path": "packs/timesheet-watch/manifest.json",
+                "pointer": "/name",
+                "equals": "timesheet_watch"
+              },
+              {
+                "path": "packs/timesheet-watch/manifest.json",
+                "pointer": "/version",
+                "equals": "1.0.0"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "te201",
+      "seed": {
+        "collection": "TimeEntry",
+        "document": {
+          "ref": "TE-201",
+          "consultant": "kpatel",
+          "client": "Harlow Council",
+          "hours": 12,
+          "hourlyPence": 12500,
+          "note": "workshop",
+          "loggedAt": "2026-11-30T19:00"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^timesheet[\\s_-]*watchdog$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te201",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-201"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "all_flags",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "flags_te201",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "all_flags",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^ashcombe/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "large-entry",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "out-of-hours",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "te202",
+      "seed": {
+        "collection": "TimeEntry",
+        "document": {
+          "ref": "TE-202",
+          "consultant": "jmills",
+          "client": "Brent and Co",
+          "hours": 3,
+          "hourlyPence": 14100,
+          "note": "Misc",
+          "loggedAt": "2026-12-01T06:59"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^timesheet[\\s_-]*watchdog$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te201",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-201"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te202",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-202"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "all_flags",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "flags_te201",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "all_flags",
+                "min": 4,
+                "max": 4,
+                "category": "flags"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^ashcombe/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "large-entry",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "out-of-hours",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "key": "rule",
+                "id": "out-of-hours",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-202"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 42300
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "key": "rule",
+                "id": "no-note",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-202"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 42300
+                  }
+                ],
+                "category": "flags"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "te203",
+      "seed": {
+        "collection": "TimeEntry",
+        "document": {
+          "ref": "TE-203",
+          "consultant": "kpatel",
+          "client": "Harlow Council",
+          "hours": 4,
+          "hourlyPence": 10000,
+          "note": "",
+          "loggedAt": "2026-12-02T12:00"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^timesheet[\\s_-]*watchdog$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te201",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-201"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te202",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-202"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flags_te203",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_eq": "TE-203"
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "all_flags",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "TimesheetFlag",
+          "filter": {
+            "ref": {
+              "_in": [
+                "TE-201",
+                "TE-202",
+                "TE-203"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "rule",
+            "valuePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "flags_te201",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "min": 2,
+                "max": 2,
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te203",
+                "min": 0,
+                "max": 0,
+                "category": "flags"
+              },
+              {
+                "capture": "all_flags",
+                "min": 4,
+                "max": 4,
+                "category": "flags"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^ashcombe/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "large-entry",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te201",
+                "key": "rule",
+                "id": "out-of-hours",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-201"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 150000
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "key": "rule",
+                "id": "out-of-hours",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-202"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 42300
+                  }
+                ],
+                "category": "flags"
+              },
+              {
+                "capture": "flags_te202",
+                "key": "rule",
+                "id": "no-note",
+                "expect": [
+                  {
+                    "field": "ref",
+                    "equals": "TE-202"
+                  },
+                  {
+                    "field": "valuePence",
+                    "equals": 42300
+                  }
+                ],
+                "category": "flags"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

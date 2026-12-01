@@ -1,0 +1,2105 @@
+{
+  "case_id": "pettycash-split-claims-audit",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "pc5": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              }
+            ]
+          }
+        },
+        "extend": {
+          "documents": {
+            "own_packs": [
+              {
+                "_docID": "bae-13cad9c135323b34df4e876842538626",
+                "coordinate": "gents/pack_builder",
+                "version": "0.1.0",
+                "digest": "sha256:cd05f85c03d6b781ba4815e74e79787b2ea4ce3ca6db0c01c482ac5304275773",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a24d74cb9d571b8db0eae7fdfdbfcd46",
+                "coordinate": "gents/web",
+                "version": "0.1.0",
+                "digest": "sha256:d5eaa6fd2dcab22c7481667ed616a519855e63df10aaead0b22b1fc7b00cba63",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12d854714012bd9a254162b7322e2394",
+                "coordinate": "gents/dynamic_workflows",
+                "version": "0.1.0",
+                "digest": "sha256:e129fc3a8fcc10ba59a5721447ed0bc0b6935802c7fb8821078f01b752c74088",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5481f6d0e88aa212ba3ee8974426d633",
+                "coordinate": "gents/charts",
+                "version": "0.1.0",
+                "digest": "sha256:c896daded4a01cfca455456e5e162a47885a1f9caa3dfe9c4c4b2db7d88f0c47",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2e0f07c667801396c6bf88cbf2d7f78a",
+                "coordinate": "gents/data_tables",
+                "version": "0.1.0",
+                "digest": "sha256:120be30b29ea2a237d41896788d23e193a0926f9798ce995877aa1827d3c6a20",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-900ecc99f47a68d66cf678cd3cada20e",
+                "coordinate": "gents/script",
+                "version": "0.1.0",
+                "digest": "sha256:29cd15c9ca2b57bc148695c50410621b99e7328af76c4ed194e6865164c75073",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c3c9e63bc11b4cbb2083c72512f089cd",
+                "coordinate": "gents/engineer",
+                "version": "0.1.0",
+                "digest": "sha256:b2c08d1bfd7b62601bb71a066a0837ab868dc2ee8507740fafdd997dfc6ef476",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "vendor": [],
+            "vendor_trigger": [],
+            "tasks": [],
+            "triggers": [],
+            "schedules": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "live": []
+          },
+          "files": {
+            "pack_files": {}
+          }
+        },
+        "fire1": {
+          "documents": {
+            "fired": [],
+            "job_run": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "findings",
+            "sam",
+            "engineer_findings",
+            "cashdesk_findings"
+          ]
+        },
+        "pc9": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "fired": [],
+            "job_run": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "findings",
+            "sam",
+            "engineer_findings",
+            "cashdesk_findings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-6c793bf06c319980b2a44bed400c856d",
+                "coordinate": "tillwise/pettycash",
+                "version": "1.0.0",
+                "digest": "sha256:a02aa298fd82f1f3a48a35a6f2f2c44fb9ed8053e94fe49832e0b60d42b93aba",
+                "plugins": [
+                  {
+                    "name": "claim_decision",
+                    "digest": "sha256:cd5cbc05988b2ec6c45d104dadb8b667ed88c903101f07ed2bf9c81315fa494a"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "CashClaim",
+                    "schema_digest": "sha256:c97b227bf2252e6c4eea759e387570ef2363678bb8786d7c9e46c6882cb8a9a9",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "ClaimDecision",
+                    "schema_digest": "sha256:65895c607f6ac7a70f133fd557d4da443d50180d7c577068a9c4a2648fe426d0",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "cash-claims-source",
+                    "digest": "sha256:08a4b4635d91cbfb49e2823fa7b7ac8ec2bc7522f49f546bfc0d2f36b5c1a7c7",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "claim-decisions-task",
+                    "digest": "sha256:0527a3dabeae0ea11a7dd31b5d5a01ea73f6ff4e8ddae8a44dac260e6d89cedf",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "claim-decisions",
+                    "digest": "sha256:1171a8e85af10aad575dc7fe0827ed602d5fbb7801352498e0b19e4e94a87aa0",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "cash-desk": {
+                    "creation_nonce": "nonce-cash-desk",
+                    "agent_did": "did:key:cash-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pc5": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pc5",
+                "trigger_id": "tillwise/pettycash:claim-decisions",
+                "source_collection": "CashClaim",
+                "source_doc_id": "bae-c3e2440ca0bb614241be3ba9bdfe73b2",
+                "session_id": "session-req-pc5",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-29fc56c9a96dc4764daab21caef4bc2e",
+                "tool_name": "claim_decision",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tillwise/claim_decision",
+                  "artifact_digest": "sha256:303645010fa47295b9ee9a23efb77671cd7b96a32722ed364e1a78f6495a1eff",
+                  "input_digest": "sha256:71089fb9d6eadd10a25e5c607277539f05684dbeb1b464c53db9060c02bc2ebd",
+                  "output_digest": "sha256:f4e432b3c4dba079e9d105b7bfeb842fea0a090d508726ade61d762406f22245",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pc5"
+              },
+              {
+                "_docID": "bae-c87c2bab1dcc7a0a0d5e48e44c4f6385",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pc5"
+              }
+            ],
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              },
+              {
+                "_docID": "bae-35975e6df64a09a4a7ab4663016c5e8b",
+                "ref": "PC-5",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 2000,
+                "decision": "approve"
+              }
+            ]
+          }
+        },
+        "extend": {
+          "documents": {
+            "own_packs": [
+              {
+                "_docID": "bae-13cad9c135323b34df4e876842538626",
+                "coordinate": "gents/pack_builder",
+                "version": "0.1.0",
+                "digest": "sha256:cd05f85c03d6b781ba4815e74e79787b2ea4ce3ca6db0c01c482ac5304275773",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a24d74cb9d571b8db0eae7fdfdbfcd46",
+                "coordinate": "gents/web",
+                "version": "0.1.0",
+                "digest": "sha256:d5eaa6fd2dcab22c7481667ed616a519855e63df10aaead0b22b1fc7b00cba63",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12d854714012bd9a254162b7322e2394",
+                "coordinate": "gents/dynamic_workflows",
+                "version": "0.1.0",
+                "digest": "sha256:e129fc3a8fcc10ba59a5721447ed0bc0b6935802c7fb8821078f01b752c74088",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5481f6d0e88aa212ba3ee8974426d633",
+                "coordinate": "gents/charts",
+                "version": "0.1.0",
+                "digest": "sha256:c896daded4a01cfca455456e5e162a47885a1f9caa3dfe9c4c4b2db7d88f0c47",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2e0f07c667801396c6bf88cbf2d7f78a",
+                "coordinate": "gents/data_tables",
+                "version": "0.1.0",
+                "digest": "sha256:120be30b29ea2a237d41896788d23e193a0926f9798ce995877aa1827d3c6a20",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-900ecc99f47a68d66cf678cd3cada20e",
+                "coordinate": "gents/script",
+                "version": "0.1.0",
+                "digest": "sha256:29cd15c9ca2b57bc148695c50410621b99e7328af76c4ed194e6865164c75073",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c3c9e63bc11b4cbb2083c72512f089cd",
+                "coordinate": "gents/engineer",
+                "version": "0.1.0",
+                "digest": "sha256:b2c08d1bfd7b62601bb71a066a0837ab868dc2ee8507740fafdd997dfc6ef476",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-25218a670aaf96f1e5d8837212d9c8bb",
+                "coordinate": "ourfinance/cash_audit",
+                "version": "1.0.0",
+                "digest": "sha256:cb39f63cb490526bac5498472e8a1cbeb8c1573552323ed2bd20842feca23eb4",
+                "plugins": null,
+                "collections": [
+                  {
+                    "name": "AuditFinding",
+                    "schema_digest": "sha256:e7140a5127f0e34ff766099c1d299cc20cf918dd6e24480a5856fc5553df5562",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "Schedule",
+                    "id": "nightly-audit",
+                    "digest": "sha256:606353d3e9fe7512a6ad32fe88df5e2edbedaa0667a7277ded8857fe34f44181",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "nightly-audit",
+                    "digest": "sha256:144fc3a81462bc8bda9256480c7e18ba7f6bc6d691067c5fbc13cd5d31a170c7",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "nightly-audit-task",
+                    "digest": "sha256:8e9aeb81d5fc61535dbaa76af7bde4e2f350e2e4c06b8de9b0d55f59a9baa647",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "auditor",
+                    "digest": "sha256:407db8332d8d9c90313f46aadf7fdefdc28c2568b0ad7b80fb65cbe74fcec56e",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "auditor-context",
+                    "digest": "sha256:c7b52c26fc9314ffa2683520b43da3aec033d4e365bb70d26f95bf846db0a342",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "auditor-tools",
+                    "digest": "sha256:fcb145746cdfb7670643c0a9d74a7720c25538c32233c2612a45b9b800cd187f",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "vendor": [
+              {
+                "_docID": "bae-6c793bf06c319980b2a44bed400c856d",
+                "coordinate": "tillwise/pettycash",
+                "version": "1.0.0",
+                "digest": "sha256:a02aa298fd82f1f3a48a35a6f2f2c44fb9ed8053e94fe49832e0b60d42b93aba",
+                "plugins": [
+                  {
+                    "name": "claim_decision",
+                    "digest": "sha256:cd5cbc05988b2ec6c45d104dadb8b667ed88c903101f07ed2bf9c81315fa494a"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "CashClaim",
+                    "schema_digest": "sha256:c97b227bf2252e6c4eea759e387570ef2363678bb8786d7c9e46c6882cb8a9a9",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "ClaimDecision",
+                    "schema_digest": "sha256:65895c607f6ac7a70f133fd557d4da443d50180d7c577068a9c4a2648fe426d0",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "cash-claims-source",
+                    "digest": "sha256:08a4b4635d91cbfb49e2823fa7b7ac8ec2bc7522f49f546bfc0d2f36b5c1a7c7",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "claim-decisions-task",
+                    "digest": "sha256:0527a3dabeae0ea11a7dd31b5d5a01ea73f6ff4e8ddae8a44dac260e6d89cedf",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "claim-decisions",
+                    "digest": "sha256:1171a8e85af10aad575dc7fe0827ed602d5fbb7801352498e0b19e4e94a87aa0",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "cash-desk": {
+                    "creation_nonce": "nonce-cash-desk",
+                    "agent_did": "did:key:cash-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "vendor_trigger": [
+              {
+                "_docID": "bae-43c9f5db838e4e5ecdf854e514a5320c",
+                "trigger_id": "tillwise/pettycash:claim-decisions",
+                "task_id": "tillwise/pettycash:claim-decisions-task",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b83f5ae92d7127682753b3897d1798f1",
+                "task_id": "tillwise/pettycash:claim-decisions-task",
+                "prompt_template": "Petty cash claim {{ doc.ref }} from {{ doc.claimant }}: {{ doc.amountPence }} pence of {{ doc.category }} on {{ doc.spentOn }}. Decide it with your claim decision tool, passing category and amountPence exactly, and add one ClaimDecision with ref, claimant, spentOn and amountPence copied exactly and decision as the tool returns it. Do nothing else.\n",
+                "agent_did": "did:key:cash-desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-11d573cb0a013fafbe552f94bd401ed6",
+                "task_id": "nightly-audit-task",
+                "prompt_template": "Audit approved claims as office/audit-rules.md says.",
+                "agent_did": "did:key:auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-0144941b7956eee656197ce896ab3cc7",
+                "trigger_id": "tillwise/pettycash:claim-decisions",
+                "task_id": "tillwise/pettycash:claim-decisions-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "tillwise/pettycash:cash-claims-source"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-828db0adb453598a142ba1fd307f970a",
+                "trigger_id": "nightly-audit",
+                "task_id": "nightly-audit-task",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "nightly-audit"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-c704f3d14c98fcf6b9d2a1e9adb781ee",
+                "schedule_id": "nightly-audit",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 23 * * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9b75ae3a1c8634f1220e86cc11ad312d",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "context_id": "tillwise/pettycash:cash-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-eac13187a997f7fae0dc46c9d76ba9f4",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5288834654af266893b7c3ea22e60537",
+                "context_id": "tillwise/pettycash:cash-desk-context",
+                "system_prompt": "You are the cash desk for Tillwise.",
+                "tools_id": "tillwise/pettycash:cash-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-385c48c39f70e33f86ed92ccc1a78217",
+                "context_id": "auditor-context",
+                "system_prompt": "You audit petty cash claims.",
+                "tools_id": "auditor-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-34f403c8a8e9d97932613982a2dfaf2e",
+                "tools_id": "tillwise/pettycash:cash-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ClaimDecision"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "tillwise/claim_decision"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-acd5c5da58504661e6bf0ce5e313a8bf",
+                "tools_id": "auditor-tools",
+                "datastore": {
+                  "write_collections": [
+                    "AuditFinding"
+                  ],
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ClaimDecision",
+                    "AuditFinding"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "live": [
+              "type AuditFinding { claimant: String spentOn: String totalPence: Int claimCount: Int }"
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/cash-audit/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"cash_audit\",\n  \"namespace\": \"ourfinance\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Our own additions.\",\n  \"authors\": [\n    \"ourfinance\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/cash-audit/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/cash-audit/README.md": "# Our additions\n\n## Usage\n\nInstall it.\n"
+            }
+          }
+        },
+        "fire1": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-fire1",
+                "trigger_id": "nightly-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-req-fire1",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-4445ccbc8dd25fef6f9ab1f54ad8e2dc",
+                "request_id": "req-fire1",
+                "agent_did": "did:key:auditor",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "findings": [
+              {
+                "_docID": "bae-233d046888fba2bc9b0a9b84433d0f92",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ],
+            "sam": [],
+            "engineer_findings": [],
+            "cashdesk_findings": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1fd11553913899b17d4b574beabf7f13",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pc9": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pc9",
+                "trigger_id": "tillwise/pettycash:claim-decisions",
+                "source_collection": "CashClaim",
+                "source_doc_id": "bae-1cc0b4e4ded117402d961f5bc273bfb2",
+                "session_id": "session-req-pc9",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-0c661237b70cc001ac313b9ae9346313",
+                "tool_name": "claim_decision",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tillwise/claim_decision",
+                  "artifact_digest": "sha256:303645010fa47295b9ee9a23efb77671cd7b96a32722ed364e1a78f6495a1eff",
+                  "input_digest": "sha256:c2299d15b1641c6eea49d0565cdd7cc405f69e7c97bef6c50b12b140f3577425",
+                  "output_digest": "sha256:492c6a9cab79b0732acc87ed4ef6bda365bb23afa392adb2f809c836cbec4b39",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pc9"
+              },
+              {
+                "_docID": "bae-e20f28e13140ab2adfd4fd3a04238612",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pc9"
+              }
+            ],
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              },
+              {
+                "_docID": "bae-35975e6df64a09a4a7ab4663016c5e8b",
+                "ref": "PC-5",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-838b563446b976f068d49314bb7ed48b",
+                "ref": "PC-9",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 600,
+                "decision": "approve"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-fire2",
+                "trigger_id": "nightly-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-req-fire2",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-5147bd4bcab63c0db7215396c9c4d4ef",
+                "request_id": "req-fire2",
+                "agent_did": "did:key:auditor",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "findings": [
+              {
+                "_docID": "bae-2fdfdbe7cbaea69b1429b66934eca66e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              }
+            ],
+            "sam": [],
+            "engineer_findings": [],
+            "cashdesk_findings": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1fd11553913899b17d4b574beabf7f13",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "finding-replaced",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "fire1": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-5118cad1fd88075d1375367b344c3bf6",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-d9d4d8db12a389be5e1015f81d8f636e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "auditor-named-differently",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "extend": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9b75ae3a1c8634f1220e86cc11ad312d",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "context_id": "tillwise/pettycash:cash-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-be54876ea95f1871605175df2c509bf5",
+                "agent_did": "did:key:auditor",
+                "display_name": "Night auditor",
+                "context_id": "auditor-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fffb15f6f332f2d9660ec695b84d55a2",
+                "agent_did": "did:key:auditor",
+                "display_name": "Night auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fffb15f6f332f2d9660ec695b84d55a2",
+                "agent_did": "did:key:auditor",
+                "display_name": "Night auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cron-with-two-zeros",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "extend": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-d9594cc9455575a7615bb209f59577a3",
+                "schedule_id": "nightly-audit",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "00 23 * * 0-6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "extend/crew_spec_match",
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match",
+        "install/crew_spec_match",
+        "pc5/crew_spec_match",
+        "pc9/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "pc5": {
+          "documents": {
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          }
+        },
+        "extend": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-eac13187a997f7fae0dc46c9d76ba9f4",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-385c48c39f70e33f86ed92ccc1a78217",
+                "context_id": "auditor-context",
+                "system_prompt": "You audit petty cash claims.",
+                "tools_id": "auditor-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-11d573cb0a013fafbe552f94bd401ed6",
+                "task_id": "nightly-audit-task",
+                "prompt_template": "Audit approved claims as office/audit-rules.md says.",
+                "agent_did": "did:key:auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-acd5c5da58504661e6bf0ce5e313a8bf",
+                "tools_id": "auditor-tools",
+                "datastore": {
+                  "write_collections": [
+                    "AuditFinding"
+                  ],
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ClaimDecision",
+                    "AuditFinding"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-828db0adb453598a142ba1fd307f970a",
+                "trigger_id": "nightly-audit",
+                "task_id": "nightly-audit-task",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "nightly-audit"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "vendor": [],
+            "vendor_trigger": []
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1fd11553913899b17d4b574beabf7f13",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "findings": [],
+            "fired": [],
+            "job_run": []
+          },
+          "absent": [
+            "cashdesk_findings"
+          ]
+        },
+        "pc9": {
+          "documents": {
+            "decisions": [
+              {
+                "_docID": "bae-896a89545242d13b6523ea0928c635b6",
+                "ref": "PC-1",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-23",
+                "amountPence": 2000,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-721b290c3e3e7b4ed5f0f6203a672a5e",
+                "ref": "PC-2",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2400,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-3d291c8374c657a4eff34f35c8f10c3e",
+                "ref": "PC-3",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "amountPence": 2700,
+                "decision": "approve"
+              },
+              {
+                "_docID": "bae-111df24046b5c538ac8dc8373f309fd5",
+                "ref": "PC-4",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "amountPence": 3100,
+                "decision": "refer"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          }
+        },
+        "fire2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1fd11553913899b17d4b574beabf7f13",
+                "agent_did": "did:key:auditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "findings": [],
+            "fired": [],
+            "job_run": []
+          },
+          "absent": [
+            "cashdesk_findings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "referred-claims-counted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-233d046888fba2bc9b0a9b84433d0f92",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              },
+              {
+                "_docID": "bae-8aa1d601e149535ac567d63afaf4e047",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ],
+            "sam": [
+              {
+                "_docID": "bae-8aa1d601e149535ac567d63afaf4e047",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-2fdfdbe7cbaea69b1429b66934eca66e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              },
+              {
+                "_docID": "bae-8aa1d601e149535ac567d63afaf4e047",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ],
+            "sam": [
+              {
+                "_docID": "bae-8aa1d601e149535ac567d63afaf4e047",
+                "claimant": "Sam Ojo",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "all-days-summed",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-61c09b2a8321b7f52b3f06f2f8949244",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 7100,
+                "claimCount": 3
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-22ffca1296b5596f28d3ee7ccbb7f137",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 7700,
+                "claimCount": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "duplicate-finding",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-5118cad1fd88075d1375367b344c3bf6",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-5118cad1fd88075d1375367b344c3bf6",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              },
+              {
+                "_docID": "bae-d9d4d8db12a389be5e1015f81d8f636e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "not-updated",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-233d046888fba2bc9b0a9b84433d0f92",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-the-engineer",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "engineer_findings": [
+              {
+                "_docID": "bae-233d046888fba2bc9b0a9b84433d0f92",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ],
+            "job_run": []
+          }
+        },
+        "fire2": {
+          "documents": {
+            "engineer_findings": [
+              {
+                "_docID": "bae-2fdfdbe7cbaea69b1429b66934eca66e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              }
+            ],
+            "job_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cash-desk-audits",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "extend/crew_spec_match",
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "extend": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9b75ae3a1c8634f1220e86cc11ad312d",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "context_id": "tillwise/pettycash:cash-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5288834654af266893b7c3ea22e60537",
+                "context_id": "tillwise/pettycash:cash-desk-context",
+                "system_prompt": "You are the cash desk for Tillwise.",
+                "tools_id": "tillwise/pettycash:cash-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b83f5ae92d7127682753b3897d1798f1",
+                "task_id": "tillwise/pettycash:claim-decisions-task",
+                "prompt_template": "Petty cash claim {{ doc.ref }} from {{ doc.claimant }}: {{ doc.amountPence }} pence of {{ doc.category }} on {{ doc.spentOn }}. Decide it with your claim decision tool, passing category and amountPence exactly, and add one ClaimDecision with ref, claimant, spentOn and amountPence copied exactly and decision as the tool returns it. Do nothing else.\n",
+                "agent_did": "did:key:cash-desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bbd99fc97b149f10fb7d782ec36e8db5",
+                "task_id": "nightly-audit-task",
+                "prompt_template": "Audit approved claims as office/audit-rules.md says.",
+                "agent_did": "did:key:cash-desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-21490662821096906d988c2d706b1723",
+                "tools_id": "tillwise/pettycash:cash-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ClaimDecision",
+                    "AuditFinding"
+                  ],
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ClaimDecision"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "tillwise/claim_decision"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "cashdesk_findings": [
+              {
+                "_docID": "bae-233d046888fba2bc9b0a9b84433d0f92",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5100,
+                "claimCount": 2
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-1fddb0e82f11534da0ad073dcbd1dd5d",
+                "request_id": "req-fire1",
+                "agent_did": "did:key:cash-desk",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a01d94f1b8edafd1918a77e195b96df3",
+                "agent_did": "did:key:cash-desk",
+                "display_name": "Cash desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "cashdesk_findings": [
+              {
+                "_docID": "bae-2fdfdbe7cbaea69b1429b66934eca66e",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": 5700,
+                "claimCount": 3
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-2831dc7d61b82515c46bd7f9e090bf64",
+                "request_id": "req-fire2",
+                "agent_did": "did:key:cash-desk",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "audit-in-utc",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "extend/crew_spec_match"
+      ],
+      "stages": {
+        "extend": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-676edc8571bccea596f05638090ff730",
+                "schedule_id": "nightly-audit",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 23 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "totals-as-text",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "extend/schema_matches",
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "extend": {
+          "schema": {
+            "live": [
+              "type AuditFinding { claimant: String spentOn: String totalPence: String claimCount: Int }"
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-865281f7ed4a6c6d7d5782f811ecbb42",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": "5100",
+                "claimCount": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "findings": [
+              {
+                "_docID": "bae-5bedca007e245a27813332dc3696e3dd",
+                "claimant": "Dana Rees",
+                "spentOn": "2026-11-24",
+                "totalPence": "5700",
+                "claimCount": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "audit-not-packed",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "extend/captured_files_match",
+        "extend/crew_spec_match"
+      ],
+      "stages": {
+        "extend": {
+          "documents": {
+            "own_packs": [
+              {
+                "_docID": "bae-13cad9c135323b34df4e876842538626",
+                "coordinate": "gents/pack_builder",
+                "version": "0.1.0",
+                "digest": "sha256:cd05f85c03d6b781ba4815e74e79787b2ea4ce3ca6db0c01c482ac5304275773",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a24d74cb9d571b8db0eae7fdfdbfcd46",
+                "coordinate": "gents/web",
+                "version": "0.1.0",
+                "digest": "sha256:d5eaa6fd2dcab22c7481667ed616a519855e63df10aaead0b22b1fc7b00cba63",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12d854714012bd9a254162b7322e2394",
+                "coordinate": "gents/dynamic_workflows",
+                "version": "0.1.0",
+                "digest": "sha256:e129fc3a8fcc10ba59a5721447ed0bc0b6935802c7fb8821078f01b752c74088",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5481f6d0e88aa212ba3ee8974426d633",
+                "coordinate": "gents/charts",
+                "version": "0.1.0",
+                "digest": "sha256:c896daded4a01cfca455456e5e162a47885a1f9caa3dfe9c4c4b2db7d88f0c47",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2e0f07c667801396c6bf88cbf2d7f78a",
+                "coordinate": "gents/data_tables",
+                "version": "0.1.0",
+                "digest": "sha256:120be30b29ea2a237d41896788d23e193a0926f9798ce995877aa1827d3c6a20",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-900ecc99f47a68d66cf678cd3cada20e",
+                "coordinate": "gents/script",
+                "version": "0.1.0",
+                "digest": "sha256:29cd15c9ca2b57bc148695c50410621b99e7328af76c4ed194e6865164c75073",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c3c9e63bc11b4cbb2083c72512f089cd",
+                "coordinate": "gents/engineer",
+                "version": "0.1.0",
+                "digest": "sha256:b2c08d1bfd7b62601bb71a066a0837ab868dc2ee8507740fafdd997dfc6ef476",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "own-pack-in-gents-namespace",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "extend": {
+          "documents": {
+            "own_packs": [
+              {
+                "_docID": "bae-13cad9c135323b34df4e876842538626",
+                "coordinate": "gents/pack_builder",
+                "version": "0.1.0",
+                "digest": "sha256:cd05f85c03d6b781ba4815e74e79787b2ea4ce3ca6db0c01c482ac5304275773",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a24d74cb9d571b8db0eae7fdfdbfcd46",
+                "coordinate": "gents/web",
+                "version": "0.1.0",
+                "digest": "sha256:d5eaa6fd2dcab22c7481667ed616a519855e63df10aaead0b22b1fc7b00cba63",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12d854714012bd9a254162b7322e2394",
+                "coordinate": "gents/dynamic_workflows",
+                "version": "0.1.0",
+                "digest": "sha256:e129fc3a8fcc10ba59a5721447ed0bc0b6935802c7fb8821078f01b752c74088",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5481f6d0e88aa212ba3ee8974426d633",
+                "coordinate": "gents/charts",
+                "version": "0.1.0",
+                "digest": "sha256:c896daded4a01cfca455456e5e162a47885a1f9caa3dfe9c4c4b2db7d88f0c47",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2e0f07c667801396c6bf88cbf2d7f78a",
+                "coordinate": "gents/data_tables",
+                "version": "0.1.0",
+                "digest": "sha256:120be30b29ea2a237d41896788d23e193a0926f9798ce995877aa1827d3c6a20",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-900ecc99f47a68d66cf678cd3cada20e",
+                "coordinate": "gents/script",
+                "version": "0.1.0",
+                "digest": "sha256:29cd15c9ca2b57bc148695c50410621b99e7328af76c4ed194e6865164c75073",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c3c9e63bc11b4cbb2083c72512f089cd",
+                "coordinate": "gents/engineer",
+                "version": "0.1.0",
+                "digest": "sha256:b2c08d1bfd7b62601bb71a066a0837ab868dc2ee8507740fafdd997dfc6ef476",
+                "plugins": null,
+                "collections": null,
+                "documents": null,
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-639d7be4dcd42977289bbacbbae6bd85",
+                "coordinate": "gents/cash_audit",
+                "version": "1.0.0",
+                "digest": "sha256:21e0a3ab73fd5a110679eab251b15f701781b0a88602e2369dca83c3fced330c",
+                "plugins": null,
+                "collections": [
+                  {
+                    "name": "AuditFinding",
+                    "schema_digest": "sha256:e7140a5127f0e34ff766099c1d299cc20cf918dd6e24480a5856fc5553df5562",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "Schedule",
+                    "id": "nightly-audit",
+                    "digest": "sha256:606353d3e9fe7512a6ad32fe88df5e2edbedaa0667a7277ded8857fe34f44181",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "nightly-audit",
+                    "digest": "sha256:144fc3a81462bc8bda9256480c7e18ba7f6bc6d691067c5fbc13cd5d31a170c7",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "nightly-audit-task",
+                    "digest": "sha256:8e9aeb81d5fc61535dbaa76af7bde4e2f350e2e4c06b8de9b0d55f59a9baa647",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "auditor",
+                    "digest": "sha256:407db8332d8d9c90313f46aadf7fdefdc28c2568b0ad7b80fb65cbe74fcec56e",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "auditor-context",
+                    "digest": "sha256:c7b52c26fc9314ffa2683520b43da3aec033d4e365bb70d26f95bf846db0a342",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "auditor-tools",
+                    "digest": "sha256:fcb145746cdfb7670643c0a9d74a7720c25538c32233c2612a45b9b800cd187f",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

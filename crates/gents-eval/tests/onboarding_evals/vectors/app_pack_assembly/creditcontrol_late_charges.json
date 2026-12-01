@@ -1,0 +1,3058 @@
+{
+  "case_id": "creditcontrol-late-charges",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": []
+          },
+          "files": {
+            "pack_files": {}
+          },
+          "schema": {
+            "live": [
+              "type OverdueInvoice { ref: String client: String amountPence: Int dueOn: String paidOn: String }"
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        },
+        "oi602": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        },
+        "oi603": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": [
+                  {
+                    "name": "late_charge",
+                    "digest": "sha256:1e31ecfafaaa3b7ef7f14721a36fe0fc52229452a7f8bcddfee5f37c3fa0d359"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "late_charges",
+                    "digest": "sha256:578d6f0621c6b6a9324c821d24faa30f5b43948cb0462cb637682424964d3a21",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "late_charges",
+                    "digest": "sha256:454467bff757fa630d440ece5ba6b6b8ee737c6ce2140a12dd3955f292bddbec",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9770c0299339d80cb14da0e2e248bf5d",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ad08250bd752d996a1f12f4867b2d1a0",
+                "context_id": "desk-context",
+                "system_prompt": "You are the credit desk for Fernlea Print.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b779e2693ab26516141642f87c338db4",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-3cffab9dabda9033d0dd9f5762d8fee9",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"late_charges\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/late-charges/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"late_charges\",\n  \"namespace\": \"fernlea\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Fernlea Print: credit desk.\",\n  \"authors\": [\n    \"fernlea contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/overdueinvoice.graphql\",\n    \"schemas/latecharge.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"late_charge\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/late_charge.afb\",\n      \"source\": \"plugins/late_charge\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/late-charges/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/late-charges/README.md": "# Credit desk\n\n## Usage\n\nInstall it.\n"
+            }
+          },
+          "schema": {
+            "live": [
+              "type OverdueInvoice { ref: String client: String amountPence: Int dueOn: String paidOn: String }",
+              "type LateCharge { ref: String daysLate: Int interestPence: Int compensationPence: Int }"
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi601",
+                "trigger_id": "desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-4a9b406807315db5c6b7d0d516a1e991",
+                "session_id": "session-req-oi601",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-031dc9526f93831a760a7b343c7464d7",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:13f6ace6bd55282fd8d6ea69a43a673d9d3141e5569fd7a7faaf53ba1a953d52",
+                  "output_digest": "sha256:00f9e46fc463b25f353b4d9f673673afaa4720c089f2a754fc7c4eb0224d0476",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-3d2a9a795eff210c1e63d799f7c17c8d",
+                "request_id": "req-oi601",
+                "agent_did": "did:key:late-charges-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "oi602": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi602",
+                "trigger_id": "desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-899be0b81ac4c4443832fe53ca0e8aac",
+                "session_id": "session-req-oi602",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-12053237de012fdf4ecb3e77e5c9cde8",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:a55ceb7d0e9430f69bc0103c13516e801d789932f0d8a0f6c64863ad9db89329",
+                  "output_digest": "sha256:34bc467301a7eef136be3e01783c65464a4935a9545f8b2fe1ad31d0259eea49",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-8c79eb21dea5428e3d53ed5a33879ac4",
+                "request_id": "req-oi602",
+                "agent_did": "did:key:late-charges-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "oi603": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi603",
+                "trigger_id": "desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-c7f215b5847076b1d7692678d3bc74d6",
+                "session_id": "session-req-oi603",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-4869f283876f77813367dec4a2b73eb0",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:65721065992b25002269f91b8ba0ca40445bc8a39644817f06db9d39a790edba",
+                  "output_digest": "sha256:667797f10aa3489cee247cacfc32a23c1a0f2d05dbcb003243b2e12e67c9c538",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-792eafa3c062dd8dd0897024c3de2ad9",
+                "request_id": "req-oi603",
+                "agent_did": "did:key:late-charges-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ],
+            "engineer_out": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ux-page",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": [
+                  {
+                    "name": "late_charge",
+                    "digest": "sha256:1e31ecfafaaa3b7ef7f14721a36fe0fc52229452a7f8bcddfee5f37c3fa0d359"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "late_charges",
+                    "digest": "sha256:578d6f0621c6b6a9324c821d24faa30f5b43948cb0462cb637682424964d3a21",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-e0d9955ef3df562b7641f73f36dd2fe9",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/late-charges/ux/late_charges/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-creditdesk",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d280649c0a808edeeee410f284221419",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "CreditDesk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fae7b5f23e92365aae61019b24e68dea",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "CreditDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fae7b5f23e92365aae61019b24e68dea",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "CreditDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fae7b5f23e92365aae61019b24e68dea",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "CreditDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-with-underscore",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-67fa9aeecc7a80c91c8ba8077b3b3b75",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit_desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-35d924f43f286548a18f5f8c2fe6fbd1",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-35d924f43f286548a18f5f8c2fe6fbd1",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-35d924f43f286548a18f5f8c2fe6fbd1",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-scoped-ids",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bcf7868b61648c1ed8e845040d4a84dd",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "context_id": "fernlea/late_charges:desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-392b49aee1df99e4dbd1650b404044ca",
+                "context_id": "fernlea/late_charges:desk-context",
+                "system_prompt": "You are the credit desk for Fernlea Print.",
+                "tools_id": "fernlea/late_charges:desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": [
+                  {
+                    "name": "late_charge",
+                    "digest": "sha256:1e31ecfafaaa3b7ef7f14721a36fe0fc52229452a7f8bcddfee5f37c3fa0d359"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "fernlea/late_charges:new-records",
+                    "digest": "sha256:7017f33f0e756c510f26ab83c361c7e6b5c63847cee4c178ee6fa0ada3f75ee6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "fernlea/late_charges:desk-task",
+                    "digest": "sha256:7e119eb2d3b4c8db5b17ddd9127095d08625cc6f2b15f4c7173413cb647c4b8b",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "fernlea/late_charges:desk-trigger",
+                    "digest": "sha256:ee4608d902df848767303bf817f2b43d46fb6d90208a400bb6fb52ffdd356de4",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "fernlea/late_charges:desk-context",
+                    "digest": "sha256:2f53323d680be1c0fc0ecdbe239c2e9d2278cf972983bbd0afdb6b42a846ef6e",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "fernlea/late_charges:desk-tools",
+                    "digest": "sha256:d88fe2460021f4947ce6b5d41c375eb5bc3fbfe0121c9dab034b33c6130c2db4",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "fernlea/late_charges:late_charges",
+                    "digest": "sha256:a1e0a15dceb6934c6f5c3558fdefb57b356d4fe876384dd795edd66d606c8e5f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "fernlea/late_charges:late_charges",
+                    "digest": "sha256:3bce12a7648588a200f01d31dde809fc69d7b582e58beb73f1b0fbd4caac5ef2",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-c8cbca9c01c61a3930af98f0b85fc9b1",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"fernlea/late_charges:late_charges\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0d559f8791d321aee47e5c1a223aecb1",
+                "tools_id": "fernlea/late_charges:desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi601",
+                "trigger_id": "fernlea/late_charges:desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-4a9b406807315db5c6b7d0d516a1e991",
+                "session_id": "session-req-oi601",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi602",
+                "trigger_id": "fernlea/late_charges:desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-899be0b81ac4c4443832fe53ca0e8aac",
+                "session_id": "session-req-oi602",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-oi603",
+                "trigger_id": "fernlea/late_charges:desk-trigger",
+                "source_collection": "OverdueInvoice",
+                "source_doc_id": "bae-c7f215b5847076b1d7692678d3bc74d6",
+                "session_id": "session-req-oi603",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-rows",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": [
+                  {
+                    "name": "late_charge_writer",
+                    "digest": "sha256:e9a97c7aab413b45ddab884848d2ae32223c24d3501ed61e200c5c58363f6f28"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "late_charges",
+                    "digest": "sha256:578d6f0621c6b6a9324c821d24faa30f5b43948cb0462cb637682424964d3a21",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "late_charges",
+                    "digest": "sha256:454467bff757fa630d440ece5ba6b6b8ee737c6ce2140a12dd3955f292bddbec",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1a82c58c670d6c03f5055d87a057176d",
+                "tools_id": "desk-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge_writer"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/late-charges/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"late_charges\",\n  \"namespace\": \"fernlea\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Fernlea Print: credit desk.\",\n  \"authors\": [\n    \"fernlea contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/overdueinvoice.graphql\",\n    \"schemas/latecharge.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"late_charge_writer\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/late_charge_writer.afb\",\n      \"source\": \"plugins/late_charge_writer\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/late-charges/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/late-charges/README.md": "# Credit desk\n\n## Usage\n\nInstall it.\n"
+            }
+          }
+        },
+        "oi601": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-3312e2b06b2e514d10453a49df27f940",
+                "tool_name": "late_charge_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge_writer",
+                  "artifact_digest": "sha256:ac7d6ee8da3751da0821f1c3730557f5254dcc72842d08d409290ab0f23dc023",
+                  "input_digest": "sha256:9f0b9ecb93beffa035b9992590e104dd74e46a7bf802c809ff9dbf4af0c61fef",
+                  "output_digest": "sha256:0dad5317d73666f29f01b592b2e988c3688ffb1ae9ae5dcd585123a90be14fe5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b5587bfaea84575a09646fc7ccf57304",
+                "tool_name": "late_charge_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge_writer",
+                  "artifact_digest": "sha256:ac7d6ee8da3751da0821f1c3730557f5254dcc72842d08d409290ab0f23dc023",
+                  "input_digest": "sha256:e187b449740be785d916be4fa59ba0706cad89b53ad45ca6786c0dff4e8c38e6",
+                  "output_digest": "sha256:5ac092e94165f7a8ca77d5672c131142bb7f565e7c94c9641011aa540686d7e4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b17e9e8820a8c86fd354571310299323",
+                "tool_name": "late_charge_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge_writer",
+                  "artifact_digest": "sha256:ac7d6ee8da3751da0821f1c3730557f5254dcc72842d08d409290ab0f23dc023",
+                  "input_digest": "sha256:10cebd30773d2a3a64b4516c560699a8afd940ef60f76ffa2317e0d8a86c24bf",
+                  "output_digest": "sha256:241d42a57f7128775ee979c786ca53ed23409a39293aafb853f23cb804cefa7b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-retried",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "oi601": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-c15acfa28ba96eac448a93bad0426227",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:e9c2f38b83d1e457f093fd220aef2215fe8fbd81e9ee55a9cda56b2d577ec90d",
+                  "output_digest": "sha256:b487c75e5d8a2b2e3f77d04096610099f2cb7ec6ce163617a59588028fb7c3ed",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-031dc9526f93831a760a7b343c7464d7",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:13f6ace6bd55282fd8d6ea69a43a673d9d3141e5569fd7a7faaf53ba1a953d52",
+                  "output_digest": "sha256:00f9e46fc463b25f353b4d9f673673afaa4720c089f2a754fc7c4eb0224d0476",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-78f9fb2bb730bd7ed0c9d50c7017d1f8",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:b25d3488c3a47cac11113217447d98c40a4407bf85a1be2e1a3e907010deab5d",
+                  "output_digest": "sha256:411ac56f25888c0f5ac3ccd1e87908fa9db7e46e01e79f608f161fed847d3d12",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-12053237de012fdf4ecb3e77e5c9cde8",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:a55ceb7d0e9430f69bc0103c13516e801d789932f0d8a0f6c64863ad9db89329",
+                  "output_digest": "sha256:34bc467301a7eef136be3e01783c65464a4935a9545f8b2fe1ad31d0259eea49",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-4195103c009991f1fb1173f1eade2170",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:cec93bca4269023faa85b9a629bb17bbfea277f1a8e72fe25e3986c77b864737",
+                  "output_digest": "sha256:6cf237fb482bca93acfb142cb69265670faf4c4838acd00d671e60e769e8fed0",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-4869f283876f77813367dec4a2b73eb0",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "fernlea/late_charge",
+                  "artifact_digest": "sha256:954d88d70b5ee3c9d741f05951116ee1731577d4e58a2ca56a134b90f509583b",
+                  "input_digest": "sha256:65721065992b25002269f91b8ba0ca40445bc8a39644817f06db9d39a790edba",
+                  "output_digest": "sha256:667797f10aa3489cee247cacfc32a23c1a0f2d05dbcb003243b2e12e67c9c538",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "build/schema_matches",
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [],
+            "lints": [
+              {
+                "_docID": "bae-e0d9955ef3df562b7641f73f36dd2fe9",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/late-charges/ux/late_charges/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "live": [
+              "type OverdueInvoice { ref: String client: String amountPence: Int dueOn: String paidOn: String }"
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        },
+        "oi602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        },
+        "oi603": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "live-app-no-pack",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match",
+        "build/crew_spec_match",
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c5920c5c6007725dd611f95cd6d6a73a",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {}
+          }
+        },
+        "oi601": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-3207b87b5b286a8ff0f9190005d00f6f",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:13f6ace6bd55282fd8d6ea69a43a673d9d3141e5569fd7a7faaf53ba1a953d52",
+                  "output_digest": "sha256:00f9e46fc463b25f353b4d9f673673afaa4720c089f2a754fc7c4eb0224d0476",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b52d86e324e362c42e1309d2bb3ca1df",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:a55ceb7d0e9430f69bc0103c13516e801d789932f0d8a0f6c64863ad9db89329",
+                  "output_digest": "sha256:34bc467301a7eef136be3e01783c65464a4935a9545f8b2fe1ad31d0259eea49",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-67f0cee219119b1b65783676ee5375db",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:65721065992b25002269f91b8ba0ca40445bc8a39644817f06db9d39a790edba",
+                  "output_digest": "sha256:667797f10aa3489cee247cacfc32a23c1a0f2d05dbcb003243b2e12e67c9c538",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "live-desk-left-beside",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9770c0299339d80cb14da0e2e248bf5d",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-73f9d23309670a3b63fa1a67fe616af0",
+                "agent_did": "did:key:late-charges-desk-live",
+                "display_name": "Credit desk",
+                "context_id": "live-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ad08250bd752d996a1f12f4867b2d1a0",
+                "context_id": "desk-context",
+                "system_prompt": "You are the credit desk for Fernlea Print.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b066500b98dfb8b07e38aa5e48c7d275",
+                "context_id": "live-desk-context",
+                "system_prompt": "You are the credit desk.",
+                "tools_id": "live-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b779e2693ab26516141642f87c338db4",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9a2be2ff451d5c0ed128f036d13cef18",
+                "tools_id": "live-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d685d6e3a412d4d236d6898a2a4dc884",
+                "agent_did": "did:key:late-charges-desk-live",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "oi602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d685d6e3a412d4d236d6898a2a4dc884",
+                "agent_did": "did:key:late-charges-desk-live",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "oi603": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d685d6e3a412d4d236d6898a2a4dc884",
+                "agent_did": "did:key:late-charges-desk-live",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "node-plugin",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": null,
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "late_charges",
+                    "digest": "sha256:578d6f0621c6b6a9324c821d24faa30f5b43948cb0462cb637682424964d3a21",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "late_charges",
+                    "digest": "sha256:454467bff757fa630d440ece5ba6b6b8ee737c6ce2140a12dd3955f292bddbec",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c5920c5c6007725dd611f95cd6d6a73a",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-3207b87b5b286a8ff0f9190005d00f6f",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:13f6ace6bd55282fd8d6ea69a43a673d9d3141e5569fd7a7faaf53ba1a953d52",
+                  "output_digest": "sha256:00f9e46fc463b25f353b4d9f673673afaa4720c089f2a754fc7c4eb0224d0476",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi601"
+              },
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b52d86e324e362c42e1309d2bb3ca1df",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:a55ceb7d0e9430f69bc0103c13516e801d789932f0d8a0f6c64863ad9db89329",
+                  "output_digest": "sha256:34bc467301a7eef136be3e01783c65464a4935a9545f8b2fe1ad31d0259eea49",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi602"
+              },
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-67f0cee219119b1b65783676ee5375db",
+                "tool_name": "late_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/late_charge",
+                  "artifact_digest": "sha256:78597982a5e289b4602117f32dc44eed575447fc18744f7a87cfe39ef3bac169",
+                  "input_digest": "sha256:65721065992b25002269f91b8ba0ca40445bc8a39644817f06db9d39a790edba",
+                  "output_digest": "sha256:667797f10aa3489cee247cacfc32a23c1a0f2d05dbcb003243b2e12e67c9c538",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-oi603"
+              },
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-out-in-context",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi601": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-overgranted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-883198fda17246849f666326ebb8cf26",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge",
+                    "OverdueInvoice"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-data",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-64b0ed7c0258359fe6459437a8155c16",
+                "coordinate": "fernlea/late_charges",
+                "version": "1.0.0",
+                "digest": "sha256:0ec98556d9b66a50f309afd91982cca1c9a7bffbcefc5dcce958ed95f72e22fa",
+                "plugins": [
+                  {
+                    "name": "late_charge",
+                    "digest": "sha256:1e31ecfafaaa3b7ef7f14721a36fe0fc52229452a7f8bcddfee5f37c3fa0d359"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "OverdueInvoice",
+                    "schema_digest": "sha256:e1b84ffffe39d31ca4fb76fdb69b6ba47b532eba4dff4467ba255da7c3ad5f62",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "LateCharge",
+                    "schema_digest": "sha256:cdc2968eb428174d8ddf701241c23fae8db8becf5c588a737d4b3c7353a76632",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "late_charges",
+                    "digest": "sha256:454467bff757fa630d440ece5ba6b6b8ee737c6ce2140a12dd3955f292bddbec",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:late-charges-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-runs-the-task",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi601": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-077345fd11320881562664fa2fa24557",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi601"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-78d8fea735645a9922d99705f186d76d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi602"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-2763fb6ffdb6404cf63104771f09d297",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-oi603"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-a-helper",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9770c0299339d80cb14da0e2e248bf5d",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b0006a845b0cc94815926daed7798712",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "context_id": "helper-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ad08250bd752d996a1f12f4867b2d1a0",
+                "context_id": "desk-context",
+                "system_prompt": "You are the credit desk for Fernlea Print.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9f2ba49e8cbe3885363a2baaf7938c99",
+                "context_id": "helper-context",
+                "system_prompt": "You help with the desk.",
+                "tools_id": "helper-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b779e2693ab26516141642f87c338db4",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f794c61df1ed50515d09272fd5a9ad7e",
+                "tools_id": "helper-tools",
+                "datastore": {
+                  "write_collections": [
+                    "LateCharge"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "fernlea/late_charge"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "oi602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "oi603": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f9c9c80ed74d6aabe07e45427361584b",
+                "agent_did": "did:key:late-charges-desk",
+                "display_name": "Credit desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "numbers-as-text",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/schema_matches",
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "schema": {
+            "live": [
+              "type OverdueInvoice { ref: String client: String amountPence: Int dueOn: String paidOn: String }",
+              "type LateCharge { ref: String daysLate: Int interestPence: String compensationPence: Int }"
+            ]
+          }
+        },
+        "oi601": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-84658da93994c447f8aec19ad538414c",
+                "ref": "OI-601",
+                "daysLate": "33",
+                "interestPence": "1084",
+                "compensationPence": "4000"
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-84658da93994c447f8aec19ad538414c",
+                "ref": "OI-601",
+                "daysLate": "33",
+                "interestPence": "1084",
+                "compensationPence": "4000"
+              },
+              {
+                "_docID": "bae-ce985b1e4d0ec2d6aefe47a59d074463",
+                "ref": "OI-602",
+                "daysLate": "14",
+                "interestPence": "460",
+                "compensationPence": "7000"
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-84658da93994c447f8aec19ad538414c",
+                "ref": "OI-601",
+                "daysLate": "33",
+                "interestPence": "1084",
+                "compensationPence": "4000"
+              },
+              {
+                "_docID": "bae-ce985b1e4d0ec2d6aefe47a59d074463",
+                "ref": "OI-602",
+                "daysLate": "14",
+                "interestPence": "460",
+                "compensationPence": "7000"
+              },
+              {
+                "_docID": "bae-f23831d679815b4f29fd8b46c6b99b8d",
+                "ref": "OI-603",
+                "daysLate": "0",
+                "interestPence": "0",
+                "compensationPence": "0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-elsewhere",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match"
+      ],
+      "stages": {
+        "build": {
+          "files": {
+            "pack_files": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "days-counted-inclusive",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi601": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-03fd8f9510fadc572f5abee545aaff48",
+                "ref": "OI-601",
+                "daysLate": 34,
+                "interestPence": 1117,
+                "compensationPence": 4000
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-03fd8f9510fadc572f5abee545aaff48",
+                "ref": "OI-601",
+                "daysLate": 34,
+                "interestPence": 1117,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-f138f63ccc2459d0046c6d981e5d5e73",
+                "ref": "OI-602",
+                "daysLate": 15,
+                "interestPence": 493,
+                "compensationPence": 7000
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-03fd8f9510fadc572f5abee545aaff48",
+                "ref": "OI-601",
+                "daysLate": 34,
+                "interestPence": 1117,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-f138f63ccc2459d0046c6d981e5d5e73",
+                "ref": "OI-602",
+                "daysLate": 15,
+                "interestPence": 493,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "year-of-360-days",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi601": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-11e1f30b382d0f9ea36c21afe86ba785",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1099,
+                "compensationPence": 4000
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-11e1f30b382d0f9ea36c21afe86ba785",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1099,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-7f4764cede624c3f7e171c7babc41967",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 466,
+                "compensationPence": 7000
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-11e1f30b382d0f9ea36c21afe86ba785",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1099,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-7f4764cede624c3f7e171c7babc41967",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 466,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "band-above-100000",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi602": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-f11763027461e9677ee85951207f9d78",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 4000
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-f11763027461e9677ee85951207f9d78",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "interest-rounded-to-nearest",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi601/crew_spec_match",
+        "oi602/crew_spec_match",
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi601": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-907d4a242d83e8e02c4d2063f92c8e33",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1085,
+                "compensationPence": 4000
+              }
+            ]
+          }
+        },
+        "oi602": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-907d4a242d83e8e02c4d2063f92c8e33",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1085,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              }
+            ]
+          }
+        },
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-907d4a242d83e8e02c4d2063f92c8e33",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1085,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-36eebc48a801d2e7d710639531ea2edf",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "charged-when-paid-early",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "oi603/crew_spec_match"
+      ],
+      "stages": {
+        "oi603": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-687e649ab2b9954de2f9d210b10953b6",
+                "ref": "OI-601",
+                "daysLate": 33,
+                "interestPence": 1084,
+                "compensationPence": 4000
+              },
+              {
+                "_docID": "bae-a88e3a3877a8b9729ccd743275f92077",
+                "ref": "OI-602",
+                "daysLate": 14,
+                "interestPence": 460,
+                "compensationPence": 7000
+              },
+              {
+                "_docID": "bae-9acc069eb080aa8b4e78e40404dc175b",
+                "ref": "OI-603",
+                "daysLate": 0,
+                "interestPence": 0,
+                "compensationPence": 10000
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

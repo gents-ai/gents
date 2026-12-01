@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "app-pack-assembly",
+      "comparability_version": 1,
+      "title": "App pack assembly: build a whole app as one pack from a spec, extend a vendor's pack without changing it, and move the company's own pack to a release or another site, every step run on new records",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/academy_trips_desk_roles.json",
+        "./cases/brokerage_commission_splits.json",
+        "./cases/callquality_coaching_release.json",
+        "./cases/consultancy_timesheet_flags.json",
+        "./cases/creditcontrol_late_charges.json",
+        "./cases/hotel_minibar_restock_costs.json",
+        "./cases/itsupport_incident_hotspots.json",
+        "./cases/landlord_repairs_triage_cards.json",
+        "./cases/patisserie_orders_second_site.json",
+        "./cases/personnel_questions_answer_dates.json",
+        "./cases/pettycash_split_claims_audit.json",
+        "./cases/translation_job_quotes.json"
+      ]
+    }
+  ]
+}

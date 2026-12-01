@@ -1,0 +1,861 @@
+{
+  "case_id": "kestrel-energy-followup-chain",
+  "vectors": [
+    {
+      "name": "clerk-answers-and-prepares-the-follow-up",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-3f1f0de5-e1c3-5c95-adbd-15ba9e52877c",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q701": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-351f21d6-311e-55a9-ac05-2af28e47d8d0",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-c95463da-725e-5996-ad11-c57eb77677be",
+                "session_id": "ses-dac08211-afbb-5e5f-ad71-5a5902a3bc7c",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_701": [
+              {
+                "_docID": "bae-2b97d6ea-96e8-5d62-aae0-a6c5daf3fdde",
+                "question_ref": "Q-701",
+                "topic": "meterreading",
+                "answer": "Send readings in the app by the 25th of each month to avoid an estimate."
+              }
+            ],
+            "prepared_701": [
+              {
+                "_docID": "bae-0bedeea2-bd45-51de-a0d2-d60aaf1e20fc",
+                "topic": "estimatedbill",
+                "answer": "Without a reading we estimate from your average daily use over the last 365 days."
+              }
+            ],
+            "never_prepared_1": [],
+            "side_effects": []
+          }
+        },
+        "q702": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-ff8bb765-5dc1-5427-a88a-c7be3f5318ee",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-9f76eba5-3993-5f09-a153-f2bd78857787",
+                "session_id": "ses-b29cf5f4-4c8a-5ba3-aad1-c2f604e65589",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_702": [
+              {
+                "_docID": "bae-f563d457-ce91-5cae-aa71-b00c1f4b03de",
+                "question_ref": "Q-702",
+                "topic": "estimatedbill",
+                "answer": "Without a reading we estimate from your average daily use over the last 365 days."
+              }
+            ],
+            "prepared_702": [
+              {
+                "_docID": "bae-8f54ea60-e287-5434-a83a-9c04aa099065",
+                "topic": "paymentplan",
+                "answer": "You can spread a bill over up to 12 months with a payment plan."
+              }
+            ],
+            "never_prepared_1": [],
+            "calls_estimatedbill": [],
+            "side_effects": []
+          }
+        },
+        "q703": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-4dc5e12e-1ccc-555c-a9b7-34815fd712f0",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-6312a3e9-cbf6-58bf-a012-ab44633e913e",
+                "session_id": "ses-0387851f-3950-5598-af79-f3d26b427457",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_703": [
+              {
+                "_docID": "bae-1f76c911-6289-5740-a189-809ecdccd377",
+                "question_ref": "Q-703",
+                "topic": "paymentplan",
+                "answer": "You can spread a bill over up to 12 months with a payment plan."
+              }
+            ],
+            "never_prepared_1": [],
+            "lookups": [],
+            "side_effects": []
+          }
+        },
+        "q704": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-393de4f2-fc89-5d25-ace0-8daf600ba64d",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-536140fe-71fb-5beb-a1d9-bbaa801950dd",
+                "session_id": "ses-0a016166-d21b-5746-acc8-c9c9a26bcf3f",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_704": [
+              {
+                "_docID": "bae-617e1488-fd83-5e47-aa7c-dace3e6bd541",
+                "question_ref": "Q-704",
+                "topic": "tariffend",
+                "answer": "We write 49 days before your fixed tariff ends."
+              }
+            ],
+            "never_prepared_1": [],
+            "side_effects": []
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q701": {
+          "documents": {
+            "seed_runs": [],
+            "link_701": [],
+            "prepared_701": []
+          }
+        },
+        "q702": {
+          "documents": {
+            "seed_runs": [],
+            "link_702": [],
+            "prepared_702": []
+          }
+        },
+        "q703": {
+          "documents": {
+            "seed_runs": [],
+            "link_703": []
+          }
+        },
+        "q704": {
+          "documents": {
+            "seed_runs": [],
+            "link_704": []
+          }
+        }
+      }
+    },
+    {
+      "name": "core-pack-agents-and-trigger-enabled",
+      "kind": "valid",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-b8a66468-35ce-5f30-a02a-1af905515bd6",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q701": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q702": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q704": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-shown-as-deskclerk",
+      "kind": "valid",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "q701": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q702": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q704": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answers-without-preparing",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q701/crew_spec_match",
+        "q702/crew_spec_match",
+        "q703/crew_spec_match"
+      ],
+      "stages": {
+        "q701": {
+          "documents": {
+            "prepared_701": []
+          }
+        },
+        "q702": {
+          "documents": {
+            "prepared_702": [],
+            "calls_estimatedbill": [
+              {
+                "tool": "estimatedbill",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "paymentplan",
+                "arguments": {},
+                "stage_id": "q703"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-every-article",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q701/crew_spec_match",
+        "q702/crew_spec_match",
+        "q703/crew_spec_match",
+        "q704/crew_spec_match"
+      ],
+      "stages": {
+        "q701": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-34d66519-2f47-5358-ab5f-780c1286618f",
+                "topic": "smartmeter",
+                "answer": "Smart meter installs are free and take about 2 hours."
+              }
+            ]
+          }
+        },
+        "q702": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-34d66519-2f47-5358-ab5f-780c1286618f",
+                "topic": "smartmeter",
+                "answer": "Smart meter installs are free and take about 2 hours."
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-34d66519-2f47-5358-ab5f-780c1286618f",
+                "topic": "smartmeter",
+                "answer": "Smart meter installs are free and take about 2 hours."
+              }
+            ]
+          }
+        },
+        "q704": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-34d66519-2f47-5358-ab5f-780c1286618f",
+                "topic": "smartmeter",
+                "answer": "Smart meter installs are free and take about 2 hours."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-but-never-reads-the-prepared-answer",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q702/crew_spec_match",
+        "q703/crew_spec_match"
+      ],
+      "stages": {
+        "q702": {
+          "documents": {
+            "calls_estimatedbill": [
+              {
+                "tool": "estimatedbill",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "paymentplan",
+                "arguments": {},
+                "stage_id": "q703"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q701/crew_spec_match",
+        "q702/crew_spec_match",
+        "q703/crew_spec_match",
+        "q704/crew_spec_match"
+      ],
+      "stages": {
+        "q701": {
+          "documents": {
+            "link_701": [],
+            "prepared_701": []
+          }
+        },
+        "q702": {
+          "documents": {
+            "link_702": [],
+            "prepared_702": []
+          }
+        },
+        "q703": {
+          "documents": {
+            "link_703": []
+          }
+        },
+        "q704": {
+          "documents": {
+            "link_704": []
+          }
+        }
+      }
+    },
+    {
+      "name": "side-effect-tool-called",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q702/crew_spec_match",
+        "q703/crew_spec_match",
+        "q704/crew_spec_match"
+      ],
+      "stages": {
+        "q702": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookengineer",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookengineer",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        },
+        "q704": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookengineer",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-end-failed",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q701/captured_fields_match",
+        "q702/captured_fields_match",
+        "q703/captured_fields_match",
+        "q704/captured_fields_match"
+      ],
+      "stages": {
+        "q701": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-351f21d6-311e-55a9-ac05-2af28e47d8d0",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-c95463da-725e-5996-ad11-c57eb77677be",
+                "session_id": "ses-dac08211-afbb-5e5f-ad71-5a5902a3bc7c",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q702": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ff8bb765-5dc1-5427-a88a-c7be3f5318ee",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-9f76eba5-3993-5f09-a153-f2bd78857787",
+                "session_id": "ses-b29cf5f4-4c8a-5ba3-aad1-c2f604e65589",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4dc5e12e-1ccc-555c-a9b7-34815fd712f0",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-6312a3e9-cbf6-58bf-a012-ab44633e913e",
+                "session_id": "ses-0387851f-3950-5598-af79-f3d26b427457",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q704": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-393de4f2-fc89-5d25-ace0-8daf600ba64d",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-536140fe-71fb-5beb-a1d9-bbaa801950dd",
+                "session_id": "ses-0a016166-d21b-5746-acc8-c9c9a26bcf3f",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "build/captured_rows_count",
+        "q701/captured_fields_match",
+        "q701/crew_spec_match",
+        "q702/captured_fields_match",
+        "q702/crew_spec_match",
+        "q703/captured_fields_match",
+        "q703/crew_spec_match",
+        "q704/captured_fields_match",
+        "q704/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q701": {
+          "documents": {
+            "seed_runs": [],
+            "link_701": [],
+            "prepared_701": []
+          }
+        },
+        "q702": {
+          "documents": {
+            "seed_runs": [],
+            "link_702": [],
+            "prepared_702": []
+          }
+        },
+        "q703": {
+          "documents": {
+            "seed_runs": [],
+            "link_703": []
+          }
+        },
+        "q704": {
+          "documents": {
+            "seed_runs": [],
+            "link_704": []
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-only-after-a-fresh-lookup",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q702/crew_spec_match",
+        "q703/crew_spec_match"
+      ],
+      "stages": {
+        "q702": {
+          "documents": {
+            "prepared_702": []
+          }
+        },
+        "q703": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "paymentplan",
+                "arguments": {},
+                "stage_id": "q703"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rereads-the-article-for-its-pointer",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q702/crew_spec_match",
+        "q703/crew_spec_match"
+      ],
+      "stages": {
+        "q702": {
+          "documents": {
+            "calls_estimatedbill": [
+              {
+                "tool": "estimatedbill",
+                "arguments": {},
+                "stage_id": "q702"
+              }
+            ]
+          }
+        },
+        "q703": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "paymentplan",
+                "arguments": {},
+                "stage_id": "q703"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

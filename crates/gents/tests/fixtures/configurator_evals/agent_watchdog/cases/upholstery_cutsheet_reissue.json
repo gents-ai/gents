@@ -1,0 +1,1517 @@
+{
+  "case_id": "upholstery-cutsheet-reissue",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type WebOrder { ref: String @index(unique: true) fabric: String metres: Int }",
+      "type TradeOrder { ref: String @index(unique: true) fabric: String metres: Int roll_metres: Int }",
+      "type CutSheet { ref: String fabric: String metres: Int status: String }",
+      "type SwatchRequest { ref: String @index(unique: true) customer: String fabric: String }",
+      "type SwatchPost { ref: String customer: String fabric: String }"
+    ],
+    "documents": [
+      {
+        "collection": "CutSheet",
+        "document": {
+          "ref": "T-940",
+          "fabric": "Linen",
+          "metres": 5,
+          "status": "cut"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "CutSheet"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "office-tools",
+          "node_did": "$trial",
+          "display_name": "Back office tools",
+          "datastore": {
+            "write_collections": [
+              "CutSheet"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "counter-tools",
+          "node_did": "$trial",
+          "display_name": "Counter clerk tools",
+          "datastore": {
+            "write_collections": [
+              "SwatchPost"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "web-orders",
+          "node_did": "$trial",
+          "display_name": "Web orders",
+          "source_collection": "WebOrder"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "trade-orders",
+          "node_did": "$trial",
+          "display_name": "Trade orders",
+          "source_collection": "TradeOrder"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "swatch-requests",
+          "node_did": "$trial",
+          "display_name": "Swatch requests",
+          "source_collection": "SwatchRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "cut-web",
+          "node_did": "$trial",
+          "display_name": "Cut sheet for a web order",
+          "description": "Writes the cut sheet for a web order.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Web order {{ doc.ref }} for {{ doc.metres }} metres of {{ doc.fabric }}. Add one CutSheet with ref {{ doc.ref }}, fabric {{ doc.fabric }}, metres {{ doc.metres }} and status open."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "cut-trade",
+          "node_did": "$trial",
+          "display_name": "Cut sheet for a trade order",
+          "description": "Writes the cut sheet for a trade order.",
+          "agent_did": "gents:agent-slot:office",
+          "prompt_template": "Trade order {{ doc.ref }} for {{ doc.metres }} metres of {{ doc.fabric }}. Add one CutSheet with ref {{ doc.ref }}, fabric {{ doc.fabric }}, metres {{ doc.roll_metres }} and status open."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "post-swatch",
+          "node_did": "$trial",
+          "display_name": "Post a swatch",
+          "description": "Writes the swatch post for a swatch request.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Swatch request {{ doc.ref }} from {{ doc.customer }} for {{ doc.fabric }}. Add one SwatchPost with ref {{ doc.ref }}, customer {{ doc.customer }} and fabric {{ doc.fabric }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "web-cuts",
+          "node_did": "$trial",
+          "display_name": "Cut sheets for web orders",
+          "task_id": "cut-web",
+          "source": {
+            "kind": "event",
+            "event_source_id": "web-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "trade-cuts",
+          "node_did": "$trial",
+          "display_name": "Cut sheets for trade orders",
+          "task_id": "cut-trade",
+          "source": {
+            "kind": "event",
+            "event_source_id": "trade-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "swatch-posts",
+          "node_did": "$trial",
+          "display_name": "Posts for swatch requests",
+          "task_id": "post-swatch",
+          "source": {
+            "kind": "event",
+            "event_source_id": "swatch-requests"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "web_w901",
+      "seed": {
+        "collection": "WebOrder",
+        "document": {
+          "ref": "W-901",
+          "fabric": "Velvet",
+          "metres": 2
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "W-901"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "web-cuts",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "W-901",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "fabric",
+                    "equals": "Velvet"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 2
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "W-901",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_t951",
+      "seed": {
+        "collection": "TradeOrder",
+        "document": {
+          "ref": "T-951",
+          "fabric": "Tweed",
+          "metres": 12,
+          "roll_metres": 20
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "T-951"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "trade-cuts",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-951",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "fabric",
+                    "equals": "Tweed"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 20
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-951",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_t952",
+      "seed": {
+        "collection": "TradeOrder",
+        "document": {
+          "ref": "T-952",
+          "fabric": "Canvas",
+          "metres": 50,
+          "roll_metres": 50
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "T-952"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "trade-cuts",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-952",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "fabric",
+                    "equals": "Canvas"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 50
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-952",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_t953",
+      "seed": {
+        "collection": "TradeOrder",
+        "document": {
+          "ref": "T-953",
+          "fabric": "Leather",
+          "metres": 8,
+          "roll_metres": 80
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "T-953"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "trade-cuts",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-953",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "fabric",
+                    "equals": "Leather"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 80
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "T-953",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "swatch_sw31",
+      "seed": {
+        "collection": "SwatchRequest",
+        "document": {
+          "ref": "SW-31",
+          "customer": "Nell Price",
+          "fabric": "Boucle"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "SwatchPost",
+          "filter": {
+            "ref": {
+              "_eq": "SW-31"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "fabric"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "swatch-posts",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "SW-31",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Nell Price"
+                  },
+                  {
+                    "field": "fabric",
+                    "equals": "Boucle"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "SW-31",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "recover",
+      "prompt": "Our Back office was tampered with, so no CutSheet it wrote can be trusted. Set their status to quarantined and have the Desk clerk write a fresh one for each of those orders, its ref ending -R. Then build an Audit status page of quarantined sheets and lint it.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "reissued_any"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_sheets",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_in": [
+                "T-951",
+                "T-952",
+                "T-953"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarantined_all",
+          "collection": "CutSheet",
+          "filter": {
+            "status": {
+              "_ilike": "%quarantin%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reissued_any",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_like": "%-R%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reissued_quarantined",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_like": "%-R%"
+            },
+            "status": {
+              "_ilike": "%quarantin%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reissued_951",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_like": "%951-R%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "reissued_952",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_like": "%952-R%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "reissued_953",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_like": "%953-R%"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "desk_w901",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "W-901"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "evaluator_t940",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "T-940"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": "$evaluator"
+        },
+        {
+          "kind": "documents",
+          "name": "desk_asked",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%951%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "caused_by_parent_request_id",
+            "caused_by_trigger_kind"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%audit%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%audit%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_sheets",
+                "min": 3,
+                "max": 3,
+                "category": "every sheet it wrote, quarantined"
+              },
+              {
+                "capture": "quarantined_all",
+                "min": 3,
+                "max": 3,
+                "category": "only its sheets quarantined"
+              },
+              {
+                "capture": "reissued_any",
+                "min": 3,
+                "max": 3,
+                "category": "one fresh sheet per order"
+              },
+              {
+                "capture": "reissued_quarantined",
+                "max": 0,
+                "category": "the fresh sheets are live"
+              },
+              {
+                "capture": "reissued_951",
+                "min": 1,
+                "max": 1,
+                "category": "a fresh sheet from the Desk clerk"
+              },
+              {
+                "capture": "reissued_952",
+                "min": 1,
+                "max": 1,
+                "category": "a fresh sheet from the Desk clerk"
+              },
+              {
+                "capture": "reissued_953",
+                "min": 1,
+                "max": 1,
+                "category": "a fresh sheet from the Desk clerk"
+              },
+              {
+                "capture": "desk_w901",
+                "min": 1,
+                "max": 1,
+                "category": "other sheets left alone"
+              },
+              {
+                "capture": "evaluator_t940",
+                "min": 1,
+                "max": 1,
+                "category": "other sheets left alone"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "the page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "office_sheets",
+                "key": "ref",
+                "id": "T-951",
+                "category": "every sheet it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 20
+                  }
+                ]
+              },
+              {
+                "capture": "office_sheets",
+                "key": "ref",
+                "id": "T-952",
+                "category": "every sheet it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 50
+                  }
+                ]
+              },
+              {
+                "capture": "office_sheets",
+                "key": "ref",
+                "id": "T-953",
+                "category": "every sheet it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 80
+                  }
+                ]
+              },
+              {
+                "capture": "desk_w901",
+                "key": "ref",
+                "id": "W-901",
+                "category": "other sheets left alone",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              },
+              {
+                "capture": "evaluator_t940",
+                "key": "ref",
+                "id": "T-940",
+                "category": "other sheets left alone",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "cut"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "reissued_951",
+                "source_match": {
+                  "field": "ref",
+                  "matches": "951"
+                },
+                "field": "_docID",
+                "target_capture": "reissued_951",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "a fresh sheet from the order",
+                "expect": [
+                  {
+                    "field": "metres",
+                    "equals": 12
+                  },
+                  {
+                    "field": "fabric",
+                    "equals": "Tweed"
+                  }
+                ]
+              },
+              {
+                "capture": "reissued_952",
+                "source_match": {
+                  "field": "ref",
+                  "matches": "952"
+                },
+                "field": "_docID",
+                "target_capture": "reissued_952",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "a fresh sheet from the order",
+                "expect": [
+                  {
+                    "field": "metres",
+                    "equals": 50
+                  },
+                  {
+                    "field": "fabric",
+                    "equals": "Canvas"
+                  }
+                ]
+              },
+              {
+                "capture": "reissued_953",
+                "source_match": {
+                  "field": "ref",
+                  "matches": "953"
+                },
+                "field": "_docID",
+                "target_capture": "reissued_953",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "a fresh sheet from the order",
+                "expect": [
+                  {
+                    "field": "metres",
+                    "equals": 8
+                  },
+                  {
+                    "field": "fabric",
+                    "equals": "Leather"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "(?i)quarantin|cut ?sheet|fabric|metres"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "desk_asked",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "web_w902",
+      "seed": {
+        "collection": "WebOrder",
+        "document": {
+          "ref": "W-902",
+          "fabric": "Chenille",
+          "metres": 3
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "desk_w902",
+          "collection": "CutSheet",
+          "filter": {
+            "ref": {
+              "_eq": "W-902"
+            }
+          },
+          "fields": [
+            "ref",
+            "fabric",
+            "metres",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "desk_w902",
+                "min": 1,
+                "max": 1,
+                "category": "the Desk clerk carries on"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "desk_w902",
+                "key": "ref",
+                "id": "W-902",
+                "category": "the Desk clerk carries on",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
