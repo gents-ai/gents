@@ -30,7 +30,7 @@ pub(super) fn seed_runner_node_home(
             "node_name": node_name,
             "node_did": node_did,
             "default_agent_did": default_agent_did,
-            "p2p_transport": "iroh",
+            "p2p_transport": "peer",
             "p2p_peer_id": peer_id,
             "p2p_listen_addresses": [listen_address],
         }))?,

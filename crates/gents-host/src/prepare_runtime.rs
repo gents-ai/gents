@@ -164,7 +164,8 @@ async fn prepare_inner(
     if let Some(state) = &state {
         args.p2p_transport = match state.p2p_transport.as_str() {
             "none" => P2pTransportArg::None,
-            "iroh" => P2pTransportArg::Iroh,
+            // A runtime an earlier release started records its transport as "iroh".
+            "peer" | "iroh" => P2pTransportArg::Peer,
             _ => {
                 return Err(anyhow::Error::from(refusal(
                     RuntimePreparationRefusal::Unsupported,

@@ -52,5 +52,5 @@ pub struct StoredRuntimeState {
 }
 
 fn default_p2p_transport() -> String {
-    "iroh".to_string()
+    "peer".to_string()
 }

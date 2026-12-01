@@ -232,7 +232,7 @@ async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_to
     );
     assert_eq!(
         desktop_init.get("p2pTransport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     let desktop_next_steps = desktop_init
         .get("nextSteps")

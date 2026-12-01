@@ -28,14 +28,15 @@ pub fn parse_env_var_name(value: &str) -> Result<String, String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum P2pTransportArg {
     None,
-    Iroh,
+    /// Direct peer connections, with topics through the hubs it names.
+    Peer,
 }
 
 impl P2pTransportArg {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
-            Self::Iroh => "iroh",
+            Self::Peer => "peer",
         }
     }
 }
@@ -213,7 +214,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = P2pTransportArg::Iroh,
+        default_value_t = P2pTransportArg::Peer,
         help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL"
     )]
     pub p2p_transport: P2pTransportArg,
@@ -270,7 +271,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
-        help = "Maximum pending DAG registrations retained while Bitswap resolves missing links (must be > 0)"
+        help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
     )]
     pub p2p_max_pending_dags: Option<usize>,
     #[arg(
@@ -282,7 +283,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_CONCURRENT_DAG_FETCHES",
-        help = "Maximum concurrent Bitswap DAG fetches while resolving missing links (must be > 0)"
+        help = "Maximum concurrent DAG fetches while resolving missing links (must be > 0)"
     )]
     pub p2p_max_concurrent_dag_fetches: Option<usize>,
     #[arg(

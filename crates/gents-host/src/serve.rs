@@ -1197,7 +1197,7 @@ async fn serve_foreground(
             } else {
                 client.report(&output)?;
             }
-            if args.p2p_transport == P2pTransportArg::Iroh {
+            if args.p2p_transport == P2pTransportArg::Peer {
                 if let Some(admission) = output.get("p2p_admission") {
                     tracing::info!(
                         "P2P admission: pending_dags={} push_tasks={} dag_fetches={} rate_burst={} rate/s={}",
@@ -1440,7 +1440,7 @@ fn resolve_no_key_server_identity(
 }
 
 fn default_p2p_transport() -> String {
-    P2pTransportArg::Iroh.as_str().to_string()
+    P2pTransportArg::Peer.as_str().to_string()
 }
 
 fn resolve_server_key_path(
@@ -1669,7 +1669,7 @@ async fn load_local_server_p2p_status(
             "p2p_connected_peers": [],
             "p2p_admission": admission,
         })),
-        P2pTransportArg::Iroh => {
+        P2pTransportArg::Peer => {
             let p2p = gents_p2p::node_access::operations(node).ok_or_else(|| {
                 anyhow::anyhow!(
                     "P2P transport was requested but is not available on the embedded node"
