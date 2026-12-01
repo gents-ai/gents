@@ -82,7 +82,12 @@ def decide : Conformance.Family BatchInput BatchOutput where
           [ matchedEdit [(0, 2, "ab")], failedEdit, matchedEdit [(1, 3, "X")]
           , matchedEdit [(4, 6, "Z")], matchedEdit [(5, 6, "Q")] ] }
     , { doc := "foobar", edits := [matchedEdit [(0, 3, "foobar")], matchedEdit [(3, 6, "")]] }
-    , { doc := "abcc", edits := [matchedEdit [(0, 2, "abc"), (3, 4, "")]] } ]
+    , { doc := "abcc", edits := [matchedEdit [(0, 2, "abc"), (3, 4, "")]] }
+    , { doc := "abcdef", edits := [matchedEdit [(1, 3, "bc")]] }
+    , { doc := "abcdefghij"
+      , edits :=
+          [ matchedEdit [(0, 2, "X")], matchedEdit [(4, 6, "Y")], matchedEdit [(5, 7, "Z")]
+          , matchedEdit [(1, 3, "W")], matchedEdit [(8, 9, "V")] ] } ]
   model := fun input =>
     match decideBatch input.doc.toList (input.edits.map EditCase.result) with
     | .applied result => { applied := some (String.mk result), refusals := [] }

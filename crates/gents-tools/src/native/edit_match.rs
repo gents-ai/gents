@@ -199,7 +199,9 @@ pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
                 }
                 matched.push((index, splices));
             }
-            _ => refusals.push(Refusal::Failed { index }),
+            EditMatch::NotFound { .. }
+            | EditMatch::Ambiguous { .. }
+            | EditMatch::InvalidRegex { .. } => refusals.push(Refusal::Failed { index }),
         }
     }
     for (position, (first, a)) in matched.iter().enumerate() {
