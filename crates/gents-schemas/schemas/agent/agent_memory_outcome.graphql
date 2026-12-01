@@ -1,0 +1,20 @@
+type AgentMemoryOutcome
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "agent_memory")
+  @index(fields: ["_agentID", "outcome_key"], unique: true)
+  @index(fields: ["agent_did", "_agentID", "attempt_key", "created_at"]) {
+    outcome_key: String @index
+    agent_did: String @index @immutable
+    agent: Agent @immutable @policy(relation: "parent")
+    attempt_key: String @index
+    fixed: JSON
+    missed: JSON
+    passed: Int
+    total: Int
+    note: String
+    provenance: JSON
+    carried_from: String @index
+    source_outcome_key: String
+    request_id: String
+    created_at: DateTime @index(direction: DESC)
+}

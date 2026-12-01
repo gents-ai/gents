@@ -1,5 +1,6 @@
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, META_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
+    SESSION_HISTORY_TOOL_NAME,
 };
 use rapidhash::RapidHashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,6 +89,7 @@ impl ToolSurfaceExplanation {
             && tool_names.iter().any(|name| {
                 name == CONTEXT_BUDGET_TOOL_NAME
                     || name == SESSION_HISTORY_TOOL_NAME
+                    || name == MEMORY_TOOL_NAME
                     || name == DEFRA_QUERY_TOOL_NAME
             })
         {
@@ -404,6 +406,11 @@ fn explain_builtin_reads(
     } else {
         builder.exclude("built_in_read", SESSION_HISTORY_TOOL_NAME);
     }
+    if surface.enable_memory_tool {
+        builder.include_many("built_in_read", [MEMORY_TOOL_NAME.to_string()]);
+    } else {
+        builder.exclude("built_in_read", MEMORY_TOOL_NAME);
+    }
 
     if surface.enable_defra_query {
         builder.include_many("built_in_read", [DEFRA_QUERY_TOOL_NAME.to_string()]);
@@ -472,6 +479,7 @@ fn policy_summary(policy: &ToolPolicySurface) -> BTreeMap<String, Vec<String>> {
         [
             (policy.context_budget, CONTEXT_BUDGET_TOOL_NAME),
             (policy.session_history, SESSION_HISTORY_TOOL_NAME),
+            (policy.memory, MEMORY_TOOL_NAME),
             (policy.include_defra_query(), DEFRA_QUERY_TOOL_NAME),
         ]
         .into_iter()

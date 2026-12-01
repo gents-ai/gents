@@ -1885,6 +1885,7 @@ fn tools_for_package(
             enable_goal_tools: privileged.then_some(true),
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
+            enable_memory_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,
             enable_p2p_mutations: None,
@@ -2238,6 +2239,70 @@ mod inference_seed_tests;
 mod tests {
     use super::*;
     use gents::runtime::embedded::EmbeddedHome;
+
+    #[test]
+    fn default_engineer_and_init_packages_leave_memory_disabled() {
+        for package in [
+            ToolPackageArg::Minimal,
+            ToolPackageArg::Introspection,
+            ToolPackageArg::Readonly,
+            ToolPackageArg::Write,
+            ToolPackageArg::Yolo,
+        ] {
+            let mut tools =
+                tools_for_package("did:key:node", "tools-id", package, None, false, Vec::new());
+            assert_eq!(
+                tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
+                None,
+                "package {package:?} must leave enable_memory_tool unset"
+            );
+            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+                .expect("selection resolves");
+            assert!(
+                !selection.enable_memory_tool,
+                "package {package:?} must resolve enable_memory_tool=false"
+            );
+            let (mailbox_surface, own_target) =
+                engineer_tools(&mut tools, "did:key:node", "did:key:agent", false);
+            assert_eq!(
+                tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
+                None,
+                "engineer_tools must leave enable_memory_tool unset"
+            );
+            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+                .expect("engineer selection resolves");
+            assert!(
+                !selection.enable_memory_tool,
+                "engineer must resolve enable_memory_tool=false by default"
+            );
+            let surface_config =
+                gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
+                    "did:key:agent",
+                    &tools,
+                    &[mailbox_surface],
+                    &[own_target],
+                    &gents_tools::surface::ToolCeiling::readonly(),
+                    Vec::new(),
+                )
+                .expect("engineer surface config resolves");
+            assert!(!surface_config.memory_tool_requested());
+            let surface = surface_config.resolve_with_agent_tools_for_runtime_availability(
+                gents_tools::surface::RuntimeToolAvailability::from_online_mcp_services(Vec::<
+                    String,
+                >::new(
+                )),
+                gents_documents::AgentToolConfig::default(),
+            );
+            assert!(
+                !surface
+                    .tool_names()
+                    .iter()
+                    .any(|name| name == gents_protocol::tool_names::MEMORY_TOOL_NAME),
+                "default engineer must not expose memory tool: {:?}",
+                surface.tool_names()
+            );
+        }
+    }
 
     #[test]
     fn the_database_and_context_preset_is_labelled_by_what_it_grants() {

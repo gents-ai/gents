@@ -191,6 +191,9 @@ impl ConfigCommandTool {
             }
         }
         out.push_str(HELP_GRAMMAR);
+        if self.memory_enabled {
+            out.push_str("\nExperience: see memory attempt help.");
+        }
         out
     }
 }

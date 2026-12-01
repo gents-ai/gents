@@ -159,9 +159,21 @@ node-wide, so document ACP decides which documents that reaches: the native
 owner, which is the creating Agent, holds delete on its own Goal rows
 (`goal_creator_deletes_its_goal`), while another session Agent does not. The
 goal-create source is the only grant, so disabling goal creation withdraws it.
-P2P pairing mutations likewise carry `delete-document` (decision): revoking a pairing deletes the Agent-owned overlay, and document
-ACP limits that to the overlay's native owner, so another Agent's overlay is
-unreachable (`pairing_overlay_delete_is_owner_scoped`). It is the only
+The memory tool carries no node operation (decision, operator;
+`memory_adds_no_operation_source`). `forget` is a tombstone: the Agent sets
+`forgotten_at` on a fact it owns, an update its baseline `update-document` and
+document ACP admit (`AgentMemoryAccess.the_agent_controls_its_memory`); search,
+list and recall skip a forgotten fact, and remembering the same text again
+clears the tombstone. Deleting memory rows stays with the Agent's
+`session_admin` holders (`AgentMemoryAccess.memory_delete_is_owner_or_session_admin`).
+A memory `delete-document` source made an Agent's own self-config edit after a
+dangling write fail in native delegation before Gents refused it, and could
+hide the `p2p-pairing` source from the pairing overlay check. External premise
+(the pinned DefraDB revision): NAC explain reports one source path per
+permission, the shortest found breadth first. P2P pairing mutations carry
+`delete-document` (decision): revoking a pairing deletes the Agent-owned
+overlay, and document ACP limits that to the overlay's native owner, so another
+Agent's overlay is unreachable (`pairing_overlay_delete_is_owner_scoped`). It is the only
 permission that source adds (`p2p_pairing_grants_only_delete_document`). There
 is no per-collection pairing grant, so an Agent holding P2P mutation may pair
 any collection `ScopeTemplates.decideAppCollection` admits. Withdrawing the
@@ -324,6 +336,12 @@ theorem p2p_pairing_grants_only_delete_document (surface : ToolPolicy.Surface)
     permission = "delete-document" := by
   simp [toolOperationSources] at granted
   exact granted.2
+
+/-- Enabling the memory tool changes no node operation source, so it grants no
+Agent a node-wide `delete-document`. -/
+theorem memory_adds_no_operation_source (surface : ToolPolicy.Surface) (packInstall : Bool) :
+    toolOperationSources { surface with memory := true } packInstall =
+      toolOperationSources { surface with memory := false } packInstall := rfl
 
 theorem p2p_pairing_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
     (permitted : (surface.p2pRead && surface.p2pMutate) = true) :

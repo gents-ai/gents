@@ -17,6 +17,8 @@ mod fork_invariants;
 mod interrupt_latch_contention;
 #[path = "e2e_runtime/interrupt_partial_output.rs"]
 mod interrupt_partial_output;
+#[path = "e2e_runtime/memory_recall.rs"]
+mod memory_recall;
 #[path = "e2e_runtime/own_tools_rebinding.rs"]
 mod own_tools_rebinding;
 #[path = "e2e_runtime/provider_fixture_redaction.rs"]
