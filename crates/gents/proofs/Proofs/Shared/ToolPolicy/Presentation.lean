@@ -35,10 +35,19 @@ def admissionDecision (granted hidden : Bool) (origin : Origin) : AdmissionDecis
   | .provider => if granted && hidden then .hidden else .allowed
   | .composition => if granted then .allowed else .unavailable
 
-/-- The tools a model needs to reach every other one: hiding them would leave
-no way to call what is hidden or to repair the configuration. -/
+/-- The tools a model keeps directly on Turn 0: `script` is the composition
+gateway that reaches every hidden tool, `load_skill` loads skills on demand,
+`process` manages background processes, and `agent` delegates to subagents.
+`config` is not a gateway because `effectiveHidden` guarantees
+`nothing_hidden_without_script`: whenever `script` is absent, `config` and
+every other granted tool are shown directly so configuration can always be
+repaired.
+
+Decision (owner): keep `script`, `load_skill`, `process`, and `agent`
+unhideable gateways while allowing `config` to live inside `script` by default
+so programmatic multi-step configuration runs cleanly in one turn. -/
 def isGateway (name : String) : Bool :=
-  ["script", "config", "load_skill", "process"].contains name
+  ["script", "load_skill", "process", "agent"].contains name
 
 /-- A listed tool is hidden only while `script`, the way left to call it, is
 on the built surface. When `script` is not selected, or a ceiling removed it,
@@ -53,12 +62,20 @@ def configurationValid (hidesOthers scriptSelected hidesGateway : Bool) : Bool :
 
 /-- The tools hidden by default once `script` can reach them.
 
-Decision (owner): `charts`, `data_tables`, `browser_exec`, `p2p`, `web_crawl`
-and `provider_limits` carry large definitions the Engineer is granted, sent
-with every request, and few requests use them; the model reaches them through
-`script`, which lists, describes and calls them. -/
+Decision (owner): hide platform, datastore, search, messaging, and pack tools
+by default once `script` is wired, leaving only the 8 core direct Turn-0 tools
+(`read_file`, `write_file`, `edit_file`, `bash_unrestricted`/`bash`, `agent`,
+`process`, `script`, `load_skill`) on the provider's direct tool list. Hidden
+tools remain on the granted surface and are discovered and composed through
+`script`; an operator can hoist any of them directly by removing it from
+`hidden_tool_names` (`wiring_keeps_the_operator_choice`), and without `script`
+every granted tool is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
-  ["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits"].contains name
+  [ "config", "grep", "glob", "list_files",
+    "schema", "query", "write",
+    "sessions", "goal", "mailbox", "memory",
+    "web_search", "web_fetch", "web_crawl", "browser_exec",
+    "charts", "data_tables", "p2p", "provider_limits" ].contains name
 
 /-- Whether a wiring that changes a Tools document leaves one tool listed in
 `hidden_tool_names`. `selected` is whether the document selects the tool and
@@ -78,7 +95,11 @@ def listedAfterWiring
   scriptAfter && (listed || (defaultHidden && selectedAfter && !(selectedBefore && scriptBefore)))
 
 theorem defaults_are_not_gateways :
-    (["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits"].all fun name =>
+    ([ "config", "grep", "glob", "list_files",
+       "schema", "query", "write",
+       "sessions", "goal", "mailbox", "memory",
+       "web_search", "web_fetch", "web_crawl", "browser_exec",
+       "charts", "data_tables", "p2p", "provider_limits" ].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
 

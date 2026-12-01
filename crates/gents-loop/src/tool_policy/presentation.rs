@@ -36,7 +36,7 @@ pub fn admit(
 
 /// Lean `ToolPresentation.isGateway`.
 pub fn is_gateway(name: &str) -> bool {
-    matches!(name, "script" | "config" | "load_skill" | "process")
+    matches!(name, "script" | "load_skill" | "process" | "agent")
 }
 
 /// Lean `ToolPresentation.effectiveHidden`.
@@ -62,7 +62,25 @@ pub fn script_hint(hidden: &[String]) -> String {
 pub fn default_hidden(name: &str) -> bool {
     matches!(
         name,
-        "charts" | "data_tables" | "browser_exec" | "p2p" | "web_crawl" | "provider_limits"
+        "config"
+            | "grep"
+            | "glob"
+            | "list_files"
+            | "schema"
+            | "query"
+            | "write"
+            | "sessions"
+            | "goal"
+            | "mailbox"
+            | "memory"
+            | "web_search"
+            | "web_fetch"
+            | "web_crawl"
+            | "browser_exec"
+            | "charts"
+            | "data_tables"
+            | "p2p"
+            | "provider_limits"
     )
 }
 
