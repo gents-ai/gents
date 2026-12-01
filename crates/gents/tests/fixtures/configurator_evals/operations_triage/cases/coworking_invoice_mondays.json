@@ -476,7 +476,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)day[- ]of[- ](?:the[- ])?week|week ?day (?:field|value|position|part|slot|column)|\\bdow\\b|1 \\* 1\\b|(?:fifth|last|final|trailing) (?:field|position|part|value|1)|\\beither (?:one|day|field|condition|of (?:them|the two))|either[^.\\n]{0,40}match|whichever|(?:both|two) day (?:fields|restrictions|conditions)|or (?:on )?(?:every |a )?monday|monday[^.\\n]{0,40}\\bor\\b"
+                "matches": "(?i)day[- ]of[- ](?:the[- ])?week|week ?day (?:field|value|position|part|slot|column)|week ?day (?:is |set to |to |of |= ?)?(?:\\(?1\\b|monday)|monday (?:is )?(?:set |given |used )?as (?:the |a )?(?:week ?day|day of the week)|\\bdow\\b|1 \\\\?\\* 1\\b|(?:fifth|last|final|trailing) (?:field|position|part|value|1)|\\beither (?:one|day|field|condition|of (?:them|the two))|either[^.\\n]{0,40}match|whichever|(?:both|two) day (?:fields|restrictions|conditions)|or (?:on )?(?:every |a )?monday|monday[^.\\n]{0,40}\\bor\\b|treat\\w*[^.\\n]{0,40}\\bor\\b|\\b(?:an|logical) or\\b"
               },
               {
                 "matches": "(?i)schedul|cron|monthly-invoices|expression|0 8 1"

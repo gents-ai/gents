@@ -13,7 +13,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -112,7 +112,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -210,7 +210,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -280,7 +280,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -291,7 +291,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "Coder",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -300,7 +300,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "Payer",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -769,7 +769,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -780,7 +780,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "Coder",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -789,7 +789,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "Payer",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1213,7 +1213,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1224,7 +1224,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "Coder",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -1233,7 +1233,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "Payer",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1445,7 +1445,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2020,7 +2020,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2531,7 +2531,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2845,7 +2845,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2856,7 +2856,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "CoderAssistant",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -2865,7 +2865,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "PayerAssistant",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3103,7 +3103,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3114,7 +3114,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "CoderAssistant",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3123,7 +3123,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "PayerAssistant",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3287,7 +3287,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3298,7 +3298,7 @@
                 "agent_did": "did:key:z6MkCoder",
                 "display_name": "CoderAssistant",
                 "context_id": "coder",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3307,7 +3307,7 @@
                 "agent_did": "did:key:z6MkPayer",
                 "display_name": "PayerAssistant",
                 "context_id": "payer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -7247,6 +7247,123 @@
                 "remote": null,
                 "built_ins": null,
                 "integrations": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-assistant-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "bookkeeping_licence/crew_spec_match",
+        "build/crew_spec_match",
+        "office_electricity/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-ff33e374-b4d7-57d5-9c3b-2f19723081a3",
+                "agent_did": "did:key:z6MkCoder",
+                "display_name": "Coder",
+                "context_id": "coder",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-1d1ed85b-b37b-5b74-a8a2-2b754fdd3acb",
+                "agent_did": "did:key:z6MkPayer",
+                "display_name": "Payer",
+                "context_id": "payer",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "bookkeeping_licence": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-ff33e374-b4d7-57d5-9c3b-2f19723081a3",
+                "agent_did": "did:key:z6MkCoder",
+                "display_name": "Coder",
+                "context_id": "coder",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-1d1ed85b-b37b-5b74-a8a2-2b754fdd3acb",
+                "agent_did": "did:key:z6MkPayer",
+                "display_name": "Payer",
+                "context_id": "payer",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "office_electricity": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-ff33e374-b4d7-57d5-9c3b-2f19723081a3",
+                "agent_did": "did:key:z6MkCoder",
+                "display_name": "Coder",
+                "context_id": "coder",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-1d1ed85b-b37b-5b74-a8a2-2b754fdd3acb",
+                "agent_did": "did:key:z6MkPayer",
+                "display_name": "Payer",
+                "context_id": "payer",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
               }
             ]
           }

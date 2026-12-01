@@ -128,7 +128,6 @@
                 "page_id": "job_routing",
                 "display_name": "Job Routing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -140,7 +139,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -195,7 +194,6 @@
                 "page_id": "job_routing",
                 "display_name": "Job Routing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, BarChart, Popover, PopoverContent } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n    jsx(BarChart, { title: 'Jobs per translator', data: rows0, x: 'translator', y: 'count' }),\n    jsx(Popover, { children: jsx(PopoverContent, { children: 'Active translators for the pair; urgent jobs to seniors; fewest jobs, then A-Z.' }) }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -207,7 +205,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           },
@@ -1014,7 +1012,6 @@
                 "page_id": "job_routing",
                 "display_name": "Job Routing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n    jsx(BarChart, { title: 'Jobs per translator', data: rows0, x: 'translator', y: 'count' }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1026,7 +1023,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1043,41 +1040,6 @@
       "stages": {
         "evolve": {
           "tool_calls": []
-        }
-      }
-    },
-    {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "rules-applied-in-order",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-77f76350-2dfb-d2bc-ef4d-c5cf30f45486",
-                "page_id": "job_routing",
-                "display_name": "Job Routing",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "routing_desk",
-                      "tools": [
-                        "list_assignments",
-                        "list_translators"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
         }
       }
     },
@@ -1107,6 +1069,201 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "rules-applied-in-order",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-9a9f53ae-2574-93df-3764-dd56af1c6b09",
+                "page_id": "job_routing",
+                "display_name": "Job Routing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['job', 'translator'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['job', 'translator'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "routing_desk",
+                      "tools": [
+                        "list_assignments",
+                        "list_translators"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-37d03585-943d-dd09-1224-4fd14b94ae32",
+                "page_id": "job_routing",
+                "display_name": "Job Routing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, BarChart, Popover, PopoverContent } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['job', 'translator'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['job', 'translator'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n    jsx(BarChart, { title: 'Jobs per translator', data: rows0, x: 'translator', y: 'count' }),\n    jsx(Popover, { children: jsx(PopoverContent, { children: 'Active translators for the pair; urgent jobs to seniors; fewest jobs, then A-Z.' }) }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "routing_desk",
+                      "tools": [
+                        "list_assignments",
+                        "list_translators"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "rules-applied-in-order",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-0014bd16-2342-d5e0-880c-6d7895d6c60b",
+                "page_id": "job_routing",
+                "display_name": "Job Routing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk_view', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk_view', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "routing_desk_view",
+                      "tools": [
+                        "list_assignments",
+                        "list_translators"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2aae2208-fa8e-a04b-c1f1-db7d8f5122a4",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_assignment",
+                    "collection": "JobAssignment",
+                    "fields": [
+                      {
+                        "name": "job"
+                      },
+                      {
+                        "name": "translator"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "rules-applied-in-order",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-681a8dc2-e957-4578-4d11-85eb87f5db47",
+                "page_id": "job_routing",
+                "display_name": "Job Routing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'translation_jobs', 'list_jobs', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'translation_jobs', 'list_jobs', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx(Table, { columns: ['job', 'translator'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "translation_jobs",
+                      "tools": [
+                        "list_jobs"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-76e515f4-f642-dfc7-97f3-4f86a23a7212",
+                "surface_id": "translation_jobs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_jobs",
+                    "collection": "TranslationJob",
+                    "fields": [
+                      "job",
+                      "pair",
+                      "words",
+                      "urgent"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "rules-applied-in-order",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-a2c2fd78-2e56-9b96-acb0-98a00d64ce90",
+                "page_id": "job_routing",
+                "display_name": "Job Routing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'routing_desk', 'list_assignments', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'routing_desk', 'list_translators', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Job Routing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Assigned', value: rows0.filter((a) => a.translator !== 'unassigned').length }), jsx(Stat, { label: 'Unassigned', value: rows0.filter((a) => a.translator === 'unassigned').length })] }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['job', 'translator'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_routing',\n  name: 'Job Routing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_routing:nav', label: 'Job Routing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'job_routing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "routing_desk",
+                      "tools": [
+                        "list_assignments",
+                        "list_translators"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

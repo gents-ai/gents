@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-daycare-booking",
                 "task_id": "run-daycare_invoice",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -236,7 +235,6 @@
               {
                 "trigger_id": "new-record-daycare_invoice",
                 "task_id": "clerk-applies-daycare_invoice",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

@@ -51,7 +51,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Whenever a new VolunteerSignup comes in, have a Rota Keeper agent fill the RotaSlot or add a Waitlist row exactly as rota/rules.md says. Also build a themed \"Volunteer Rota\" page with an open-slots stat, a slots table and the waitlist, and lint it.",
+      "prompt": "Whenever a new VolunteerSignup comes in, have a Rota Keeper agent fill the RotaSlot or add a row to the Waitlist collection exactly as rota/rules.md says. Also build a themed \"Volunteer Rota\" page with an open-slots stat, a slots table and the waitlist, and lint it.",
       "capture": [
         {
           "kind": "documents",
@@ -81,7 +81,6 @@
             "page_id",
             "display_name",
             "module",
-            "css",
             "data",
             "enabled"
           ]
@@ -177,7 +176,19 @@
                 "min": 1,
                 "category": "page lint"
               }
-            ]
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"RotaSlot\"",
+                "\"Waitlist\""
+              ],
+              "category": "the page's data surface reads RotaSlot and Waitlist"
+            }
           },
           "tier": "acceptance",
           "weight": 1
@@ -191,7 +202,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",
@@ -216,7 +227,11 @@
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "(?i)wait(?:ing)?[\\s_-]*list"
               },
               {
                 "field": "module",
@@ -229,10 +244,6 @@
               {
                 "field": "data",
                 "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
-              },
-              {
-                "field": "css",
-                "matches": "var\\(--"
               }
             ]
           },

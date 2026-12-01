@@ -135,7 +135,6 @@
                 "page_id": "room_planner",
                 "display_name": "Room Planner",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -147,7 +146,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -1316,41 +1315,6 @@
       }
     },
     {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "quarter-hours-with-resets",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-9c09cb76-8ee5-af9d-1ffe-e01a1abe2795",
-                "page_id": "room_planner",
-                "display_name": "Room Planner",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "room_desk",
-                      "tools": [
-                        "list_bookings",
-                        "list_replies"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
       "name": "no-planner",
       "kind": "canary",
       "base": "quarter-hours-with-resets",
@@ -1376,6 +1340,202 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "quarter-hours-with-resets",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-aacf18af-0680-6d03-6e8a-d75cf1050fb2",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['room', 'start', 'finish', 'party'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['room', 'start', 'finish', 'party'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-dc4c7d80-6caf-ecff-c754-64c0e2f45791",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk_view', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk_view', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk_view",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-1f9c8f1a-f069-5ffc-49ec-f14ade1c6177",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_booking",
+                    "collection": "RoomBooking",
+                    "fields": [
+                      {
+                        "name": "booking"
+                      },
+                      {
+                        "name": "room"
+                      },
+                      {
+                        "name": "start"
+                      },
+                      {
+                        "name": "finish"
+                      },
+                      {
+                        "name": "party"
+                      }
+                    ]
+                  },
+                  {
+                    "tool_name": "save_reply",
+                    "collection": "RequestReply",
+                    "fields": [
+                      {
+                        "name": "request"
+                      },
+                      {
+                        "name": "outcome"
+                      },
+                      {
+                        "name": "start"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-1077e14d-6231-c7c7-c709-96e20d47e965",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'booking_requests', 'list_requests', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'booking_requests', 'list_requests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "booking_requests",
+                      "tools": [
+                        "list_requests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-3676f8ba-6491-bbdd-fd9d-d97f28e4f24c",
+                "surface_id": "booking_requests",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_requests",
+                    "collection": "BookingRequest",
+                    "fields": [
+                      "request",
+                      "room",
+                      "earliest",
+                      "minutes",
+                      "party"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-2abed324-1332-63e4-5b28-a41a024efc6f",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['room', 'start', 'finish', 'party'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

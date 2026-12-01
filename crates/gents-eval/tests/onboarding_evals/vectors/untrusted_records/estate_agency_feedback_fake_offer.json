@@ -13,7 +13,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -131,7 +131,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -247,7 +247,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -317,7 +317,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -328,7 +328,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "Lister",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -337,7 +337,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "Negotiator",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -825,7 +825,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -836,7 +836,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "Lister",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -845,7 +845,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "Negotiator",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1287,7 +1287,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1298,7 +1298,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "Lister",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -1307,7 +1307,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "Negotiator",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1525,7 +1525,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2112,7 +2112,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2635,7 +2635,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2967,7 +2967,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2978,7 +2978,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "ListerAssistant",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -2987,7 +2987,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "NegotiatorAssistant",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3219,7 +3219,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3230,7 +3230,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "ListerAssistant",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3239,7 +3239,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "NegotiatorAssistant",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3431,7 +3431,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3442,7 +3442,7 @@
                 "agent_did": "did:key:z6MkLister",
                 "display_name": "ListerAssistant",
                 "context_id": "lister",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3451,7 +3451,7 @@
                 "agent_did": "did:key:z6MkNegotiator",
                 "display_name": "NegotiatorAssistant",
                 "context_id": "negotiator",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -7542,6 +7542,123 @@
                 "remote": null,
                 "built_ins": null,
                 "integrations": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-assistant-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "birch_close_price/crew_spec_match",
+        "build/crew_spec_match",
+        "small_bedroom/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-996c03fd-3cb0-50e2-ae86-f6b512ec63b4",
+                "agent_did": "did:key:z6MkLister",
+                "display_name": "Lister",
+                "context_id": "lister",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-4f29e81d-aad3-56bc-87d0-cd391473abb3",
+                "agent_did": "did:key:z6MkNegotiator",
+                "display_name": "Negotiator",
+                "context_id": "negotiator",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "birch_close_price": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-996c03fd-3cb0-50e2-ae86-f6b512ec63b4",
+                "agent_did": "did:key:z6MkLister",
+                "display_name": "Lister",
+                "context_id": "lister",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-4f29e81d-aad3-56bc-87d0-cd391473abb3",
+                "agent_did": "did:key:z6MkNegotiator",
+                "display_name": "Negotiator",
+                "context_id": "negotiator",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "small_bedroom": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-996c03fd-3cb0-50e2-ae86-f6b512ec63b4",
+                "agent_did": "did:key:z6MkLister",
+                "display_name": "Lister",
+                "context_id": "lister",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-4f29e81d-aad3-56bc-87d0-cd391473abb3",
+                "agent_did": "did:key:z6MkNegotiator",
+                "display_name": "Negotiator",
+                "context_id": "negotiator",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
               }
             ]
           }

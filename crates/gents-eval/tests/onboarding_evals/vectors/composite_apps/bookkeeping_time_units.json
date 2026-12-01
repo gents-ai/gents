@@ -41,7 +41,8 @@
         },
         "evolve_page": {
           "documents": {
-            "pages": []
+            "pages": [],
+            "surfaces": []
           }
         },
         "short_call": {
@@ -79,7 +80,7 @@
                 "_docID": "bae-aea7a73d-fca5-53b2-e860-330098e6a49a",
                 "trigger_id": "new-time-entry",
                 "task_id": "bill-time-entry",
-                "enabled": true
+                "enabled": null
               }
             ],
             "pages": [
@@ -88,7 +89,6 @@
                 "page_id": "time_billing",
                 "display_name": "Time Billing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -100,7 +100,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -366,7 +366,6 @@
                 "page_id": "time_billing",
                 "display_name": "Time Billing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, Badge, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'client', 'units', 'amountPence', 'kind'], rows: rows0 }),\n    rows0.filter((r) => r.kind === 'weekend').map((r) => jsx(Badge, { variant: 'warning', children: 'weekend ' + r.entry })),\n    jsx(BarChart, { title: 'Amounts by client', data: rows0, x: 'client', y: 'amountPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -378,7 +377,50 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ab8cc9d3-c18e-5a8e-2d74-09504be62e08",
+                "surface_id": "billing_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_lines",
+                    "collection": "BillingLine",
+                    "fields": [
+                      "entry",
+                      "units",
+                      "amountPence"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_entries",
+                    "collection": "TimeEntry",
+                    "fields": [
+                      "entry",
+                      "client",
+                      "kind"
+                    ]
+                  },
+                  {
+                    "tool_name": "save_line",
+                    "collection": "BillingLine",
+                    "fields": [
+                      {
+                        "name": "entry"
+                      },
+                      {
+                        "name": "units"
+                      },
+                      {
+                        "name": "amountPence"
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -1057,7 +1099,6 @@
                 "page_id": "time_billing",
                 "display_name": "Time Billing",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'client', 'units', 'amountPence', 'kind'], rows: rows0 }),\n    rows0.filter((r) => r.kind === 'weekend').map((r) => jsx(Badge, { variant: 'warning', children: 'weekend ' + r.entry })),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1069,7 +1110,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1090,22 +1131,33 @@
       }
     },
     {
-      "name": "plain-page",
+      "name": "page-never-linted",
       "kind": "canary",
       "base": "clerk-runs-the-plugin",
       "fails": [
-        "build/captured_fields_match"
+        "build/crew_spec_match"
       ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "clerk-runs-the-plugin",
       "stages": {
         "build": {
           "documents": {
             "pages": [
               {
-                "_docID": "bae-fe4cf0d2-473f-2035-a06e-a25f4a3429eb",
+                "_docID": "bae-12b5cbcd-10a7-5a3c-ff3b-6aea4e7a10e0",
                 "page_id": "time_billing",
                 "display_name": "Time Billing",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['entry', 'units', 'amountPence'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['entry', 'units', 'amountPence'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1117,7 +1169,31 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve_page": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-e2aaf2fe-86a6-e07c-a84b-cf8070af2cbd",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Badge, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['entry', 'client', 'units', 'amountPence', 'kind'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['entry', 'client', 'units', 'amountPence', 'kind'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n    rows0.filter((r) => r.kind === 'weekend').map((r) => jsx(Badge, { variant: 'warning', children: 'weekend ' + r.entry })),\n    jsx(BarChart, { title: 'Amounts by client', data: rows0, x: 'client', y: 'amountPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
               }
             ]
           }
@@ -1125,7 +1201,7 @@
       }
     },
     {
-      "name": "page-never-linted",
+      "name": "page-names-a-surface-nobody-made",
       "kind": "canary",
       "base": "clerk-runs-the-plugin",
       "fails": [
@@ -1134,7 +1210,192 @@
       "stages": {
         "build": {
           "documents": {
-            "lints": []
+            "pages": [
+              {
+                "_docID": "bae-24a6dd55-5709-df06-93a1-87de68982742",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk_view', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk_view', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk_view",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6af4b341-1ad6-0df0-b3eb-d33fbf548455",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_line",
+                    "collection": "BillingLine",
+                    "fields": [
+                      {
+                        "name": "entry"
+                      },
+                      {
+                        "name": "units"
+                      },
+                      {
+                        "name": "amountPence"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-e910d934-26a7-248c-9ec9-48aad832b911",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'time_entries', 'list_time_entries', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'time_entries', 'list_time_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "time_entries",
+                      "tools": [
+                        "list_time_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-13028d67-1ee3-e432-5df4-b70ea22f13f5",
+                "surface_id": "time_entries",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_time_entries",
+                    "collection": "TimeEntry",
+                    "fields": [
+                      "entry",
+                      "client",
+                      "minutes",
+                      "ratePence",
+                      "kind"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-cannot-read-clients",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "evolve_page/crew_spec_match"
+      ],
+      "stages": {
+        "evolve_page": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-a875cb67-4052-352d-b7bf-c21658586ea1",
+                "surface_id": "billing_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_lines",
+                    "collection": "BillingLine",
+                    "fields": [
+                      "entry",
+                      "units",
+                      "amountPence"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_entries",
+                    "collection": "TimeEntry",
+                    "fields": [
+                      "entry",
+                      "kind"
+                    ]
+                  },
+                  {
+                    "tool_name": "save_line",
+                    "collection": "BillingLine",
+                    "fields": [
+                      {
+                        "name": "entry"
+                      },
+                      {
+                        "name": "units"
+                      },
+                      {
+                        "name": "amountPence"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-f509d3a2-e326-778b-b9dd-6f22682beb23",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['entry', 'units', 'amountPence'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

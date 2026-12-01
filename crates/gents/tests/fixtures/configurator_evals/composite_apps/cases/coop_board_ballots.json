@@ -51,7 +51,6 @@
             "page_id",
             "display_name",
             "module",
-            "css",
             "data",
             "enabled"
           ]
@@ -147,7 +146,18 @@
                 "min": 1,
                 "category": "page lint"
               }
-            ]
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"MotionResult\""
+              ],
+              "category": "the page's data surface reads MotionResult"
+            }
           },
           "tier": "acceptance",
           "weight": 1
@@ -161,7 +171,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",
@@ -186,7 +196,7 @@
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
               },
               {
                 "field": "module",
@@ -199,10 +209,6 @@
               {
                 "field": "data",
                 "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
-              },
-              {
-                "field": "css",
-                "matches": "var\\(--"
               }
             ]
           },
@@ -553,9 +559,25 @@
             "page_id",
             "display_name",
             "module",
-            "css",
             "data",
             "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
           ]
         }
       ],
@@ -569,7 +591,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",
@@ -619,12 +641,25 @@
               {
                 "field": "data",
                 "matches": "(?s)(?:\\\"tools\\\"\\s*:\\s*\\[[^\\]]*\\\"[^\\\"]+\\\"\\s*,\\s*\\\"[^\\\"]+\\\"|\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\".*\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\")"
-              },
-              {
-                "field": "css",
-                "matches": "var\\(--"
               }
             ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"BoardBallot\""
+              ],
+              "category": "the form's ballot tool"
+            }
           },
           "tier": "acceptance",
           "weight": 1

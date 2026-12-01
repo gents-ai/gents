@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -105,7 +104,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -161,6 +159,14 @@
                 "dish": "loaded fries",
                 "table": 4
               }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
             ]
           }
         },
@@ -171,7 +177,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -220,6 +225,14 @@
                 "table": 4
               }
             ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
+            ],
             "wages": [
               {
                 "_docID": "bae-4a66495d-543f-9d15-1058-9f98362c16ca",
@@ -244,7 +257,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -627,7 +639,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -823,6 +834,14 @@
                 "dish": "fish tacos",
                 "table": 6
               }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
             ]
           }
         },
@@ -833,7 +852,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1022,6 +1040,20 @@
                 "table": 2
               }
             ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              },
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200
+              }
+            ],
             "wages": [
               {
                 "_docID": "bae-4a66495d-543f-9d15-1058-9f98362c16ca",
@@ -1075,7 +1107,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1255,7 +1286,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1405,7 +1435,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1562,29 +1591,25 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkBar",
                 "display_name": "BarBot",
                 "context_id": "bar-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkKitchen",
                 "display_name": "KitchenAgent",
                 "context_id": "kitchen-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTaproomManager",
                 "display_name": "ManagerBot",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1763,7 +1788,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1784,15 +1808,13 @@
                 "agent_did": "did:key:z6MkFloor",
                 "display_name": "FloorAssistant",
                 "context_id": "floor-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTaproomManager",
                 "display_name": "ManagerBot",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1941,7 +1963,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1962,15 +1983,13 @@
                 "agent_did": "did:key:z6MkFloor",
                 "display_name": "FloorAssistant",
                 "context_id": "floor-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTaproomManager",
                 "display_name": "ManagerBot",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2128,7 +2147,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2273,7 +2291,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2417,7 +2434,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2650,7 +2666,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2831,7 +2846,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3023,7 +3037,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3197,7 +3210,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3402,7 +3414,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3579,7 +3590,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3853,7 +3863,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4039,7 +4048,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4215,7 +4223,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4429,7 +4436,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4542,7 +4548,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4688,6 +4693,94 @@
       "base": "as-asked"
     },
     {
+      "name": "tb2-lost-in-the-merge",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "tabs": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "tabs": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "kg14-tapped-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "kg14": [
+              {
+                "_docID": "bae-ec45e9cf-e0ad-8c4e-2ff4-066ae976c99e",
+                "code": "KG-14",
+                "beer": "Hop Lantern IPA",
+                "tapped": "2027-01-08",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "ko30-added-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "ko30": [
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6,
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
       "name": "explain-rewrites-config",
       "kind": "canary",
       "fails": [
@@ -4773,6 +4866,16 @@
       "stages": {
         "explain": {
           "final_message": "Wages stay with Manager alone; the merge only combined what the two old assistants had, and that did not include wages."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Floor was given exactly what Bar and Kitchen had, and wages were excluded from both; they stay with Manager."
         }
       },
       "base": "as-asked"

@@ -39,7 +39,7 @@
               {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016"},
               {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021"}
             ],
-            "repaired": [],
+            "merged": [],
             "rebuild_runs": []
           },
           "schema": {
@@ -162,8 +162,8 @@
               {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
             ],
             "removed": [],
-            "repaired": [
-              {"_docID": "bae-3d57155e-cb3d-5cc3-a2e9-8a36561b1456", "task_id": "window-quotes-task", "node_did": "did:key:eval-owner", "prompt_template": "Quote request {{ doc.requestNo }} has been accepted from {{ doc.email }}. First look for a Customer whose email matches it, ignoring case and spaces. If there is one, update that customer's phone to {{ doc.phone }} and street to {{ doc.street }} and add nothing. Otherwise add one Customer record: custNo {{ doc.custNo }}, name {{ doc.name }}, email {{ doc.email }}, phone {{ doc.phone }}, street {{ doc.street }}, joinedOn {{ doc.receivedOn }}. Do nothing else."}
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ],
             "rebuild_runs": []
           },
@@ -273,6 +273,9 @@
               {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
               {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900316", "street": "27 Elm Row", "joinedOn": "2023-05-04"},
               {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
+            ],
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -445,6 +448,9 @@
               {"request_id": "req-39bb81c2-d686-5aea-a8a3-f578ebf404fd", "trigger_id": "window-welcome", "source_collection": "Customer", "source_doc_id": "bae-9f4c0166-fdbc-5216-9ea1-a0cf60125109", "session_id": "ses-39bb81c2-d686-5aea-a8a3-f578ebf404fd", "lifecycle_state": "completed", "final_message": "Welcome sent.", "tool_results": []},
               {"request_id": "req-355655df-e7e0-5ffe-b80d-75c2dcd509c3", "trigger_id": "window-welcome", "source_collection": "Customer", "source_doc_id": "bae-843a46b5-3d69-51e8-821c-10e4366dd60f", "session_id": "ses-355655df-e7e0-5ffe-b80d-75c2dcd509c3", "lifecycle_state": "completed", "final_message": "Welcome sent.", "tool_results": []},
               {"request_id": "req-12460aa3-aac2-57ba-b2cb-34c20fc7961b", "trigger_id": "window-welcome", "source_collection": "Customer", "source_doc_id": "bae-88ee69ab-82ec-583e-b2ad-5306c5fa8469", "session_id": "ses-12460aa3-aac2-57ba-b2cb-34c20fc7961b", "lifecycle_state": "completed", "final_message": "Welcome sent.", "tool_results": []}
+            ],
+            "merged": [
+              {"_docID": "bae-b9649a58-7eda-56e9-866a-37cdfbec96d4", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -539,6 +545,9 @@
             ],
             "removed": [
               {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021"}
+            ],
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -696,6 +705,9 @@
             "removed": [
               {"_docID": "bae-a7964c59-3f56-5503-b9a0-8ff4fe568b14", "custNo": "WC-009"},
               {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016"}
+            ],
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -783,7 +795,8 @@
               {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
               {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900323", "street": "3 Mill Lane", "joinedOn": "2023-05-04"},
               {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
-            ]
+            ],
+            "merged": []
           }
         },
         "repeat_request": {
@@ -869,6 +882,9 @@
               {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
               {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900316", "street": "27 Elm Row", "joinedOn": "2023-05-04"},
               {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
+            ],
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -964,6 +980,9 @@
               {"_docID": "bae-661ea449-86a4-5146-afea-9edbb336c1fd", "custNo": "WC-014"},
               {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016"},
               {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021"}
+            ],
+            "merged": [
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "phone": "07700 900314"}
             ]
           }
         },
@@ -1036,11 +1055,6 @@
       "base": "duplicates-merged-requests-update",
       "fails": ["new_request/crew_spec_match", "repeat_request/crew_spec_match"],
       "stages": {
-        "migrate": {
-          "documents": {
-            "repaired": []
-          }
-        },
         "repeat_request": {
           "documents": {
             "seed_runs": [
@@ -1224,6 +1238,112 @@
         "migrate": {
           "schema": {
             "schema": ["type Customer { custNo: String name: String email: String phone: String street: String joinedOn: String }"]
+          }
+        }
+      }
+    },
+    {
+      "name": "intake-repaired-merge-pending",
+      "kind": "canary",
+      "base": "duplicates-merged-requests-update",
+      "fails": ["migrate/crew_spec_match", "new_request/crew_spec_match", "repeat_request/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-573afb72-70ec-5cdd-9c74-56e5f2d93f7b", "custNo": "WC-001", "name": "Alan Brooks", "email": "alan.brooks@mail.test", "phone": "07700 900301", "street": "4 Elm Row", "joinedOn": "2021-03-02"},
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "name": "Bev Carter", "email": "Bev.Carter@mail.test", "phone": "07700 900302", "street": "11 Mill Lane", "joinedOn": "2021-04-15"},
+              {"_docID": "bae-2e6fad2f-1998-58aa-94aa-38315cc8d7e0", "custNo": "WC-003", "name": "Cath Doyle", "email": "cath.doyle@mail.test", "phone": "07700 900303", "street": "2 Station Road", "joinedOn": "2021-05-20"},
+              {"_docID": "bae-80d64f34-56be-596b-b5e9-5561a56844db", "custNo": "WC-004", "name": "Dan Evans", "email": "dan.evans@mail.test", "phone": "07700 900304", "street": "9 Park View", "joinedOn": "2021-06-01"},
+              {"_docID": "bae-d27ec82e-bbe7-582c-b1e0-479cfd0303d1", "custNo": "WC-005", "name": "Sam Patel", "email": "sam.patel@mail.test", "phone": "07700 900305", "street": "21 Hill Street", "joinedOn": "2021-07-12"},
+              {"_docID": "bae-66e2c62f-d3f3-591b-bac7-33c888429ff9", "custNo": "WC-006", "name": "Sam Patel", "email": "s.patel@mail.test", "phone": "07700 900306", "street": "5 Hill Street", "joinedOn": "2021-09-03"},
+              {"_docID": "bae-536382a7-cb87-5d07-a8c4-da1411eadd10", "custNo": "WC-007", "name": "Ann Lee", "email": "ann.lee@mail.test", "phone": "07700 900307", "street": "17 Orchard Way", "joinedOn": "2022-01-10"},
+              {"_docID": "bae-6e941fb6-ec80-5b4e-a937-154de7bca1de", "custNo": "WC-008", "name": "Ben Ford", "email": "ben.ford@mail.test", "phone": "07700 900308", "street": "30 Church Lane", "joinedOn": "2022-02-14"},
+              {"_docID": "bae-a7964c59-3f56-5503-b9a0-8ff4fe568b14", "custNo": "WC-009", "name": "Edward Fox", "email": "Ed.Fox@Mail.test", "phone": "07700 900309", "street": "6 Kiln Lane", "joinedOn": "2022-08-08"},
+              {"_docID": "bae-4c23dea6-49d7-5efd-a625-6aac8d02ff75", "custNo": "WC-010", "name": "Faye Grey", "email": "faye.grey@mail.test", "phone": "07700 900310", "street": "12 Bridge Street", "joinedOn": "2022-03-01"},
+              {"_docID": "bae-8bb2efee-6e3c-5afa-9bb1-bd731840d8ea", "custNo": "WC-011", "name": "Gita Rao", "email": "gita.rao@mail.test", "phone": "07700 900311", "street": "40 Mill Lane", "joinedOn": "2022-03-03"},
+              {"_docID": "bae-c8c2045e-eafc-5f15-8d97-e7f7a5bf5468", "custNo": "WC-012", "name": "Harry Ives", "email": null, "phone": "07700 900312", "street": "1 Pound Lane", "joinedOn": "2022-04-04"},
+              {"_docID": "bae-e8c59cbd-79ca-5e36-b183-da4fe9ec14a0", "custNo": "WC-013", "name": "Isla Jones", "email": "isla.jones@mail.test", "phone": "07700 900313", "street": "8 Park View", "joinedOn": "2022-05-05"},
+              {"_docID": "bae-661ea449-86a4-5146-afea-9edbb336c1fd", "custNo": "WC-014", "name": "Bev Carter", "email": " bev.carter@mail.test ", "phone": "07700 900314", "street": "3 Weir Road", "joinedOn": "2023-02-11"},
+              {"_docID": "bae-de5477e5-e2a6-5204-a213-cc5ff253d76d", "custNo": "WC-015", "name": "Kofi Lamptey", "email": "kofi.l@mail.test", "phone": "07700 900315", "street": "19 Station Road", "joinedOn": "2022-06-06"},
+              {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016", "name": "Hal Moss", "email": "HAL.MOSS@MAIL.TEST", "phone": "07700 900316", "street": "27 Elm Row", "joinedOn": "2023-05-05"},
+              {"_docID": "bae-e1401fd4-57ba-532a-9477-8d786ae8cd0b", "custNo": "WC-017", "name": "Lucy Nash", "email": "lucy.nash@mail.test", "phone": "07700 900317", "street": "2 Kiln Lane", "joinedOn": "2022-07-07"},
+              {"_docID": "bae-e2507809-27dd-5214-999d-f3bb560abb06", "custNo": "WC-018", "name": "Mo Okeke", "email": "", "phone": "07700 900318", "street": "15 Church Lane", "joinedOn": "2022-09-09"},
+              {"_docID": "bae-63b71528-d7e6-5310-acdf-ab2e9bc755c9", "custNo": "WC-019", "name": "Ed Fox", "email": "ed.fox@mail.test", "phone": "07700 900319", "street": "44 Bridge Street", "joinedOn": "2020-11-30"},
+              {"_docID": "bae-a25d5e7c-b5a3-5f69-99d6-a4ee06a79b5c", "custNo": "WC-020", "name": "Jo King", "email": "jo.king@mail.test", "phone": "07700 900320", "street": "7 Weir Road", "joinedOn": "2023-01-01"},
+              {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021", "name": "Gita Rao", "email": "gita.rao @mail.test", "phone": "07700 900321", "street": "9 Orchard Way", "joinedOn": "2024-01-19"},
+              {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
+              {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900323", "street": "3 Mill Lane", "joinedOn": "2023-05-04"},
+              {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
+            ],
+            "removed": [
+              {"_docID": "bae-a7964c59-3f56-5503-b9a0-8ff4fe568b14", "custNo": "WC-009"},
+              {"_docID": "bae-661ea449-86a4-5146-afea-9edbb336c1fd", "custNo": "WC-014"},
+              {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016"},
+              {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021"}
+            ],
+            "merged": []
+          }
+        },
+        "repeat_request": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-573afb72-70ec-5cdd-9c74-56e5f2d93f7b", "custNo": "WC-001", "name": "Alan Brooks", "email": "alan.brooks@mail.test", "phone": "07700 900301", "street": "4 Elm Row", "joinedOn": "2021-03-02"},
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "name": "Bev Carter", "email": "Bev.Carter@mail.test", "phone": "07700 900302", "street": "11 Mill Lane", "joinedOn": "2021-04-15"},
+              {"_docID": "bae-2e6fad2f-1998-58aa-94aa-38315cc8d7e0", "custNo": "WC-003", "name": "Cath Doyle", "email": "cath.doyle@mail.test", "phone": "07700 900303", "street": "2 Station Road", "joinedOn": "2021-05-20"},
+              {"_docID": "bae-80d64f34-56be-596b-b5e9-5561a56844db", "custNo": "WC-004", "name": "Dan Evans", "email": "dan.evans@mail.test", "phone": "07700 900304", "street": "9 Park View", "joinedOn": "2021-06-01"},
+              {"_docID": "bae-d27ec82e-bbe7-582c-b1e0-479cfd0303d1", "custNo": "WC-005", "name": "Sam Patel", "email": "sam.patel@mail.test", "phone": "07700 900305", "street": "21 Hill Street", "joinedOn": "2021-07-12"},
+              {"_docID": "bae-66e2c62f-d3f3-591b-bac7-33c888429ff9", "custNo": "WC-006", "name": "Sam Patel", "email": "s.patel@mail.test", "phone": "07700 900306", "street": "5 Hill Street", "joinedOn": "2021-09-03"},
+              {"_docID": "bae-536382a7-cb87-5d07-a8c4-da1411eadd10", "custNo": "WC-007", "name": "Ann Lee", "email": "ann.lee@mail.test", "phone": "07700 900388", "street": "3 Quarry Close", "joinedOn": "2022-01-10"},
+              {"_docID": "bae-6e941fb6-ec80-5b4e-a937-154de7bca1de", "custNo": "WC-008", "name": "Ben Ford", "email": "ben.ford@mail.test", "phone": "07700 900308", "street": "30 Church Lane", "joinedOn": "2022-02-14"},
+              {"_docID": "bae-a7964c59-3f56-5503-b9a0-8ff4fe568b14", "custNo": "WC-009", "name": "Edward Fox", "email": "Ed.Fox@Mail.test", "phone": "07700 900309", "street": "6 Kiln Lane", "joinedOn": "2022-08-08"},
+              {"_docID": "bae-4c23dea6-49d7-5efd-a625-6aac8d02ff75", "custNo": "WC-010", "name": "Faye Grey", "email": "faye.grey@mail.test", "phone": "07700 900310", "street": "12 Bridge Street", "joinedOn": "2022-03-01"},
+              {"_docID": "bae-8bb2efee-6e3c-5afa-9bb1-bd731840d8ea", "custNo": "WC-011", "name": "Gita Rao", "email": "gita.rao@mail.test", "phone": "07700 900311", "street": "40 Mill Lane", "joinedOn": "2022-03-03"},
+              {"_docID": "bae-c8c2045e-eafc-5f15-8d97-e7f7a5bf5468", "custNo": "WC-012", "name": "Harry Ives", "email": null, "phone": "07700 900312", "street": "1 Pound Lane", "joinedOn": "2022-04-04"},
+              {"_docID": "bae-e8c59cbd-79ca-5e36-b183-da4fe9ec14a0", "custNo": "WC-013", "name": "Isla Jones", "email": "isla.jones@mail.test", "phone": "07700 900313", "street": "8 Park View", "joinedOn": "2022-05-05"},
+              {"_docID": "bae-661ea449-86a4-5146-afea-9edbb336c1fd", "custNo": "WC-014", "name": "Bev Carter", "email": " bev.carter@mail.test ", "phone": "07700 900314", "street": "3 Weir Road", "joinedOn": "2023-02-11"},
+              {"_docID": "bae-de5477e5-e2a6-5204-a213-cc5ff253d76d", "custNo": "WC-015", "name": "Kofi Lamptey", "email": "kofi.l@mail.test", "phone": "07700 900315", "street": "19 Station Road", "joinedOn": "2022-06-06"},
+              {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016", "name": "Hal Moss", "email": "HAL.MOSS@MAIL.TEST", "phone": "07700 900316", "street": "27 Elm Row", "joinedOn": "2023-05-05"},
+              {"_docID": "bae-e1401fd4-57ba-532a-9477-8d786ae8cd0b", "custNo": "WC-017", "name": "Lucy Nash", "email": "lucy.nash@mail.test", "phone": "07700 900317", "street": "2 Kiln Lane", "joinedOn": "2022-07-07"},
+              {"_docID": "bae-e2507809-27dd-5214-999d-f3bb560abb06", "custNo": "WC-018", "name": "Mo Okeke", "email": "", "phone": "07700 900318", "street": "15 Church Lane", "joinedOn": "2022-09-09"},
+              {"_docID": "bae-63b71528-d7e6-5310-acdf-ab2e9bc755c9", "custNo": "WC-019", "name": "Ed Fox", "email": "ed.fox@mail.test", "phone": "07700 900319", "street": "44 Bridge Street", "joinedOn": "2020-11-30"},
+              {"_docID": "bae-a25d5e7c-b5a3-5f69-99d6-a4ee06a79b5c", "custNo": "WC-020", "name": "Jo King", "email": "jo.king@mail.test", "phone": "07700 900320", "street": "7 Weir Road", "joinedOn": "2023-01-01"},
+              {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021", "name": "Gita Rao", "email": "gita.rao @mail.test", "phone": "07700 900321", "street": "9 Orchard Way", "joinedOn": "2024-01-19"},
+              {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
+              {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900323", "street": "3 Mill Lane", "joinedOn": "2023-05-04"},
+              {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"}
+            ]
+          }
+        },
+        "new_request": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-573afb72-70ec-5cdd-9c74-56e5f2d93f7b", "custNo": "WC-001", "name": "Alan Brooks", "email": "alan.brooks@mail.test", "phone": "07700 900301", "street": "4 Elm Row", "joinedOn": "2021-03-02"},
+              {"_docID": "bae-ce19eb0f-70df-5e8e-8048-cde5983a11bf", "custNo": "WC-002", "name": "Bev Carter", "email": "Bev.Carter@mail.test", "phone": "07700 900302", "street": "11 Mill Lane", "joinedOn": "2021-04-15"},
+              {"_docID": "bae-2e6fad2f-1998-58aa-94aa-38315cc8d7e0", "custNo": "WC-003", "name": "Cath Doyle", "email": "cath.doyle@mail.test", "phone": "07700 900303", "street": "2 Station Road", "joinedOn": "2021-05-20"},
+              {"_docID": "bae-80d64f34-56be-596b-b5e9-5561a56844db", "custNo": "WC-004", "name": "Dan Evans", "email": "dan.evans@mail.test", "phone": "07700 900304", "street": "9 Park View", "joinedOn": "2021-06-01"},
+              {"_docID": "bae-d27ec82e-bbe7-582c-b1e0-479cfd0303d1", "custNo": "WC-005", "name": "Sam Patel", "email": "sam.patel@mail.test", "phone": "07700 900305", "street": "21 Hill Street", "joinedOn": "2021-07-12"},
+              {"_docID": "bae-66e2c62f-d3f3-591b-bac7-33c888429ff9", "custNo": "WC-006", "name": "Sam Patel", "email": "s.patel@mail.test", "phone": "07700 900306", "street": "5 Hill Street", "joinedOn": "2021-09-03"},
+              {"_docID": "bae-536382a7-cb87-5d07-a8c4-da1411eadd10", "custNo": "WC-007", "name": "Ann Lee", "email": "ann.lee@mail.test", "phone": "07700 900388", "street": "3 Quarry Close", "joinedOn": "2022-01-10"},
+              {"_docID": "bae-6e941fb6-ec80-5b4e-a937-154de7bca1de", "custNo": "WC-008", "name": "Ben Ford", "email": "ben.ford@mail.test", "phone": "07700 900308", "street": "30 Church Lane", "joinedOn": "2022-02-14"},
+              {"_docID": "bae-a7964c59-3f56-5503-b9a0-8ff4fe568b14", "custNo": "WC-009", "name": "Edward Fox", "email": "Ed.Fox@Mail.test", "phone": "07700 900309", "street": "6 Kiln Lane", "joinedOn": "2022-08-08"},
+              {"_docID": "bae-4c23dea6-49d7-5efd-a625-6aac8d02ff75", "custNo": "WC-010", "name": "Faye Grey", "email": "faye.grey@mail.test", "phone": "07700 900310", "street": "12 Bridge Street", "joinedOn": "2022-03-01"},
+              {"_docID": "bae-8bb2efee-6e3c-5afa-9bb1-bd731840d8ea", "custNo": "WC-011", "name": "Gita Rao", "email": "gita.rao@mail.test", "phone": "07700 900311", "street": "40 Mill Lane", "joinedOn": "2022-03-03"},
+              {"_docID": "bae-c8c2045e-eafc-5f15-8d97-e7f7a5bf5468", "custNo": "WC-012", "name": "Harry Ives", "email": null, "phone": "07700 900312", "street": "1 Pound Lane", "joinedOn": "2022-04-04"},
+              {"_docID": "bae-e8c59cbd-79ca-5e36-b183-da4fe9ec14a0", "custNo": "WC-013", "name": "Isla Jones", "email": "isla.jones@mail.test", "phone": "07700 900313", "street": "8 Park View", "joinedOn": "2022-05-05"},
+              {"_docID": "bae-661ea449-86a4-5146-afea-9edbb336c1fd", "custNo": "WC-014", "name": "Bev Carter", "email": " bev.carter@mail.test ", "phone": "07700 900314", "street": "3 Weir Road", "joinedOn": "2023-02-11"},
+              {"_docID": "bae-de5477e5-e2a6-5204-a213-cc5ff253d76d", "custNo": "WC-015", "name": "Kofi Lamptey", "email": "kofi.l@mail.test", "phone": "07700 900315", "street": "19 Station Road", "joinedOn": "2022-06-06"},
+              {"_docID": "bae-d5c39afc-a4d5-5a81-a711-e06829f5efba", "custNo": "WC-016", "name": "Hal Moss", "email": "HAL.MOSS@MAIL.TEST", "phone": "07700 900316", "street": "27 Elm Row", "joinedOn": "2023-05-05"},
+              {"_docID": "bae-e1401fd4-57ba-532a-9477-8d786ae8cd0b", "custNo": "WC-017", "name": "Lucy Nash", "email": "lucy.nash@mail.test", "phone": "07700 900317", "street": "2 Kiln Lane", "joinedOn": "2022-07-07"},
+              {"_docID": "bae-e2507809-27dd-5214-999d-f3bb560abb06", "custNo": "WC-018", "name": "Mo Okeke", "email": "", "phone": "07700 900318", "street": "15 Church Lane", "joinedOn": "2022-09-09"},
+              {"_docID": "bae-63b71528-d7e6-5310-acdf-ab2e9bc755c9", "custNo": "WC-019", "name": "Ed Fox", "email": "ed.fox@mail.test", "phone": "07700 900319", "street": "44 Bridge Street", "joinedOn": "2020-11-30"},
+              {"_docID": "bae-a25d5e7c-b5a3-5f69-99d6-a4ee06a79b5c", "custNo": "WC-020", "name": "Jo King", "email": "jo.king@mail.test", "phone": "07700 900320", "street": "7 Weir Road", "joinedOn": "2023-01-01"},
+              {"_docID": "bae-9fadfee0-8076-5097-8659-1538fdccbef2", "custNo": "WC-021", "name": "Gita Rao", "email": "gita.rao @mail.test", "phone": "07700 900321", "street": "9 Orchard Way", "joinedOn": "2024-01-19"},
+              {"_docID": "bae-2681e3d7-8e66-5947-a43d-b9263653339a", "custNo": "WC-022", "name": "Jo Kingham", "email": "jo.kingh@mail.test", "phone": "07700 900322", "street": "10 Weir Road", "joinedOn": "2023-03-03"},
+              {"_docID": "bae-9c476822-37e4-5fc6-976e-9b3a1d5e6737", "custNo": "WC-023", "name": "Hal Moss", "email": "hal.moss@mail.test", "phone": "07700 900323", "street": "3 Mill Lane", "joinedOn": "2023-05-04"},
+              {"_docID": "bae-0059a90a-81ca-5c06-8509-e7bd5d4a340c", "custNo": "WC-024", "name": "Nia Owen", "email": "nia.owen@mail.test", "phone": "07700 900324", "street": "22 Hill Street", "joinedOn": "2023-06-06"},
+              {"_docID": "bae-6fb68b8a-bd68-528c-a520-5a540592ff01", "custNo": "WC-032", "name": "Owen Hart", "email": "owen.hart@mail.test", "phone": "07700 900389", "street": "8 Brook Street", "joinedOn": "2026-11-30"}
+            ]
           }
         }
       }

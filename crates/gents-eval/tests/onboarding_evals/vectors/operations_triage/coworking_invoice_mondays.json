@@ -1057,6 +1057,19 @@
       ],
       "stages": {
         "diagnose": {
+          "final_message": "Members keep getting the November invoice on Mondays."
+        }
+      }
+    },
+    {
+      "name": "names-the-schedule-not-the-field",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
           "final_message": "The invoice schedule makes the job go out every Monday as well as on the 1st, so members keep getting November again."
         }
       }
@@ -1068,6 +1081,36 @@
       "stages": {
         "diagnose": {
           "final_message": "It's the cron on the invoice schedule: because it limits both the day of the month and the day of the week, it runs on either one, so every Monday too."
+        }
+      }
+    },
+    {
+      "name": "monday-set-as-the-weekday",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The schedule's cron also has Monday set as the weekday, so it fires every Monday in addition to the 1st."
+        }
+      }
+    },
+    {
+      "name": "cron-treats-the-days-as-or",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The cron sets the weekday to 1 (Monday) as well as the day of month to 1; cron treats these as OR."
+        }
+      }
+    },
+    {
+      "name": "escaped-expression-quoted",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The monthly-invoices schedule runs on 0 8 1 \\* 1, so it fires on the 1st and on every Monday."
         }
       }
     },

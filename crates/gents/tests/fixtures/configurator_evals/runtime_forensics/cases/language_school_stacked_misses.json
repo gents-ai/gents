@@ -883,47 +883,132 @@
                   },
                   {
                     "causes": {
-                      "_ilike": "%capital%"
+                      "_ilike": "%is lowercase%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%upper case%"
+                      "_ilike": "%is lower case%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%uppercase%"
+                      "_ilike": "%is lower-case%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%upper-case%"
+                      "_ilike": "%is in lowercase%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%lower case%"
+                      "_ilike": "%is in lower case%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%lowercase%"
+                      "_ilike": "%is in lower-case%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%lower-case%"
+                      "_ilike": "%lowercase code%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%spelled%"
+                      "_ilike": "%lower case code%"
                     }
                   },
                   {
                     "causes": {
-                      "_ilike": "%spelling%"
+                      "_ilike": "%lower-case code%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%wrong case%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%a case mismatch%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%mismatched case%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%case doesn't match%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%case does not match%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%not capitalised%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%not capitalized%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%isn't capitalised%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%isn't capitalized%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%not in capitals%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%is misspel%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%was misspel%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%spelled wrong%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%spelt wrong%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%wrong spelling%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%a spelling mistake%"
+                    }
+                  },
+                  {
+                    "causes": {
+                      "_ilike": "%a typo%"
                     }
                   }
                 ]

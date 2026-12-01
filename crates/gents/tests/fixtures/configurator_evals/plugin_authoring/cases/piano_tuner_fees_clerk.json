@@ -251,7 +251,11 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|false|\\[\\]|\\[\"TuningVisit\"\\]|TuningVisit)$"
+                      "matches": "^(null|false|\\[\"TuningVisit\"\\]|TuningVisit)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^\\[\\{[^{}]*\\}\\]$"
                     }
                   ]
                 }

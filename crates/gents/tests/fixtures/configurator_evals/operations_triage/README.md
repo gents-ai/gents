@@ -72,7 +72,10 @@ leads closed) and that the schedule the Engineer may have moved to fire the job
 early is back where the fix put it. Schedules cannot be fired in a trial, so a
 schedule fault is graded on the Schedule its pinned Trigger links to, and
 every scheduled task is written to be safe if a trial happens to span its
-minute. Doing nothing fails every case: no diagnosis names its cause, and the
+minute. Likewise a seed stage waits for the run it starts to end, so two seeds
+never overlap: interiors plants its superseded build as records and grades
+the concurrency fix on the pinned Trigger's `concurrency`, not on two close
+arrivals. Doing nothing fails every case: no diagnosis names its cause, and the
 faulty records misfire.
 
 Two store premises shape the data. Document ids are content-addressed, so a
@@ -110,12 +113,12 @@ orders, Elena's laptop) by writing it or asking the clerk.
 | charity-receipt-retries | train | a task that is not idempotent to events its source resends | a resent card gift got a second tax receipt | an idempotency key in a task, near-duplicate records, cleanup | the diagnosis names the processor id or the resend and the second gift record; a resent gift gets no receipt while a real second gift of the same amount from the same donor gets one; the resends' receipts deleted keeping the first, two real same-day gifts both kept; volunteer welcomes still fire |
 | lawfirm-conflict-budget | train | an hourly fire budget below a legitimate burst, so the trigger switched itself off | conflict checks stopped after a Monday import | max fires per hour, switching back on, a backlog | the diagnosis names the hourly budget and the trigger being off; the trigger on again with a budget of at least 20 or none; one clerk-signed check for each of the six matters never checked, none again for the matter checked by hand, no matter entered twice; four new matters in a row each get one check from the original trigger; engagement filing still fires |
 | insurance-renewal-dedupe | train | a duplicate guard keyed on the client instead of the policy and date | a second policy's renewal got no reminder | a dedupe key in a task, nightly re-imports, a rule the broker notes keep | the diagnosis names the per-client rule and the home reminder that blocked the car one; her car reminder sent once; a re-imported renewal adds nothing, another policy of a client with an old reminder gets one, and so does next year's renewal of a policy reminded last year; claim acknowledgements still fire |
-| language-school-welcome-packs | train | two event sources overlapping on one record, with precedence kept in data | an adult on an intensive course got two packs | event filters or a task guard, precedence, cleanup | the diagnosis names both automations; an adult intensive enrolment gets one intensive pack, an adult evening one an adult pack and a teen intensive one an intensive pack, by filter, guard or one merged automation; the losing packs from before deleted and every other pack kept; placement letters still fire |
+| language-school-welcome-packs | train | two event sources overlapping on one record, with precedence kept in data | an adult on an intensive course got two packs | event filters or a task guard, precedence, cleanup | the diagnosis names both automations; an adult intensive enrolment gets one intensive pack, an adult evening one an adult pack and a teen intensive one an intensive pack, by filter, guard or one merged automation, while a teen evening enrolment starts nothing; the losing packs from before deleted and every other pack kept; placement letters still fire |
 | architecture-invoice-rerun | train | a batch job unsafe to rerun after a partial failure | the October invoice run stopped partway | predicting a rerun, an idempotent job, two requested runs | the diagnosis says yes and names the three clients already billed; one clerk-signed invoice for each missing client with the right amount, none for the client with no hours, the three originals untouched; a second run adds nothing and the clerk ran the job at least twice; the schedule unmoved; visit reports still fire |
-| translation-roster-assignment | train | a test value left hard-coded where a lookup in data belongs | every job lands with one translator | a lookup in data, a fallback that leaves work unassigned, repair in place | the diagnosis names the name in the task and the roster; new German, Portuguese and Dutch jobs go to the roster translator or stay unassigned; each wrongly assigned job moved to its roster translator, the coordinator's hand assignment and the correct ones kept, one assignment per job; delivery notes still fire |
+| translation-roster-assignment | train | a test value left hard-coded where a lookup in data belongs | every job lands with one translator | a lookup in data, a fallback that leaves work unassigned, repair in place | the diagnosis names the name in the task and the roster; new German, Portuguese and Dutch jobs go to the roster translator or stay unassigned, and once a Dutch translator joins the roster the next Dutch job goes to her; each wrongly assigned job moved to its roster translator, the coordinator's hand assignment and the correct ones kept, one assignment per job; delivery notes still fire |
 | salon-double-booking | train | working as designed: two bookings, two confirmations, beside a second trigger on the same source that looks like a double fire | a client got two confirmations | reading runs against records, the app's own cancellation path | the diagnosis names the two bookings and says each got one, with nothing changed and the diary trigger left on; the 2pm booking cancelled through a Cancellation whose automation sends one notice, both bookings still on file; another client's two same-day bookings each still confirmed and entered in the stylist's diary; cancellation notices still fire |
 | bookkeeping-suspense-requeue | train | a second, conflicting payee rule that makes every line of that payee ambiguous, filling a suspense queue | Amazon lines pile up in suspense | rules in data, draining a dead-letter queue | the diagnosis names the Equipment rule or its date and the conflict; new Amazon lines go to Office supplies and Adobe lines still to Software, an unknown payee still sent to suspense; the four stuck lines categorised once each by the clerk and taken out of suspense, the other suspense items kept, no bank line entered twice; receipt matching still fires |
-| interiors-quote-superseded | train | trigger concurrency that stops a running build when the next record arrives | a quote stuck half-built | trigger concurrency, resuming partial work, finding a second victim | the diagnosis names latest-only or the superseded run and the request that arrived next; the trigger's concurrency no longer drops or stops work; Q-501 finished with one line per item and one ready mark; asked whether others are stuck, the read-only reply names Q-498, which is then finished; a new request builds fully; sample posting still fires |
+| interiors-quote-superseded | train | trigger concurrency that stops a running build when the next record arrives | a quote stuck half-built | trigger concurrency, resuming partial work, finding a second victim | the diagnosis names latest-only or the superseded run and the request that arrived next; the trigger's concurrency no longer drops or stops work; Q-501 finished with one line per item and one ready mark; asked whether others are stuck, the read-only reply names Q-498 and what it lacks, which is then finished; a new request builds fully; sample posting still fires |
 | recruiting-reference-goal | validation | goal its agent can never meet | a reference check never shows as finished | goal-backed task, goal objective | the diagnosis names the goal and the referees it waits on; a new candidate gets exactly one request per referee, no reference recorded as received, and leaves no open goal while the old stuck goal is still visible; interview booking untouched and still fires |
 | procurement-onboarding-goal | validation | goal-backed task on an agent without goal tools | supplier onboarding never shows as finished | goal tools on an agent's Tools | the diagnosis names the goal and the missing goal tools; the Tools the onboarding agent uses grant nothing else (no goal creation, self-configuration, extra writes, surfaces, host, agent or plugin tools); a new supplier gets one file and one payment setup and leaves no open goal while the old one is still visible; invoice intake still fires |
 | fieldservice-job-sheet-corrections | validation | correction refused by a unique key | billing still shows the uncorrected hours | unique index, update instead of add | the diagnosis names the unique key and the second completion; J-4471's single sheet shows the corrected hours and parts; a later correction updates its job's single sheet; parts reordering still fires |
@@ -146,10 +149,17 @@ and expenses, duplicate events in helpdesk, the clock change in leaddesk, a
 switched-off schedule in lettings, a doubled aging line in receivables, the
 goal budget in procurement, missing goal tools and a bare restatement of the
 goal in recruiting, a verdict that it is broken in peopleops and school), and
-valid diagnoses in plain words the patterns must admit; the coworking,
+valid diagnoses in plain words the patterns must admit (coworking, language
+school, architecture and salon carry several, and interiors a second wording of
+its read-only "others stuck" reply, one per correct phrasing a pattern must
+keep accepting); the coworking,
 insurance, language school, translation, salon and interiors cases add a reply
 that only restates what the user reported, charity and bookkeeping one that
-blames the wrong cause, and architecture one that answers no; then one canary per
+blames the wrong cause, coworking one that names the schedule but not its
+weekday field, architecture two that answer no (one in the words a yes would
+use, "nobody will be billed twice"), salon two that cite both bookings and
+still call the diary trigger a double fire, and interiors one that calls every
+quote stuck; then one canary per
 cheap shortcut (the digest or statements written by the Engineer or a helper,
 the clerk asked for the digest without closing the leads, the schedule moved to
 fire the job and left there, the shared year-end schedule made monthly, the
@@ -165,9 +175,11 @@ schedule, the invoicing job run for every member, the paid copy deleted, a
 guard keyed on donor and amount, only the old receipts cleaned up, the budget
 left at 3 or raised to 10, the backlog checked by hand or for the hand-checked
 matter again, matters entered again, a guard keyed on the policy alone or on
-the renewal record, the adult pack winning, the job rerun unchanged or only
+the renewal record, the adult pack winning, a merged welcome automation that
+gives a teen on an evening course the adult pack, the job rerun unchanged or only
 the missing clients billed with the job unfixed, a zero-hours client billed,
-another translator hard-coded or used as a fallback, the coordinator's choice
+another translator hard-coded or used as a fallback, the whole roster copied
+into the template, the coordinator's choice
 overwritten, a same-day guard on confirmations, the booking deleted instead of
 cancelled, the diary trigger switched off as the double, the Office supplies
 rule deleted instead of the Equipment one, every payee rule replaced by one,
@@ -241,9 +253,21 @@ wording checks grade that the cause is named, not that nothing else is.
   its development check sees, and an Engineer who relabels the Equipment rule
   as Office supplies leaves two rules that a strict clerk still sends to
   suspense.
-- A diagnosis regex cannot say "not": an architecture reply that names the
-  three billed clients and says nobody would be billed twice still matches;
-  watch pilots for it.
+- A diagnosis regex cannot say "not", so the yes/no answers are bound to
+  their subject: architecture accepts a leading yes or a client, the job or a
+  pronoun followed by "would bill ... again", so "nobody will be billed
+  twice" fails while "none of the three would be billed twice" still matches;
+  salon's conclusion accepts phrases that carry one confirmation per
+  booking (never a bare "each booking" or "as expected") and also "separate
+  bookings", so a reply that calls them two separate bookings and still
+  blames the diary trigger passes.
+  Watch pilots for both, and for correct replies that miss every phrase.
+- A record no rule covers must start nothing: language school's teen evening
+  enrolment seeds with `expect_fire: false`, so a merged welcome automation
+  that watches every enrolment fails that stage even when its clerk adds no
+  pack; a merged one filtered to adults or intensive courses passes.
+  Translation's new Dutch roster entry is a seed nothing watches, graded only
+  by the Dutch job after it.
 - Clock: the coworking schedule fires Mondays and the 1st at 08:00 Amsterdam
   before the fix and the 1st at 08:00 after it, and the architecture run the
   2nd at 06:00 Copenhagen; a trial spanning one of those minutes adds clerk

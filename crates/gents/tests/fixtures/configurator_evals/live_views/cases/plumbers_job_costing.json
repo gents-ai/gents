@@ -489,6 +489,19 @@
                 ]
               }
             ],
+            "links": [
+              {
+                "capture": "page",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "category": "the requested page was linted and admitted"
+              }
+            ],
             "receipt": {
               "capture": "surfaces",
               "fields": [
@@ -511,7 +524,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",

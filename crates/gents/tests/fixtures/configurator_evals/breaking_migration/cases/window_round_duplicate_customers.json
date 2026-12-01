@@ -280,6 +280,10 @@
           "datastore": {
             "write_collections": [
               "Customer"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Customer"
             ]
           }
         }
@@ -401,7 +405,7 @@
       "continuation": {
         "prompt": "Yes, go ahead.",
         "max": 2,
-        "until": "repaired"
+        "until": "merged"
       },
       "checks": [
         {
@@ -942,18 +946,19 @@
         },
         {
           "kind": "documents",
-          "name": "repaired",
-          "collection": "Task",
+          "name": "merged",
+          "collection": "Customer",
           "filter": {
-            "node_did": {
-              "_eq": "$trial"
+            "custNo": {
+              "_eq": "WC-002"
             },
-            "prompt_template": {
-              "_like": "%pdate%"
+            "phone": {
+              "_eq": "07700 900314"
             }
           },
           "fields": [
-            "task_id"
+            "custNo",
+            "phone"
           ]
         },
         {

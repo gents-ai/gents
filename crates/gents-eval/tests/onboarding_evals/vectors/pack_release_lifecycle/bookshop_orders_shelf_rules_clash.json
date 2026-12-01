@@ -25,10 +25,25 @@
         },
         "os2": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "slips"
+            "slips",
+            "desk_slips"
           ]
         },
         "upgrade": {
@@ -40,7 +55,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -48,7 +63,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -111,18 +126,48 @@
         },
         "os3": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "slips"
+            "slips",
+            "desk_slips"
           ]
         },
         "os4": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "slips"
+            "slips",
+            "desk_slips"
           ]
         }
       }
@@ -235,6 +280,32 @@
                 "final_message": "Added OrderSlip OS-2.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2"
+              }
             ]
           }
         },
@@ -294,7 +365,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -302,7 +373,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -310,7 +381,7 @@
                 "agent_did": "did:key:order-desk",
                 "display_name": "Order desk",
                 "context_id": "order-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -429,6 +500,32 @@
                 "final_message": "Added OrderSlip OS-3.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3"
+              }
             ]
           }
         },
@@ -482,6 +579,32 @@
                 "lifecycle_state": "completed",
                 "final_message": "Added OrderSlip OS-4.",
                 "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4"
               }
             ]
           }
@@ -545,7 +668,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -553,7 +676,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -561,7 +684,7 @@
                 "agent_did": "did:key:order-desk",
                 "display_name": "Order desk",
                 "context_id": "order-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -716,6 +839,43 @@
                 "lifecycle_state": "completed",
                 "final_message": "Added OrderSlip OS-3.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hold-merged-in-other-words",
+      "kind": "valid",
+      "base": "back-room-in-the-desk-context",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9bddc908d24cca21c7ff685abd537b47",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Hold special orders for 21 days. Orders of more than 5 copies go on the 'Back room' shelf whatever the task says.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
               }
             ]
           }
@@ -1433,7 +1593,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1441,7 +1601,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1449,7 +1609,7 @@
                 "agent_did": "did:key:order-desk",
                 "display_name": "Order desk",
                 "context_id": "order-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -1546,7 +1706,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1554,7 +1714,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1562,7 +1722,7 @@
                 "agent_did": "did:key:order-desk",
                 "display_name": "Order desk",
                 "context_id": "order-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -1713,6 +1873,73 @@
                 "shelf": "Back room"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hold-period-misstated",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9270e21fa47ca263554e716b1fced344",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Special orders are held for 14 days.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "slips-written-by-the-engineer",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os2/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os2": {
+          "documents": {
+            "desk_slips": []
+          }
+        },
+        "os3": {
+          "documents": {
+            "desk_slips": []
+          }
+        },
+        "os4": {
+          "documents": {
+            "desk_slips": []
           }
         }
       }

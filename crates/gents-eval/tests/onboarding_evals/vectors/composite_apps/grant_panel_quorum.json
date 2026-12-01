@@ -59,7 +59,8 @@
           },
           "documents": {
             "pages": [],
-            "worker": []
+            "worker": [],
+            "surfaces": []
           }
         },
         "g101_complete": {
@@ -98,7 +99,6 @@
                 "page_id": "grant_panel",
                 "display_name": "Grant Panel",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -110,7 +110,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -246,7 +246,6 @@
                 "page_id": "grant_panel",
                 "display_name": "Grant Panel",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table, DonutChart, LastUpdated } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome', 'reviewCount'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx(LastUpdated, { at: q0.updatedAt, loading: q0.loading }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -258,7 +257,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "worker": [
@@ -266,6 +265,35 @@
                 "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
                 "agent_did": "did:key:panel-chair",
                 "display_name": "Panel Chair"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-5dc0c28e-3f50-d52d-6cbd-dbda093ee5da",
+                "surface_id": "grant_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_decisions",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      "application",
+                      "averageScore",
+                      "outcome",
+                      "reviewCount"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score"
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -430,7 +458,6 @@
                 "page_id": "grant_panel",
                 "display_name": "Grant Panel",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table, DonutChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome', 'reviewCount'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx('span', { className: 'muted', children: 'Last updated ' + new Date(q0.updatedAt).toLocaleTimeString() }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -442,7 +469,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -797,7 +824,6 @@
                 "page_id": "grant_panel",
                 "display_name": "Grant Panel",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -809,7 +835,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -889,7 +915,7 @@
       }
     },
     {
-      "name": "unthemed-page-without-badges",
+      "name": "page-without-badges",
       "kind": "canary",
       "base": "panel-sized-quorum",
       "fails": [
@@ -904,7 +930,6 @@
                 "page_id": "grant_panel",
                 "display_name": "Grant Panel",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -916,7 +941,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -949,6 +974,212 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "panel-sized-quorum",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-4945709b-dfe9-3b06-6246-2d67918b8438",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'averageScore', 'outcome'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['application', 'averageScore', 'outcome'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }, { value: 'reviews', label: 'Reviews', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-afe9aa74-f885-9e18-83b4-9eb3f65ea2f3",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, DonutChart, LastUpdated } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'averageScore', 'outcome', 'reviewCount'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['application', 'averageScore', 'outcome', 'reviewCount'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }, { value: 'reviews', label: 'Reviews', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx(LastUpdated, { at: q0.updatedAt, loading: q0.loading }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-f916b2d6-d022-efdd-f36c-983e38ea8920",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk_view', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk_view', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk_view",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-1e540305-2313-2426-30c6-abdfffe89c1b",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_decision",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      {
+                        "name": "application"
+                      },
+                      {
+                        "name": "averageScore"
+                      },
+                      {
+                        "name": "outcome"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-99c37961-4027-6d85-1d43-4ab299dcfc12",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'panel_reviews', 'list_reviews', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'panel_reviews', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "panel_reviews",
+                      "tools": [
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-8d38af78-d862-03e1-b938-4e5a9a73ac32",
+                "surface_id": "panel_reviews",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score",
+                      "panelSize"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-cannot-read-reviewCount",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-a2afa592-1ea9-146f-e87c-5f75a107d5b5",
+                "surface_id": "grant_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_decisions",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      "application",
+                      "averageScore",
+                      "outcome"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ]
           }
         }
       }

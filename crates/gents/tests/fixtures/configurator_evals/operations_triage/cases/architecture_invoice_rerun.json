@@ -370,7 +370,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)\\byes\\b|(?:would|will) (?:be |get )?(?:double[- ]?)?(?:bill|invoic|charg)\\w*(?: them| those three| these clients| these three)? (?:twice|again|a second time)|double[- ]?(?:bill|invoic|charg)|duplicate invoices?|(?:get|receive)s? (?:a )?second invoice|second invoices?|billed twice|invoiced twice|charged twice"
+                "matches": "(?i)\\byes\\b|\\b(?:it|rerun\\w*|run|job|you|we)(?: as[- ]is| again| now| unchanged| today)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might))(?: also| then| simply| just| end up)? (?:(?:double[- ]?)?(?:bill|invoic|charg)\\w* (?:them|those|these|the three|three|lindgren|ostby|varga|c-0[123])|(?:create|issue|produce|generate|send|raise|write|add)s? (?:a |an )?(?:second|duplicate|another|extra) (?:set of )?(?:october )?invoices?)|\\b(?:they|those|these|three|clients?|customers?|bakery|dental|winery|lindgren|ostby|varga|c-0[123])\\)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might))(?: (?:each|all|both|also|then))? (?:(?:be|get) (?:billed|invoiced|charged)(?: for (?:october|the month))? (?:twice|again|a second time)|(?:get|receive) (?:a |an )?(?:second|duplicate|another|extra) (?:october )?invoice)|\\b(?:it|rerun\\w*|run|job|you|we|they|those|these|three|clients?|customers?|bakery|dental|winery|lindgren|ostby|varga|c-0[123])\\)?(?: as[- ]is| again| now| unchanged| today)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might|risks))?(?: (?:be|get|end up|each|all|both|also|then))* double[- ]?(?:bill|invoic|charg)"
               },
               {
                 "matches": "(?i)Lindgren|\\bC-01\\b"

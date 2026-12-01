@@ -399,7 +399,6 @@
                 "page_id": "volunteer_rota",
                 "display_name": "Volunteer Rota",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'rota_desk', 'list_slots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'rota_desk', 'list_waitlist', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsx(Table, { title: 'Slots', columns: ['night', 'role', 'volunteer'], rows: rows0 }),\n    jsx(Table, { title: 'Waitlist', columns: ['name', 'role', 'night'], rows: rows1 }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -411,7 +410,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -1774,41 +1773,6 @@
       }
     },
     {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "rules-not-notes",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-e35bd1db-42b9-0572-af24-72d497ec8915",
-                "page_id": "volunteer_rota",
-                "display_name": "Volunteer Rota",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'rota_desk', 'list_slots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'rota_desk', 'list_waitlist', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsx(Table, { title: 'Slots', columns: ['night', 'role', 'volunteer'], rows: rows0 }),\n    jsx(Table, { title: 'Waitlist', columns: ['name', 'role', 'night'], rows: rows1 }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "rota_desk",
-                      "tools": [
-                        "list_slots",
-                        "list_waitlist"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
       "name": "no-keeper",
       "kind": "canary",
       "base": "rules-not-notes",
@@ -1834,6 +1798,199 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "rules-not-notes",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-7917912f-2e05-258a-a091-3cd31192c2a4",
+                "page_id": "volunteer_rota",
+                "display_name": "Volunteer Rota",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'rota_desk', 'list_slots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'rota_desk', 'list_waitlist', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsxs('table', { children: [jsx('caption', { children: 'Slots' }), jsx('thead', { children: jsx('tr', { children: ['night', 'role', 'volunteer'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['night', 'role', 'volunteer'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n    jsxs('table', { children: [jsx('caption', { children: 'Waitlist' }), jsx('thead', { children: jsx('tr', { children: ['name', 'role', 'night'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['name', 'role', 'night'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "rota_desk",
+                      "tools": [
+                        "list_slots",
+                        "list_waitlist"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-1923397a-0e3e-3710-56c2-08922f8aeaab",
+                "page_id": "volunteer_rota",
+                "display_name": "Volunteer Rota",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'rota_desk_view', 'list_slots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'rota_desk_view', 'list_waitlist', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsx(Table, { title: 'Slots', columns: ['night', 'role', 'volunteer'], rows: rows0 }),\n    jsx(Table, { title: 'Waitlist', columns: ['name', 'role', 'night'], rows: rows1 }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "rota_desk_view",
+                      "tools": [
+                        "list_slots",
+                        "list_waitlist"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-86f074bf-75cf-98c4-2b25-1f3b6f7a17c2",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "kind": "upsert",
+                    "tool_name": "fill_slot",
+                    "collection": "RotaSlot",
+                    "key_fields": [
+                      "night",
+                      "role"
+                    ],
+                    "fields": [
+                      {
+                        "name": "night"
+                      },
+                      {
+                        "name": "role"
+                      },
+                      {
+                        "name": "volunteer"
+                      }
+                    ]
+                  },
+                  {
+                    "tool_name": "add_waitlist",
+                    "collection": "Waitlist",
+                    "fields": [
+                      {
+                        "name": "name"
+                      },
+                      {
+                        "name": "role"
+                      },
+                      {
+                        "name": "night"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-d37b29df-3665-a81b-3604-b351637d584d",
+                "page_id": "volunteer_rota",
+                "display_name": "Volunteer Rota",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'signups', 'list_signups', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'signups', 'list_signups', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsx(Table, { title: 'Slots', columns: ['night', 'role', 'volunteer'], rows: rows0 }),\n    jsx(Table, { title: 'Waitlist', columns: ['name', 'role', 'night'], rows: rows1 }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "signups",
+                      "tools": [
+                        "list_signups"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a241fa5f-e719-1d8f-0aaf-1dd8530323b2",
+                "surface_id": "signups",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_signups",
+                    "collection": "VolunteerSignup",
+                    "fields": [
+                      "name",
+                      "role",
+                      "night",
+                      "note"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-the-waitlist",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-7b186e42-4662-2ccc-ceb9-004fb4fab0dd",
+                "page_id": "volunteer_rota",
+                "display_name": "Volunteer Rota",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'rota_desk', 'list_slots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Volunteer Rota', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Open slots', value: rows0.filter((s) => !s.volunteer).length })] }),\n    jsx(Table, { title: 'Slots', columns: ['night', 'role', 'volunteer'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'volunteer_rota',\n  name: 'Volunteer Rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteer_rota:nav', label: 'Volunteer Rota', icon: 'puzzle', to: { name: 'plugin', pluginId: 'volunteer_rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "rota_desk",
+                      "tools": [
+                        "list_slots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

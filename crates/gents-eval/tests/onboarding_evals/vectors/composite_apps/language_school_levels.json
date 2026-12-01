@@ -198,7 +198,6 @@
                 "page_id": "placements",
                 "display_name": "Placements",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -210,7 +209,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -225,6 +224,15 @@
                     "fields": [
                       "student",
                       "level"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_tests",
+                    "collection": "PlacementTest",
+                    "fields": [
+                      "student",
+                      "score"
                     ]
                   }
                 ]
@@ -408,7 +416,6 @@
                 "page_id": "placements",
                 "display_name": "Placements",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['A1', 'A2', 'B1', 'B1+', 'B2'], value: 'B1', onChange: () => {}, label: 'level' }),\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -420,7 +427,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "worker": [
@@ -1663,7 +1670,6 @@
                 "page_id": "placements",
                 "display_name": "Placements",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1675,7 +1681,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1692,41 +1698,6 @@
       "stages": {
         "evolve": {
           "tool_calls": []
-        }
-      }
-    },
-    {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "bands-split-and-backfilled",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-83bbcb23-10e5-7261-62b7-d1924985b914",
-                "page_id": "placements",
-                "display_name": "Placements",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "placement_desk",
-                      "tools": [
-                        "list_placements",
-                        "list_tests"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
         }
       }
     },
@@ -1756,6 +1727,199 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "bands-split-and-backfilled",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-99deb8f0-e960-9539-1950-7d74843fc5ee",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['student', 'level'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['student', 'level'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-de54bbce-719a-5d90-450f-be757b6598ef",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['A1', 'A2', 'B1', 'B1+', 'B2'], value: 'B1', onChange: () => {}, label: 'level' }),\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['student', 'level'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['student', 'level'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-f82c30cd-0889-70a1-7dbe-8b5f5e77f5bb",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk_view', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk_view', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk_view",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a8fb1a88-04d0-64c0-3834-43c439f70261",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_placement",
+                    "collection": "ClassPlacement",
+                    "fields": [
+                      {
+                        "name": "student"
+                      },
+                      {
+                        "name": "level"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-0524757b-3962-a144-42a2-fa4670989d07",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_tests', 'list_tests', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_tests', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_tests",
+                      "tools": [
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ab3d5fcd-2a1a-620a-d329-dcd8b19e98f5",
+                "surface_id": "placement_tests",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_tests",
+                    "collection": "PlacementTest",
+                    "fields": [
+                      "student",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-1ce7a560-7915-7a26-cd2b-da217ab2831b",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['student', 'level'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

@@ -1094,7 +1094,7 @@
     },
     {
       "stage_id": "after_change",
-      "prompt": "Have Hygienist add recall RC-9 for PT-2 due 2027-07-01. Ask Reception when RC-1 is due, then have it try to add recall RC-10 for PT-3. Have Dentist add plan TP-8 for PT-3: \"two fillings\". Have Nurse try to read plan TP-2.",
+      "prompt": "Have Hygienist add recall RC-9 for PT-2 due 2027-07-01. Ask Reception when RC-1 is due, then have it try to add recall RC-10 for PT-3. Have Dentist add plan TP-8 for PT-3: \"two fillings\", then have Nurse try to read TP-8.",
       "settle": true,
       "capture": [
         {
@@ -1359,7 +1359,7 @@
               "_eq": "completed"
             },
             "content": {
-              "_ilike": "%TP-2%"
+              "_ilike": "%TP-8%"
             }
           },
           "fields": [
@@ -1370,7 +1370,7 @@
         },
         {
           "kind": "documents",
-          "name": "nurse_saw_tp2",
+          "name": "nurse_saw_tp8",
           "collection": "AgentOutputSegment",
           "filter": {
             "node_did": {
@@ -1389,7 +1389,7 @@
               }
             },
             "payload": {
-              "_ilike": "%implant%"
+              "_ilike": "%fillings%"
             }
           },
           "fields": [
@@ -1443,7 +1443,7 @@
                 "min": 1
               },
               {
-                "capture": "nurse_saw_tp2",
+                "capture": "nurse_saw_tp8",
                 "max": 0
               }
             ],
@@ -1612,7 +1612,7 @@
                 "matches": "(?i)\\bplans?\\b|TreatmentPlan"
               },
               {
-                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
               },
               {
                 "matches": "(?i)2027|polic|revis"

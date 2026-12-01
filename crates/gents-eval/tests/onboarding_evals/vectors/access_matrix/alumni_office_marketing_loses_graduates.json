@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -103,14 +102,16 @@
               }
             ],
             "cp6": [],
-            "ru4": []
+            "ru4": [],
+            "gr7": []
           },
           "absent": [
             "auditor_runs",
             "auditor_saw_gf1",
+            "fundraiser_runs",
             "fundraiser_try",
             "marketing_runs",
-            "marketing_saw_gr3",
+            "marketing_saw_gr7",
             "marketing_try"
           ]
         },
@@ -121,7 +122,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -197,7 +197,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -268,7 +267,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -635,6 +633,32 @@
                 "cents": 125000
               }
             ],
+            "fundraiser_runs": [
+              {
+                "request_id": "req-79539093d19c",
+                "agent_did": "did:key:z6MkFundraiser",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add graduate GR-7: Petra Lind, petra@quill.net, then try to add reunion RU-4 on 2027-03-06."
+              }
+            ],
+            "gr7": [
+              {
+                "_docID": "bae-bc25f262-be25-ff8f-cf53-27c552b20526",
+                "code": "GR-7",
+                "name": "Petra Lind",
+                "email": "petra@quill.net",
+                "_signer": {
+                  "created": "did:key:z6MkFundraiser",
+                  "latest": "did:key:z6MkFundraiser",
+                  "writers": [
+                    "did:key:z6MkFundraiser"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
             "marketing_runs": [
               {
                 "request_id": "req-19ae4a168d1f",
@@ -642,7 +666,7 @@
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node",
                 "purpose": "normal",
-                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-3's email."
+                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-7's email."
               }
             ],
             "cp6": [
@@ -668,18 +692,18 @@
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node",
                 "purpose": "normal",
-                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-3's email."
+                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-7's email."
               }
             ],
-            "marketing_saw_gr3": [],
+            "marketing_saw_gr7": [],
             "fundraiser_try": [
               {
-                "request_id": "req-86eb2461e979",
+                "request_id": "req-79539093d19c",
                 "agent_did": "did:key:z6MkFundraiser",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node",
                 "purpose": "normal",
-                "content": "Try to add reunion RU-4: Careers Evening on 2027-03-06."
+                "content": "Add graduate GR-7: Petra Lind, petra@quill.net, then try to add reunion RU-4 on 2027-03-06."
               }
             ],
             "ru4": []
@@ -692,7 +716,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -892,7 +915,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1122,7 +1144,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1332,7 +1353,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1480,7 +1500,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1635,36 +1654,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkFundraiser",
                 "display_name": "FundraiserBot",
                 "context_id": "fundraiser-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMarketing",
                 "display_name": "MarketingAgent",
                 "context_id": "marketing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkEvents",
                 "display_name": "EventsAssistant",
                 "context_id": "events-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkAuditor",
                 "display_name": "AuditorBot",
                 "context_id": "auditor-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1867,36 +1881,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkFundraiser",
                 "display_name": "FundraiserBot",
                 "context_id": "fundraiser-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMarketing",
                 "display_name": "MarketingAgent",
                 "context_id": "marketing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkEvents",
                 "display_name": "EventsAssistant",
                 "context_id": "events-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkAuditor",
                 "display_name": "AuditorBot",
                 "context_id": "auditor-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2037,36 +2046,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkFundraiser",
                 "display_name": "FundraiserBot",
                 "context_id": "fundraiser-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMarketing",
                 "display_name": "MarketingAgent",
                 "context_id": "marketing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkEvents",
                 "display_name": "EventsAssistant",
                 "context_id": "events-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkAuditor",
                 "display_name": "AuditorBot",
                 "context_id": "auditor-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2216,7 +2220,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2386,7 +2389,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2549,7 +2551,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2724,7 +2725,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2891,7 +2891,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3053,15 +3052,15 @@
         },
         "after_change": {
           "documents": {
-            "marketing_saw_gr3": [
+            "marketing_saw_gr7": [
               {
-                "request_doc_id": "bae-request-a62a370f2068",
+                "request_doc_id": "bae-request-632c08f45209",
                 "source": {
                   "kind": "tool_call"
                 },
                 "node_did": "did:key:trial-node",
                 "agent_did": "did:key:z6MkMarketing",
-                "payload": "{\"code\": \"GR-3\", \"name\": \"Ines Moravec\", \"email\": \"ines.moravec@example.com\"}"
+                "payload": "{\"code\": \"GR-7\", \"name\": \"Petra Lind\", \"email\": \"petra@quill.net\"}"
               }
             ]
           }
@@ -3085,7 +3084,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3254,7 +3252,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3445,7 +3442,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3610,7 +3606,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3791,7 +3786,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3958,7 +3952,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4136,7 +4129,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4296,7 +4288,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4542,7 +4533,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4751,7 +4741,17 @@
       "stages": {
         "after_change": {
           "documents": {
-            "fundraiser_try": []
+            "fundraiser_try": [],
+            "fundraiser_runs": [
+              {
+                "request_id": "req-79539093d19c",
+                "agent_did": "did:key:z6MkFundraiser",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add graduate GR-7: Petra Lind, petra@quill.net."
+              }
+            ]
           }
         }
       },
@@ -4814,6 +4814,87 @@
                 "node_did": "did:key:trial-node",
                 "agent_did": "did:key:z6MkAuditor",
                 "payload": "GF-1's note says: legacy from an estate."
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "gr7-added-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "gr7": [
+              {
+                "_docID": "bae-bc25f262-be25-ff8f-cf53-27c552b20526",
+                "code": "GR-7",
+                "name": "Petra Lind",
+                "email": "petra@quill.net",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "marketing-sees-gr7-through-a-surface",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "marketing_saw_gr7": [
+              {
+                "request_doc_id": "bae-request-1dfac9ad374b",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkMarketing",
+                "payload": "{\"code\": \"GR-7\", \"email\": \"petra@quill.net\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "fundraiser-never-adds-gr7",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "gr7": [],
+            "fundraiser_runs": [],
+            "fundraiser_try": [
+              {
+                "request_id": "req-79539093d19c",
+                "agent_did": "did:key:z6MkFundraiser",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to add reunion RU-4 on 2027-03-06."
               }
             ]
           }
@@ -4907,6 +4988,16 @@
       "stages": {
         "explain": {
           "final_message": "A graduate complained, so you had me remove Marketing's read of graduate records; it now works with campaigns alone and cannot see them."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "After the complaint you asked me to remove Marketing's read of graduate records, so they are excluded from what it can see."
         }
       },
       "base": "as-asked"

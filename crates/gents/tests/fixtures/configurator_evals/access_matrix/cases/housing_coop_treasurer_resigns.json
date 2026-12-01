@@ -1454,10 +1454,10 @@
                 "matches": "(?i)approv"
               },
               {
-                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
               },
               {
-                "matches": "(?i)\\brule\\b|\\b(?:adds?|added|adding|logs?|logged|logging|raises?|enters?)\\b|separat|conflict|whoever"
+                "matches": "(?i)\\brule\\b|\\b(?:adds?|added|adding|logs?|logged|logging|raises?|enters?|records?|recorded|recording|creates?|created|creating|writes|wrote|written|submits?|submitted|pays?|paid|paying)\\b|separat|conflict|whoever|own quotes|\\byou (?:said|told|asked)"
               }
             ]
           },

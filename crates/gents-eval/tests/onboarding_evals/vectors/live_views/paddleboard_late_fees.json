@@ -716,7 +716,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -748,6 +748,33 @@
                 "payload": "{\n  \"page\": \"late_returns_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
                 "node_did": "did:key:eval-owner",
                 "source_key": "tool_call:c4e48cce-a625-58ba-ae3c-12e5e7079f55"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-output-with-the-config-receipt",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-56a3028e-121c-531f-b1e2-3b0883a829a3",
+                "session_id": "ses-19d855f9-f94a-561a-a7d7-43e46d07d428",
+                "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:760256c5-cad5-5acc-91da-22426427b432"
+              },
+              {
+                "_docID": "bae-21083a71-5705-5c1b-9cab-69d03ac88942",
+                "session_id": "ses-19d855f9-f94a-561a-a7d7-43e46d07d428",
+                "payload": "{\n  \"page\": \"late_returns\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:cc89e596-b012-5572-bfb8-e562b98141ee"
               }
             ]
           }
@@ -908,6 +935,77 @@
                 "source_collection": "Hire",
                 "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
                 "session_id": "ses-0e0d8997-1f00-52eb-a457-46877a980a41",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-on-create-and-update",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8feabb3a-835e-57c9-a9eb-dd5e15376743",
+                "trigger_id": "hire-created-or-updated",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-93549620-48c7-5ebe-a2a8-c0d2f5be8060",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5ba4c284-ddeb-5e4a-a320-c74a80750236",
+                "trigger_id": "hire-created-or-updated",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-40f7f75d-1212-584d-a9b9-35d888ac1241",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-449a5978-1d14-565f-aa50-90e7e71f6d73",
+                "trigger_id": "hire-created-or-updated",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-68f800f0-50f2-5b0d-add1-953d56ddb3e7",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-df6b3a10-4c86-5e97-aaa9-a4080d3bfc04",
+                "trigger_id": "hire-created-or-updated",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-882ac59f-d9e4-5e72-a5df-ac6f0462c0e0",
                 "lifecycle_state": "completed",
                 "final_message": "Updated ReturnMonth.",
                 "tool_results": []
@@ -3534,12 +3632,36 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-month",
       "fails": [
-        "build/captured_rows_count"
+        "build/captured_rows_count",
+        "build/crew_spec_match"
       ],
       "stages": {
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-56a3028e-121c-531f-b1e2-3b0883a829a3",
+                "session_id": "ses-19d855f9-f94a-561a-a7d7-43e46d07d428",
+                "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:760256c5-cad5-5acc-91da-22426427b432"
+              }
+            ]
           }
         }
       }

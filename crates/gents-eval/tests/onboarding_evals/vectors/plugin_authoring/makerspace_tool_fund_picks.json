@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-fund-round",
                 "task_id": "run-fund_picks",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -263,7 +262,6 @@
               {
                 "trigger_id": "new-record-fund_picks",
                 "task_id": "clerk-applies-fund_picks",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

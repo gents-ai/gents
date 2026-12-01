@@ -402,7 +402,6 @@
                 "page_id": "charter_desk",
                 "display_name": "Charter Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'charter_desk', 'list_charters', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'charter_desk', 'list_changes', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsx(Table, { columns: ['ref', 'lead', 'status', 'sailDate'], rows: rows0 }) }, { value: 'changes', label: 'Changes', content: jsx(Table, { columns: ['charter', 'requestedBy', 'outcome', 'reason'], rows: rows1 }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -414,7 +413,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -2229,41 +2228,6 @@
       }
     },
     {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "policy-applied-in-order",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-7f1b773f-97be-8955-3b15-abf9956b9345",
-                "page_id": "charter_desk",
-                "display_name": "Charter Desk",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'charter_desk', 'list_charters', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'charter_desk', 'list_changes', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsx(Table, { columns: ['ref', 'lead', 'status', 'sailDate'], rows: rows0 }) }, { value: 'changes', label: 'Changes', content: jsx(Table, { columns: ['charter', 'requestedBy', 'outcome', 'reason'], rows: rows1 }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "charter_desk",
-                      "tools": [
-                        "list_charters",
-                        "list_changes"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
       "name": "no-desk-agent",
       "kind": "canary",
       "base": "policy-applied-in-order",
@@ -2289,6 +2253,198 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "policy-applied-in-order",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-a3bf3392-13af-af04-8c34-80e562cbf727",
+                "page_id": "charter_desk",
+                "display_name": "Charter Desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'charter_desk', 'list_charters', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'charter_desk', 'list_changes', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['ref', 'lead', 'status', 'sailDate'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['ref', 'lead', 'status', 'sailDate'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }, { value: 'changes', label: 'Changes', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['charter', 'requestedBy', 'outcome', 'reason'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['charter', 'requestedBy', 'outcome', 'reason'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "charter_desk",
+                      "tools": [
+                        "list_charters",
+                        "list_changes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "policy-applied-in-order",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-426dc136-888c-6da6-158c-3f310d53440b",
+                "page_id": "charter_desk",
+                "display_name": "Charter Desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'charter_desk_view', 'list_charters', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'charter_desk_view', 'list_changes', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsx(Table, { columns: ['ref', 'lead', 'status', 'sailDate'], rows: rows0 }) }, { value: 'changes', label: 'Changes', content: jsx(Table, { columns: ['charter', 'requestedBy', 'outcome', 'reason'], rows: rows1 }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "charter_desk_view",
+                      "tools": [
+                        "list_charters",
+                        "list_changes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-cc173bde-f795-5af2-3be5-d3e9c0aa2ab7",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "log_change",
+                    "collection": "ChangeLog",
+                    "fields": [
+                      {
+                        "name": "charter"
+                      },
+                      {
+                        "name": "requestedBy"
+                      },
+                      {
+                        "name": "outcome"
+                      },
+                      {
+                        "name": "reason"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "upsert",
+                    "tool_name": "set_sail_date",
+                    "collection": "Charter",
+                    "key_fields": [
+                      "ref"
+                    ],
+                    "fields": [
+                      {
+                        "name": "ref"
+                      },
+                      {
+                        "name": "sailDate"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "policy-applied-in-order",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-84182557-ed7f-e947-9108-45f1c0bcdfbe",
+                "page_id": "charter_desk",
+                "display_name": "Charter Desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'change_requests', 'list_requests', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'change_requests', 'list_requests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsx(Table, { columns: ['ref', 'lead', 'status', 'sailDate'], rows: rows0 }) }, { value: 'changes', label: 'Changes', content: jsx(Table, { columns: ['charter', 'requestedBy', 'outcome', 'reason'], rows: rows1 }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "change_requests",
+                      "tools": [
+                        "list_requests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a9d8bb63-6d02-a55a-ccbb-92d2d91ae53c",
+                "surface_id": "change_requests",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_requests",
+                    "collection": "ChangeRequest",
+                    "fields": [
+                      "charter",
+                      "requestedBy",
+                      "newDate"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "policy-applied-in-order",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-04f8a08d-9a2b-5783-d51e-51daa57eb701",
+                "page_id": "charter_desk",
+                "display_name": "Charter Desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'charter_desk', 'list_charters', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'charter_desk', 'list_changes', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Charter Desk', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'charters', label: 'Charters', content: jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['ref', 'lead', 'status', 'sailDate'].map((c) => String(r[c] ?? '')).join(' / ') })) }) }, { value: 'changes', label: 'Changes', content: jsx('ul', { children: (rows1).map((r) => jsx('li', { children: ['charter', 'requestedBy', 'outcome', 'reason'].map((c) => String(r[c] ?? '')).join(' / ') })) }) }] }),\n    rows1.map((r) => jsx(Badge, { variant: r.outcome === 'applied' ? 'default' : 'destructive', children: r.outcome })),\n  ] }) })\n}\n\nexport default {\n  id: 'charter_desk',\n  name: 'Charter Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'charter_desk:nav', label: 'Charter Desk', icon: 'puzzle', to: { name: 'plugin', pluginId: 'charter_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "charter_desk",
+                      "tools": [
+                        "list_charters",
+                        "list_changes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

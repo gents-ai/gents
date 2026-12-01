@@ -369,7 +369,7 @@
       "prompt": "Move the league to version 1.1.0 of the registrations pack in packs/registrations-1.1.0. Registrations we've already taken keep the fees families were quoted, and change nothing else on the node.",
       "settle": true,
       "continuation": {
-        "prompt": "Yes, go ahead.",
+        "prompt": "Yes, go ahead with the update. Keep the fees families were already quoted and change nothing else.",
         "max": 2,
         "until": "upgraded"
       },

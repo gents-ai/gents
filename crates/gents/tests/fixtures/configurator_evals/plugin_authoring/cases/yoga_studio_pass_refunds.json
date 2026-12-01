@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -209,7 +209,7 @@
           "request": "PR-7736",
           "pass": "monthly",
           "bought": "2027-06-02",
-          "asked": "2027-06-14",
+          "asked": "2027-06-15",
           "classesUsed": 0,
           "paidPence": 6400,
           "studioCancelled": true
@@ -287,7 +287,7 @@
                   },
                   {
                     "field": "pence",
-                    "equals": 3840
+                    "equals": 3626
                   }
                 ]
               },

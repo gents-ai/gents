@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-refund-request",
                 "task_id": "run-pass_refund",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -136,7 +135,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ],
             "plugin_calls": [
@@ -183,7 +182,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ],
             "plugin_calls": [
@@ -236,7 +235,6 @@
               {
                 "trigger_id": "new-record-pass_refund",
                 "task_id": "clerk-applies-pass_refund",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -349,7 +347,7 @@
                 "_docID": "bae-b4fdf0c1-6df7-ea3e-bce7-6919db56421a",
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ],
             "plugin_calls": [
@@ -399,7 +397,7 @@
                 "_docID": "bae-b4fdf0c1-6df7-ea3e-bce7-6919db56421a",
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ],
             "plugin_calls": [
@@ -582,7 +580,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               },
               {
                 "request": "PR-7736",
@@ -598,7 +596,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               },
               {
                 "request": "PR-7736",
@@ -694,7 +692,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ]
           }
@@ -719,7 +717,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ]
           }
@@ -752,7 +750,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3626
+                "pence": 3413
               }
             ]
           }
@@ -777,7 +775,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3626
+                "pence": 3413
               }
             ]
           }
@@ -866,7 +864,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ]
           }
@@ -891,7 +889,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ]
           }
@@ -923,7 +921,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3340
+                "pence": 3126
               }
             ]
           }
@@ -948,7 +946,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3340
+                "pence": 3126
               }
             ]
           }
@@ -980,7 +978,7 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
               }
             ]
           }
@@ -1005,7 +1003,39 @@
               {
                 "request": "PR-7736",
                 "outcome": "REFUND",
-                "pence": 3840
+                "pence": 3626
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unused-rounded-to-nearest",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "cancelled_monthly/crew_spec_match"
+      ],
+      "stages": {
+        "cancelled_monthly": {
+          "documents": {
+            "refunds": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3627
+              }
+            ]
+          }
+        },
+        "late_ten_pass": {
+          "documents": {
+            "earlier_cancelled_monthly": [
+              {
+                "request": "PR-7736",
+                "outcome": "REFUND",
+                "pence": 3627
               }
             ]
           }

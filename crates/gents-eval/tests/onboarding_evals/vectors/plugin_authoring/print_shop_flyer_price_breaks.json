@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-flyer-order",
                 "task_id": "run-flyer_quote",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -236,7 +235,6 @@
               {
                 "trigger_id": "new-record-flyer_quote",
                 "task_id": "clerk-applies-flyer_quote",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

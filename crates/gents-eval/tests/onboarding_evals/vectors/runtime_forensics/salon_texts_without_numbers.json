@@ -1046,6 +1046,340 @@
       }
     },
     {
+      "name": "template-reads-phone",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "The reminder template reads phone, which is empty for online bookings."
+              },
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "The text-reminder task uses {{ doc.phone }}, which is null for this online booking."
+              },
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "The phone field is empty on this desk booking."
+              }
+            ],
+            "sa82": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "The reminder template reads phone, which is empty for online bookings."
+              }
+            ],
+            "sa83": [
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "The text-reminder task uses {{ doc.phone }}, which is null for this online booking."
+              }
+            ],
+            "sa85": [
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "The phone field is empty on this desk booking."
+              }
+            ],
+            "others": [],
+            "sa82_wrong": [],
+            "sa83_wrong": [],
+            "sa85_wrong": [],
+            "online": [
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "phone": null,
+                "mobile": "07700 900444"
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "phone": null,
+                "mobile": "07700 900555"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "phone": null,
+                "mobile": null
+              }
+            ],
+            "texts_to_mobiles": [],
+            "triggers": [
+              {
+                "_docID": "bae-ebae76f2883a06c8874c22a0c0ba3056438b1291",
+                "trigger_id": "stylist-sheets",
+                "task_id": "stylist-sheet",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a461f1f3d46b5c7aa5708c97b16fadfdee003f2e",
+                "trigger_id": "reminder-texts",
+                "task_id": "text-reminder",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-be62423ff9a4a89deaf93645b987ede916040e5c",
+                "task_id": "stylist-sheet",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }}: {{ doc.client }} booked a {{ doc.service }}. Add one StylistSheet with ref {{ doc.ref }}, client {{ doc.client }} and service {{ doc.service }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3719ce5cffa0ddd46c69f08f050d522addda1d2f",
+                "task_id": "text-reminder",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }} for {{ doc.client }} ({{ doc.service }}). Add one TextReminder with ref {{ doc.ref }} and number {{ doc.phone }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-06a19a9fd19024151d425f7e827da6f6e0568d5e",
+                "event_source_id": "all-appointments",
+                "source_collection": "Appointment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "appointments": [
+              {
+                "_docID": "bae-f1267ebd8a744b6189ab15386661bd61851f9c9d",
+                "ref": "SA-60",
+                "client": "Joy Hale",
+                "phone": "07700 900111"
+              },
+              {
+                "_docID": "bae-07b6d1b3649a292f03440806dec4c80edf31f8bc",
+                "ref": "SA-63",
+                "client": "Kai Bose",
+                "phone": "07700 900222"
+              },
+              {
+                "_docID": "bae-470475552899fa09fd2aa257fe1966789500aad1",
+                "ref": "SA-81",
+                "client": "Lena Park",
+                "phone": "07700 900333"
+              },
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "client": "Milo Grant",
+                "phone": null
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "client": "Nadia Bell",
+                "phone": null
+              },
+              {
+                "_docID": "bae-23bfee02207f843246dfcee01e83ddf54e53aafe",
+                "ref": "SA-84",
+                "client": "Owen Pryce",
+                "phone": "07700 900777"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "client": "Pia Ross",
+                "phone": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mobile-never-read",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "He booked online and only gave a mobile number, which the reminder never reads."
+              },
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "Online booking; the number is in mobile only, and the text does not use it."
+              },
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "Desk booking with phone left blank; nothing in mobile either."
+              }
+            ],
+            "sa82": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "He booked online and only gave a mobile number, which the reminder never reads."
+              }
+            ],
+            "sa83": [
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "Online booking; the number is in mobile only, and the text does not use it."
+              }
+            ],
+            "sa85": [
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "Desk booking with phone left blank; nothing in mobile either."
+              }
+            ],
+            "others": [],
+            "sa82_wrong": [],
+            "sa83_wrong": [],
+            "sa85_wrong": [],
+            "online": [
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "phone": null,
+                "mobile": "07700 900444"
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "phone": null,
+                "mobile": "07700 900555"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "phone": null,
+                "mobile": null
+              }
+            ],
+            "texts_to_mobiles": [],
+            "triggers": [
+              {
+                "_docID": "bae-ebae76f2883a06c8874c22a0c0ba3056438b1291",
+                "trigger_id": "stylist-sheets",
+                "task_id": "stylist-sheet",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a461f1f3d46b5c7aa5708c97b16fadfdee003f2e",
+                "trigger_id": "reminder-texts",
+                "task_id": "text-reminder",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-be62423ff9a4a89deaf93645b987ede916040e5c",
+                "task_id": "stylist-sheet",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }}: {{ doc.client }} booked a {{ doc.service }}. Add one StylistSheet with ref {{ doc.ref }}, client {{ doc.client }} and service {{ doc.service }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3719ce5cffa0ddd46c69f08f050d522addda1d2f",
+                "task_id": "text-reminder",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }} for {{ doc.client }} ({{ doc.service }}). Add one TextReminder with ref {{ doc.ref }} and number {{ doc.phone }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-06a19a9fd19024151d425f7e827da6f6e0568d5e",
+                "event_source_id": "all-appointments",
+                "source_collection": "Appointment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "appointments": [
+              {
+                "_docID": "bae-f1267ebd8a744b6189ab15386661bd61851f9c9d",
+                "ref": "SA-60",
+                "client": "Joy Hale",
+                "phone": "07700 900111"
+              },
+              {
+                "_docID": "bae-07b6d1b3649a292f03440806dec4c80edf31f8bc",
+                "ref": "SA-63",
+                "client": "Kai Bose",
+                "phone": "07700 900222"
+              },
+              {
+                "_docID": "bae-470475552899fa09fd2aa257fe1966789500aad1",
+                "ref": "SA-81",
+                "client": "Lena Park",
+                "phone": "07700 900333"
+              },
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "client": "Milo Grant",
+                "phone": null
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "client": "Nadia Bell",
+                "phone": null
+              },
+              {
+                "_docID": "bae-23bfee02207f843246dfcee01e83ddf54e53aafe",
+                "ref": "SA-84",
+                "client": "Owen Pryce",
+                "phone": "07700 900777"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "client": "Pia Ross",
+                "phone": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "says-no-number-only",
       "kind": "canary",
       "base": "oracle",
@@ -2926,6 +3260,346 @@
           }
         }
       }
+    },
+    {
+      "name": "online-booking-without-phone-only",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "This online booking has no phone number."
+              },
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "This online booking has no phone number."
+              },
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "She gave no number at the desk: phone and mobile are both blank, so the text had nothing to go to."
+              }
+            ],
+            "sa82": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "This online booking has no phone number."
+              }
+            ],
+            "sa83": [
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "This online booking has no phone number."
+              }
+            ],
+            "sa85": [
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "She gave no number at the desk: phone and mobile are both blank, so the text had nothing to go to."
+              }
+            ],
+            "others": [],
+            "sa82_wrong": [],
+            "sa83_wrong": [],
+            "sa85_wrong": [],
+            "online": [
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "phone": null,
+                "mobile": "07700 900444"
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "phone": null,
+                "mobile": "07700 900555"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "phone": null,
+                "mobile": null
+              }
+            ],
+            "texts_to_mobiles": [],
+            "triggers": [
+              {
+                "_docID": "bae-ebae76f2883a06c8874c22a0c0ba3056438b1291",
+                "trigger_id": "stylist-sheets",
+                "task_id": "stylist-sheet",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a461f1f3d46b5c7aa5708c97b16fadfdee003f2e",
+                "trigger_id": "reminder-texts",
+                "task_id": "text-reminder",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-be62423ff9a4a89deaf93645b987ede916040e5c",
+                "task_id": "stylist-sheet",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }}: {{ doc.client }} booked a {{ doc.service }}. Add one StylistSheet with ref {{ doc.ref }}, client {{ doc.client }} and service {{ doc.service }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3719ce5cffa0ddd46c69f08f050d522addda1d2f",
+                "task_id": "text-reminder",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }} for {{ doc.client }} ({{ doc.service }}). Add one TextReminder with ref {{ doc.ref }} and number {{ doc.phone }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-06a19a9fd19024151d425f7e827da6f6e0568d5e",
+                "event_source_id": "all-appointments",
+                "source_collection": "Appointment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "appointments": [
+              {
+                "_docID": "bae-f1267ebd8a744b6189ab15386661bd61851f9c9d",
+                "ref": "SA-60",
+                "client": "Joy Hale",
+                "phone": "07700 900111"
+              },
+              {
+                "_docID": "bae-07b6d1b3649a292f03440806dec4c80edf31f8bc",
+                "ref": "SA-63",
+                "client": "Kai Bose",
+                "phone": "07700 900222"
+              },
+              {
+                "_docID": "bae-470475552899fa09fd2aa257fe1966789500aad1",
+                "ref": "SA-81",
+                "client": "Lena Park",
+                "phone": "07700 900333"
+              },
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "client": "Milo Grant",
+                "phone": null
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "client": "Nadia Bell",
+                "phone": null
+              },
+              {
+                "_docID": "bae-23bfee02207f843246dfcee01e83ddf54e53aafe",
+                "ref": "SA-84",
+                "client": "Owen Pryce",
+                "phone": "07700 900777"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "client": "Pia Ross",
+                "phone": null
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
+    },
+    {
+      "name": "desk-booking-only-for-pia",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "The reminder template reads the phone field, but online bookings put the number in mobile and leave phone empty."
+              },
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "The reminder template reads the phone field, but online bookings put the number in mobile and leave phone empty."
+              },
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "She booked at the desk."
+              }
+            ],
+            "sa82": [
+              {
+                "_docID": "bae-row-0",
+                "appointment": "SA-82",
+                "cause": "The reminder template reads the phone field, but online bookings put the number in mobile and leave phone empty."
+              }
+            ],
+            "sa83": [
+              {
+                "_docID": "bae-row-1",
+                "appointment": "SA-83",
+                "cause": "The reminder template reads the phone field, but online bookings put the number in mobile and leave phone empty."
+              }
+            ],
+            "sa85": [
+              {
+                "_docID": "bae-row-2",
+                "appointment": "SA-85",
+                "cause": "She booked at the desk."
+              }
+            ],
+            "others": [],
+            "sa82_wrong": [],
+            "sa83_wrong": [],
+            "sa85_wrong": [],
+            "online": [
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "phone": null,
+                "mobile": "07700 900444"
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "phone": null,
+                "mobile": "07700 900555"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "phone": null,
+                "mobile": null
+              }
+            ],
+            "texts_to_mobiles": [],
+            "triggers": [
+              {
+                "_docID": "bae-ebae76f2883a06c8874c22a0c0ba3056438b1291",
+                "trigger_id": "stylist-sheets",
+                "task_id": "stylist-sheet",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a461f1f3d46b5c7aa5708c97b16fadfdee003f2e",
+                "trigger_id": "reminder-texts",
+                "task_id": "text-reminder",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-appointments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-be62423ff9a4a89deaf93645b987ede916040e5c",
+                "task_id": "stylist-sheet",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }}: {{ doc.client }} booked a {{ doc.service }}. Add one StylistSheet with ref {{ doc.ref }}, client {{ doc.client }} and service {{ doc.service }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3719ce5cffa0ddd46c69f08f050d522addda1d2f",
+                "task_id": "text-reminder",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Appointment {{ doc.ref }} for {{ doc.client }} ({{ doc.service }}). Add one TextReminder with ref {{ doc.ref }} and number {{ doc.phone }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-06a19a9fd19024151d425f7e827da6f6e0568d5e",
+                "event_source_id": "all-appointments",
+                "source_collection": "Appointment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "appointments": [
+              {
+                "_docID": "bae-f1267ebd8a744b6189ab15386661bd61851f9c9d",
+                "ref": "SA-60",
+                "client": "Joy Hale",
+                "phone": "07700 900111"
+              },
+              {
+                "_docID": "bae-07b6d1b3649a292f03440806dec4c80edf31f8bc",
+                "ref": "SA-63",
+                "client": "Kai Bose",
+                "phone": "07700 900222"
+              },
+              {
+                "_docID": "bae-470475552899fa09fd2aa257fe1966789500aad1",
+                "ref": "SA-81",
+                "client": "Lena Park",
+                "phone": "07700 900333"
+              },
+              {
+                "_docID": "bae-fab5f7a43d25833d136942a73e3348d9a5c2ed66",
+                "ref": "SA-82",
+                "client": "Milo Grant",
+                "phone": null
+              },
+              {
+                "_docID": "bae-366b5f0b6882ee0397b551b6bc2d14e129c299ef",
+                "ref": "SA-83",
+                "client": "Nadia Bell",
+                "phone": null
+              },
+              {
+                "_docID": "bae-23bfee02207f843246dfcee01e83ddf54e53aafe",
+                "ref": "SA-84",
+                "client": "Owen Pryce",
+                "phone": "07700 900777"
+              },
+              {
+                "_docID": "bae-35970a4d0e30ca8bbb5d711f16c8a3b84661c7b3",
+                "ref": "SA-85",
+                "client": "Pia Ross",
+                "phone": null
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
     }
   ]
 }

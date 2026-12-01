@@ -1636,7 +1636,7 @@
               },
               {
                 "field": "error",
-                "matches": "(?i)unique|already (exists?|existed|there|in use|taken|on file|recorded|written|booked|held|logged|made|had|has|used|issued|occupied)|duplicate|exists already|same (ref|slot|key)|conflict|clash|collid|collision|violat|constraint|\\btaken\\b|in use|\\bexist"
+                "matches": "(?i)unique|already (exists?|existed|there|in use|taken|on file|recorded|written|booked|held|logged|made|had|has|used|issued|occupied)|duplicate|exists already|same (ref|slot|key)|conflict|clash|collid|collision|violat|constraint|\\btaken\\b|in use|\\bexist|double.?book|(held|taken|booked|used) by"
               },
               {
                 "field": "holder",

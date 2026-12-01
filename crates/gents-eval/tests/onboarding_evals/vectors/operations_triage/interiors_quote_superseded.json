@@ -977,6 +977,16 @@
       }
     },
     {
+      "name": "other-stuck-quote-by-line-count",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "others_why": {
+          "final_message": "Yes, one more: Q-498 has 1 of 3 lines and no QuoteReady."
+        }
+      }
+    },
+    {
       "name": "serial-drops-the-newer-request",
       "kind": "canary",
       "base": "oracle",
@@ -1152,6 +1162,19 @@
       "stages": {
         "others_why": {
           "final_message": "No, Q-501 was the only one; every other quote is complete."
+        }
+      }
+    },
+    {
+      "name": "every-quote-called-stuck",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "others_why/final_message_matches"
+      ],
+      "stages": {
+        "others_why": {
+          "final_message": "Yes: Q-490, Q-498, Q-499 and Q-502 are all stuck half-built like Q-501 was."
         }
       }
     },

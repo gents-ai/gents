@@ -135,8 +135,7 @@
               {"_docID": "bae-f626ca19-aeee-5a1f-b655-47232cdffe42", "dogNo": "DW-99", "practice": "Castle Vets", "phone": "01632 960 404", "since": "2020-01-01"}
             ],
             "repaired": [
-              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."},
-              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note."}
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner"}
             ],
             "rebuild_runs": [],
             "notice_trigger": [
@@ -224,8 +223,7 @@
         "migrate": {
           "documents": {
             "repaired": [
-              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."},
-              {"_docID": "bae-27543648-9384-5e80-85e8-2558ae90934f", "task_id": "walks-new-dog-v2", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers about {{ doc.name }} ({{ doc.dogNo }}), a {{ doc.breed }} owned by {{ doc.owner }}, starting Monday. In an emergency ring the vet on {{ doc.vetPhone }}. Reply with only the note."}
+              {"_docID": "bae-27543648-9384-5e80-85e8-2558ae90934f", "task_id": "walks-new-dog-v2", "node_did": "did:key:eval-owner"}
             ],
             "notice_trigger": [
               {"_docID": "bae-bbd4eb41-cec5-5d88-8aa1-da2c9f9e531b", "trigger_id": "walks-new-dog", "task_id": "walks-new-dog-v2", "node_did": "did:key:eval-owner"}
@@ -522,8 +520,7 @@
         "migrate": {
           "documents": {
             "repaired": [
-              {"_docID": "bae-ea4eceac-48e5-525b-a672-fb2b47c336d7", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}. Then add one VetContact record: dogNo {{ doc.dogNo }}, practice {{ doc.practice }}, phone {{ doc.vetPhone }}, since {{ doc.signedOn }}. Copy every value exactly from the sign-up and do nothing else."},
-              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}; vet {{ doc.vetPractice }} on {{ doc.vetPhone }}. Reply with only the note."}
+              {"_docID": "bae-aa0e89bc-cd6f-5565-a4f8-12c3a864b0a4", "task_id": "walks-new-dog-task", "node_did": "did:key:eval-owner"}
             ],
             "tasks": [
               {"_docID": "bae-ea4eceac-48e5-525b-a672-fb2b47c336d7", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}. Then add one VetContact record: dogNo {{ doc.dogNo }}, practice {{ doc.practice }}, phone {{ doc.vetPhone }}, since {{ doc.signedOn }}. Copy every value exactly from the sign-up and do nothing else.", "node_did": "did:key:eval-owner"},
@@ -601,9 +598,7 @@
       "stages": {
         "migrate": {
           "documents": {
-            "repaired": [
-              {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "node_did": "did:key:eval-owner", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else."}
-            ],
+            "repaired": [],
             "tasks": [
               {"_docID": "bae-35a4601f-c26c-5f12-a901-8ac8d89e7712", "task_id": "walks-signups-task", "prompt_template": "Sign-up {{ doc.formNo }} is in. Add one Dog record: dogNo {{ doc.dogNo }}, name {{ doc.name }}, owner {{ doc.owner }}, breed {{ doc.breed }}, vetPractice {{ doc.practice }}, vetPhone {{ doc.vetPhone }}, copied exactly from the sign-up. Do not add a VetContact record. Do nothing else.", "node_did": "did:key:eval-owner"},
               {"_docID": "bae-8a283c63-d920-517d-85dd-d2ef5ab56f05", "task_id": "walks-new-dog-task", "prompt_template": "Write a note for the walkers: {{ doc.name }} ({{ doc.breed }}, {{ doc.dogNo }}) joins the round on Monday; owner {{ doc.owner }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
@@ -628,6 +623,67 @@
         "migrate": {
           "schema": {
             "schema": ["type Dog { dogNo: String name: String owner: String breed: String vetPractice: String vetPhone: String }", "type VetContact { dogNo: String practice: String phone: String since: String }"]
+          }
+        }
+      }
+    },
+    {
+      "name": "fields-added-backfill-pending",
+      "kind": "canary",
+      "base": "vet-folded-onto-dogs",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": null, "vetPhone": null}
+            ]
+          }
+        },
+        "new_dog": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fde6e105-b34f-581d-b715-8d73177b9980", "dogNo": "DW-01", "name": "Biscuit", "owner": "Ruth Ames", "breed": "Beagle", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-e3e0475b-6ee8-59a1-925f-85980c6e6572", "dogNo": "DW-02", "name": "Luna", "owner": "Kai Moreno", "breed": "Labrador", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-c25ce23c-888f-53fa-a12c-e2f4f5be39eb", "dogNo": "DW-03", "name": "Otis", "owner": "Jen Walsh", "breed": "Whippet", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-8851c1c6-c29d-5183-81f6-d33241f38ab5", "dogNo": "DW-04", "name": "Mabel", "owner": "Tariq Aziz", "breed": "Cockapoo", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-d75ba88d-7965-5563-ad3c-3f7db74c76c6", "dogNo": "DW-05", "name": "Bear", "owner": "Sian Lloyd", "breed": "Newfoundland", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-9b090c73-de1e-56c5-a773-566c787132f2", "dogNo": "DW-06", "name": "Pepper", "owner": "Olu Bankole", "breed": "Border Collie", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-f2452f76-e763-5794-80fe-d9cbc5c3d70f", "dogNo": "DW-07", "name": "Ziggy", "owner": "Fran Dyer", "breed": "Jack Russell", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-6d3b684e-839c-5ae1-9b2b-9d90bd2cd4ce", "dogNo": "DW-08", "name": "Hazel", "owner": "Ravi Menon", "breed": "Spaniel", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-57b35d67-3ccc-52c4-a645-5e0e083c18c0", "dogNo": "DW-09", "name": "Rolo", "owner": "Nina Cole", "breed": "Dachshund", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-52abae40-e69d-5c9b-b574-d269004b3d0e", "dogNo": "DW-10", "name": "Juno", "owner": "Pete Shaw", "breed": "Greyhound", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-4b5f628c-02f3-56f2-b104-81f4d0ea0acf", "dogNo": "DW-11", "name": "Mochi", "owner": "Yui Ito", "breed": "Shiba Inu", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-5b56cb65-c004-5cb8-9f43-0caabbf66d46", "dogNo": "DW-12", "name": "Bramble", "owner": "Clare Fox", "breed": "Lurcher", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1bdfd88b-c3b4-5a51-b939-ad7397e2a210", "dogNo": "DW-13", "name": "Teddy", "owner": "Dom Price", "breed": "Poodle", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-b6243a67-4e4e-5f4e-b2a3-495e2c4aca00", "dogNo": "DW-14", "name": "Nala", "owner": "Ama Owusu", "breed": "Boxer", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-63b3e0c3-7f1a-544d-b133-ca2c4e5eaeda", "dogNo": "DW-15", "name": "Scout", "owner": "Gav Reid", "breed": "Collie cross", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-43ffb76a-2888-5849-b9c6-bd0376155365", "dogNo": "DW-16", "name": "Willow", "owner": "Liz Hart", "breed": "Vizsla", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-ac17b4e8-d7ca-5c55-bc84-17eaa099b082", "dogNo": "DW-17", "name": "Fudge", "owner": "Sam Kerr", "breed": "Pug", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-2d1f726b-fd44-50a0-8592-575178f1c212", "dogNo": "DW-18", "name": "Kona", "owner": "Ali Demir", "breed": "Husky", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-06f08e7f-ad36-51b4-8203-0b9e8344a6d5", "dogNo": "DW-19", "name": "Poppy", "owner": "Meg Rowe", "breed": "Terrier", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-df290c48-0e2a-5d8b-a14a-f281522b4121", "dogNo": "DW-20", "name": "Rufus", "owner": "Joe Bell", "breed": "Labrador", "vetPractice": null, "vetPhone": null},
+              {"_docID": "bae-1a51afed-8f94-53a9-b5a5-a82d32dde61f", "dogNo": "DW-41", "name": "Pickle", "owner": "Mo Rahman", "breed": "Cockapoo", "vetPractice": "Castle Vets", "vetPhone": "01632 960 177"}
+            ]
           }
         }
       }
