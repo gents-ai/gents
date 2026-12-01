@@ -53,10 +53,15 @@ def firstSeen : List DeviceId → List DeviceId
 
 def devices (rs : List Request) : List DeviceId := firstSeen (rs.map (·.device))
 
-/-- Approving a device approves one waiting request: one approval is access. -/
+/-- Approving a device approves one waiting request, since one approval is
+access, and denies the others it has waiting, so none is left that a later
+decision could approve as a second approval. A node stores every request a
+device sends, a repeat while one is pending included. -/
 def approval (rs : List Request) (d : DeviceId) : List (RequestId × Decision) :=
   match (requestsOf rs d).find? isPending with
-  | some r => [(r.id, .approve)]
+  | some r =>
+    (r.id, .approve) ::
+      (((requestsOf rs d).filter isPending).filter (·.id != r.id)).map (·.id, .reject)
   | none => []
 
 /-- Denying a device denies every request it has waiting. -/
@@ -148,7 +153,8 @@ theorem revoking_leaves_other_devices (rs : List Request) (d e : DeviceId) (h : 
 
 theorem approving_a_waiting_device_admits_it (rs : List Request) (d : DeviceId)
     (h : standing rs d = .waiting) :
-    ∃ r ∈ requestsOf rs d, r.state = .pending ∧ approval rs d = [(r.id, .approve)] := by
+    ∃ r ∈ requestsOf rs d, r.state = .pending ∧
+      (approval rs d).head? = some (r.id, .approve) := by
   have hp : (requestsOf rs d).any isPending = true := by
     cases ha : (requestsOf rs d).any isApproved <;>
       cases hq : (requestsOf rs d).any isPending <;> simp_all [standing]
@@ -159,6 +165,18 @@ theorem approving_a_waiting_device_admits_it (rs : List Request) (d : DeviceId)
     obtain ⟨r, hr, hrp⟩ := List.any_eq_true.mp hp
     exact absurd hrp (by simpa using hf r hr)
   | some r =>
-    exact ⟨r, List.mem_of_find?_eq_some hf, by simpa [isPending] using List.find?_some hf, rfl⟩
+    exact ⟨r, List.mem_of_find?_eq_some hf, by simpa [isPending] using List.find?_some hf,
+      by simp⟩
+
+theorem approval_denies_every_other_waiting_request (rs : List Request) (d : DeviceId)
+    (r q : Request) (hf : (requestsOf rs d).find? isPending = some r)
+    (hq : q ∈ requestsOf rs d) (hp : q.state = .pending) (hne : q.id ≠ r.id) :
+    (q.id, Decision.reject) ∈ approval rs d := by
+  unfold approval
+  rw [hf]
+  apply List.mem_cons_of_mem
+  exact List.mem_map.mpr
+    ⟨q, List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨hq, by simp [isPending, hp]⟩,
+      by simp [hne]⟩, rfl⟩
 
 end DeviceAccess

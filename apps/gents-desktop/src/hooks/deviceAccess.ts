@@ -45,7 +45,13 @@ export type DeviceDecision = { requestId: string; decision: Decision };
 
 export function approvalOf(device: DeviceAccess): DeviceDecision[] {
   const first = device.requests.find(pending);
-  return first ? [{ requestId: first.requestId, decision: "approve" }] : [];
+  if (!first) return [];
+  return [
+    { requestId: first.requestId, decision: "approve" },
+    ...device.requests
+      .filter((row) => pending(row) && row.requestId !== first.requestId)
+      .map((row) => ({ requestId: row.requestId, decision: "reject" as const })),
+  ];
 }
 
 export function denialOf(device: DeviceAccess): DeviceDecision[] {

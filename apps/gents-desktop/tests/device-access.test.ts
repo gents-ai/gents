@@ -83,8 +83,11 @@ describe("decisions about a device", () => {
     ]);
   });
 
-  it("approves one waiting request, since one approval is access", () => {
-    expect(approvalOf(device)).toEqual([{ requestId: "p1", decision: "approve" }]);
+  it("approves one waiting request and denies the others it has waiting", () => {
+    expect(approvalOf(device)).toEqual([
+      { requestId: "p1", decision: "approve" },
+      { requestId: "p2", decision: "reject" },
+    ]);
   });
 
   it("denies every waiting request", () => {

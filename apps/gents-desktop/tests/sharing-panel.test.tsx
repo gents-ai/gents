@@ -122,7 +122,7 @@ describe("the Sharing page", () => {
     expect(api.decideRuntimeAccess).not.toHaveBeenCalled();
   });
 
-  it("approves a waiting device with one approval, and lists it with access", async () => {
+  it("approves a waiting device once, denies its other waiting requests, and lists it with access", async () => {
     const api = show([
       request("r1", LAPTOP, "pending"),
       request("r2", LAPTOP, "pending"),
@@ -133,7 +133,10 @@ describe("the Sharing page", () => {
     await waitFor(() =>
       expect(
         api.decideRuntimeAccess.mock.calls.map(([d]) => [d.requestId, d.decision]),
-      ).toEqual([["r1", "approve"]]),
+      ).toEqual([
+        ["r1", "approve"],
+        ["r2", "reject"],
+      ]),
     );
     expect(within(await list("Devices with access")).getByTitle(LAPTOP)).toBeTruthy();
   });
