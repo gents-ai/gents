@@ -150,3 +150,35 @@ async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[tokio::test]
+async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
+    let tool = DbTool::new();
+    let env = ToolCallEnvelope::default();
+
+    for payload in [
+        json!({"argv": ["help"], "options": {}}),
+        json!({"argv": ["help"], "options": null}),
+        json!({"argv": ["help", "query"], "options": {}}),
+        json!({"argv": ["help", "schema"], "options": {}}),
+        json!({"argv": ["help", "mutate"], "options": {}}),
+        json!({"argv": ["help", "p2p"], "options": {}}),
+    ] {
+        let out = tool
+            .call(serde_json::from_value(payload.clone()).unwrap(), &env)
+            .await
+            .unwrap_or_else(|e| panic!("{payload} should succeed, got: {e}"));
+        assert!(!out.is_empty(), "{payload}");
+    }
+
+    let err = tool
+        .call(
+            serde_json::from_value(json!({"argv": ["help"], "options": {"collection": "Order"}}))
+                .unwrap(),
+            &env,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("help accepts argv only"), "{err}");
+}
