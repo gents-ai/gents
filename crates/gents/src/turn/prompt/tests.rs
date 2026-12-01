@@ -215,7 +215,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         script_desc,
         format!(
             "Run scripts.\n{}",
-            gents_loop::tool_policy::presentation::script_hint(&active_hidden)
+            gents_loop::tool_policy::presentation::script_hint()
         )
     );
     for hidden_name in &active_hidden {
@@ -260,7 +260,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .definition(String::new())
         .await
         .description;
-    assert_eq!(unhidden_script_desc, "Run scripts.");
+    assert_eq!(unhidden_script_desc, script_desc);
 
     let no_script_config = AgentToolSurfaceConfig::from_selection(
         &agent.agent_did,
