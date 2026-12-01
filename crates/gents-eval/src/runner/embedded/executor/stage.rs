@@ -307,6 +307,27 @@ async fn submit_and_observe(
             },
         )) => (seed_doc_id, request_id, remaining),
         Ok((seed_doc_id, StageSubmission::Skipped)) => {
+            if stage.settle && !runtime.handle.is_finished() {
+                let budget = remaining_of(deadline, started);
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {}
+                    quiet = settle_home(&access, budget) => match quiet {
+                        Ok(true) => {}
+                        Ok(false) => tracing::warn!(
+                            trial_id = %spec.trial_id,
+                            stage_id = %stage.stage_id,
+                            "eval stage deadline ended before the trial home was quiet; capturing it with requests still running"
+                        ),
+                        Err(error) => tracing::warn!(
+                            error = %format!("{error:#}"),
+                            trial_id = %spec.trial_id,
+                            stage_id = %stage.stage_id,
+                            "eval stage could not observe the trial home settling"
+                        ),
+                    },
+                }
+            }
             let (failed_fires, failure_detail) =
                 fires_since(spec, home, locator, stage, &stage_started, None).await;
             return ObservedStage {

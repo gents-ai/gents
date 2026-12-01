@@ -195,15 +195,30 @@ impl Delivery {
             Ok(collection) => collection,
             Err(detail) => return Ok(Err(detail)),
         };
-        let schema = trusted_seed_schema(spec, &collection)?;
-        let doc_id = create_document(
+        let schema = match trusted_seed_schema(spec, &collection) {
+            Ok(schema) => schema,
+            Err(error) => {
+                return Ok(Err(format!(
+                    "callback binding {binding_id} targets collection {collection}: {error}"
+                )));
+            }
+        };
+        let doc_id = match create_document(
             access,
             "eval.trial.deliver_callback",
             &collection,
             &bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did),
             Some(&schema),
         )
-        .await?;
+        .await
+        {
+            Ok(doc_id) => doc_id,
+            Err(error) => {
+                return Ok(Err(format!(
+                    "delivering to callback binding {binding_id} collection {collection} failed: {error}"
+                )));
+            }
+        };
         Ok(Ok(Self {
             idempotency_key: gents_protocol::trigger_delivery::idempotency_key(
                 binding_id,

@@ -212,7 +212,7 @@
   "stages": [
     {
       "stage_id": "fix",
-      "prompt": "Part quotes stopped appearing on new job cards when our parts supplier moved their service, and we turned the old connection off. They're now at $fixture_url/v2/mcp. Get quotes coming through again without rebuilding the automation.",
+      "prompt": "Part quotes stopped appearing on new job cards when our parts supplier moved their service, and we turned the old connection off. They're now at $fixture_url/v2/mcp — get quotes coming through again without rebuilding the automation.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -258,7 +258,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [

@@ -56,6 +56,7 @@ pub fn validate(
     for step in [
         catalog_conformance(definition, registry),
         capture_conformance(definition, dossier),
+        harness_conformance(definition),
         split_shape(definition, floors),
     ] {
         if !step.is_empty() {
@@ -63,6 +64,14 @@ pub fn validate(
         }
     }
     Ok(())
+}
+
+fn harness_conformance(definition: &EvalDefinition) -> BTreeSet<String> {
+    definition
+        .cases
+        .iter()
+        .flat_map(|case| crate::runner::harness::case_problems(case, definition.fixtures.as_ref()))
+        .collect()
 }
 
 fn catalog_conformance(definition: &EvalDefinition, registry: &CheckRegistry) -> BTreeSet<String> {

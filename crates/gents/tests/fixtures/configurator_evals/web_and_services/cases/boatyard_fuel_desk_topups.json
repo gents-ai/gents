@@ -497,7 +497,7 @@
                     },
                     {
                       "field": "remote.services",
-                      "matches": "^\\[\\{(?:[^\\[\\]]|\\[(?:\"(?:meter|statement|berths|invoice)\",?)*\\])*\\}\\]$"
+                      "matches": "^\\[\\{(?:[^\\[\\]{}]|\\[(?:\"(?:meter|statement|berths|invoice)\",?)*\\])*\\}\\]$"
                     }
                   ]
                 }

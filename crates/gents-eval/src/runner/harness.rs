@@ -202,7 +202,11 @@ where
 fn well_formed(server: &ServerFixture, stages: &[&str]) -> Result<()> {
     let known =
         |stage: &Option<String>| stage.as_deref().is_none_or(|stage| stages.contains(&stage));
-    let rooted = |path: &str| path.starts_with('/') && !path.contains(['?', '#', ' ']);
+    let rooted = |path: &str| {
+        path.starts_with('/')
+            && !path.contains(['?', '#', ' ', '{', '}', '*'])
+            && !path.contains("//")
+    };
     for route in &server.routes {
         let path = &route.path;
         if !rooted(path) {
@@ -228,7 +232,7 @@ fn well_formed(server: &ServerFixture, stages: &[&str]) -> Result<()> {
     let Some(mcp) = &server.mcp else {
         return Ok(());
     };
-    if !rooted(&mcp.path) || mcp.path == "/" {
+    if !rooted(&mcp.path) || mcp.path == "/" || mcp.path.ends_with('/') {
         return refused(format!("MCP path {:?} must be a path below /", mcp.path));
     }
     let below = format!("{}/", mcp.path);

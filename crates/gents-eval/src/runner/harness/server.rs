@@ -58,17 +58,30 @@ impl Shared {
             .map(|(_, route)| route)
     }
 
-    fn tools(&self) -> Vec<&McpTool> {
+    fn tools(&self) -> Vec<McpTool> {
         let declared = self.fixture.mcp.iter().flat_map(|mcp| &mcp.tools);
-        let mut current: Vec<(usize, &McpTool)> = Vec::new();
+        let mut current: Vec<(usize, McpTool)> = Vec::new();
         for tool in declared {
             let Some(began) = self.began(tool.from_stage.as_deref()) else {
                 continue;
             };
             match current.iter_mut().find(|(_, held)| held.name == tool.name) {
-                Some(held) if held.0 <= began => *held = (began, tool),
+                Some((held_began, held)) if *held_began <= began => {
+                    let mut merged = tool.clone();
+                    if merged.description.is_empty() && !held.description.is_empty() {
+                        merged.description = held.description.clone();
+                    }
+                    let is_default_schema = merged.input_schema.len() == 1
+                        && merged.input_schema.get("type").and_then(Value::as_str)
+                            == Some("object");
+                    if is_default_schema {
+                        merged.input_schema = held.input_schema.clone();
+                    }
+                    *held_began = began;
+                    *held = merged;
+                }
                 Some(_) => {}
-                None => current.push((began, tool)),
+                None => current.push((began, tool.clone())),
             }
         }
         current.into_iter().map(|(_, tool)| tool).collect()
