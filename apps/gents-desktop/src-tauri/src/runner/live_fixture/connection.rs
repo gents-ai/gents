@@ -16,7 +16,7 @@ pub(super) async fn wait_for_runtime_iroh_addr(
         .map_err(|_| anyhow::anyhow!("timed out waiting for {label} listen address"))??;
     addrs
         .into_iter()
-        .find(|addr| addr.contains("/p2p/") || addr.starts_with("endpoint"))
+        .find(|addr| addr.contains('@'))
         .ok_or_else(|| anyhow::anyhow!("no {label} listen address available"))
 }
 

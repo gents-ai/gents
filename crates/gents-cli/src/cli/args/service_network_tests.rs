@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use clap::Parser as _;
-use gents_service::args::{P2pDiscoveryArg, P2pRelayModeArg, ServiceAction, ServiceNetworkArgs};
+use gents_service::args::{ServiceAction, ServiceNetworkArgs};
 use gents_service::network_settings::{NetworkSettings, DEFAULT_HTTP_ADDR};
 
 use crate::cli::{Cli, Command, RuntimeCommand};
@@ -42,11 +42,12 @@ const TAILNET: &[&str] = &[
     "0.0.0.0",
     "--p2p-port",
     "4455",
-    "--p2p-relay-mode",
-    "default",
-    "--p2p-discovery",
-    "n0",
+    "--p2p-hub",
+    HUB,
 ];
+
+const HUB: &str =
+    "1dd587be0123456789abcdef0123456789abcdef0123456789abcdef01234567@192.0.2.10:4455";
 
 fn tailnet_settings() -> NetworkSettings {
     NetworkSettings {
@@ -55,8 +56,7 @@ fn tailnet_settings() -> NetworkSettings {
         http_port_picked: false,
         p2p_bind_addr: Some("0.0.0.0".parse().unwrap()),
         p2p_port: Some(4455),
-        p2p_relay_mode: Some(P2pRelayModeArg::Default),
-        p2p_discovery: Some(P2pDiscoveryArg::N0),
+        p2p_hubs: vec![HUB.to_string()],
     }
 }
 
@@ -78,8 +78,7 @@ fn server_network_flags_default_to_unset_so_persisted_settings_can_fill_them() {
     assert_eq!(args.http_port, None);
     assert_eq!(args.p2p_bind_addr, None);
     assert_eq!(args.p2p_port, None);
-    assert_eq!(args.p2p_relay_mode, None);
-    assert_eq!(args.p2p_discovery, None);
+    assert!(args.p2p_hubs.is_empty());
 }
 
 #[test]
@@ -90,8 +89,7 @@ fn explicit_server_flags_win_over_persisted_settings() {
     assert_eq!(args.http_port, Some(9393));
     assert_eq!(args.p2p_bind_addr, Some("0.0.0.0".parse().unwrap()));
     assert_eq!(args.p2p_port, Some(5000));
-    assert_eq!(args.p2p_relay_mode, Some(P2pRelayModeArg::Default));
-    assert_eq!(args.p2p_discovery, Some(P2pDiscoveryArg::N0));
+    assert_eq!(args.p2p_hubs, vec![HUB.to_string()]);
 }
 
 #[test]

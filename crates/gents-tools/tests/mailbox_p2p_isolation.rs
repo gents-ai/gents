@@ -23,7 +23,7 @@ async fn node(identity: Arc<KeyIdentity>, directory: &std::path::Path) -> Arc<de
                 )
                 .unwrap(),
             )
-            .with_p2p(gents_p2p::test_support::transport::test_p2p_config(
+            .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
                 &Default::default(),
                 directory,
             ))

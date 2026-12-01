@@ -63,14 +63,14 @@ private def away : String := "7fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510
 
 private def dialable (peer : String) (port : Nat) : Address :=
   let dial := s!"127.0.0.1:{port}"
-  { text := s!"{dial}/p2p/{peer}", peer := some peer, dial := some dial }
+  { text := s!"{peer}@{dial}", peer := some peer, dial := some dial }
 
 private def plain (text : String) : Address :=
   { text := text, peer := none, dial := none }
 
 private def first : Address := dialable home 56091
 private def second : Address := dialable home 56092
-private def nameless : Address := { text := s!"iroh://{home}", peer := some home, dial := none }
+private def nameless : Address := { text := s!"pinc://{home}", peer := some home, dial := none }
 private def unparsed : Address := plain "addr1"
 private def manual : Address := plain "manual"
 

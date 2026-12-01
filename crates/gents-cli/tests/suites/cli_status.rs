@@ -112,16 +112,7 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
     let (mut serve, _) = spawn_server_with_ready_json(
         &home_dir,
         port,
-        &[
-            "--p2p-bind-addr",
-            "127.0.0.1",
-            "--p2p-port",
-            "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
-        ],
+        &["--p2p-bind-addr", "127.0.0.1", "--p2p-port", "0"],
         &[],
     )?;
     wait_for_port(port, &mut serve)?;
@@ -249,10 +240,6 @@ async fn status_and_metrics_surface_overridden_p2p_admission_knobs() -> Result<(
             "127.0.0.1",
             "--p2p-port",
             "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
             "--p2p-max-pending-dags",
             "17",
             "--p2p-max-concurrent-push-tasks",

@@ -37,7 +37,7 @@ async fn served_home(
                     identity.clone(),
                 )),
         )
-        .with_p2p(gents_p2p::test_support::transport::test_p2p_config(
+        .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
             &gents_p2p::test_support::transport::TestP2pAdmission::default(),
             data_dir,
         ))

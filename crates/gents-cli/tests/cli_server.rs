@@ -1873,16 +1873,7 @@ async fn server_startup_with_iroh_p2p_reports_runtime_connectivity() -> Result<(
     let (mut serve, port, readiness) = p2p_bind::spawn_observed_server(
         &home_dir,
         port,
-        &[
-            "--p2p-bind-addr",
-            "127.0.0.1",
-            "--p2p-port",
-            "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
-        ],
+        &["--p2p-bind-addr", "127.0.0.1", "--p2p-port", "0"],
         "127.0.0.1:0".parse()?,
     )
     .await?;
@@ -2004,8 +1995,6 @@ async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
             "http_addr": "127.0.0.1",
             "p2p_bind_addr": "127.0.0.1",
             "p2p_port": p2p_port,
-            "p2p_relay_mode": "disabled",
-            "p2p_discovery": "disabled",
         }))?,
     )?;
 

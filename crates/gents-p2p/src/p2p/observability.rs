@@ -341,6 +341,7 @@ mod tests {
                     last_success_at_ms: 700,
                 }],
             },
+            failure_recorder: Default::default(),
             broadcast_coalesced_total: 41,
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
@@ -406,6 +407,8 @@ mod tests {
                     oversized_resets: 19,
                 },
             ],
+            disconnect_gate: None,
+            missing_link_walks: Default::default(),
             pending_dag_fetch_slots: Default::default(),
             peer_fetches: vec![
                 PeerFetchStats {

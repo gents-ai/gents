@@ -220,10 +220,9 @@ impl LiveBridgeFixture {
             .await?;
         let node_home = tempdir.path().join("agent-home");
 
-        let p2p = Arc::new(move |path: &Path| gents::defra_node::P2PConfig {
-            port: Some(0),
-            bind_addr: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
-            secret_key_path: Some(path.join("node.iroh.key")),
+        let p2p = Arc::new(move |path: &Path| gents::defra_node::PincConfig {
+            bind: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            secret_key_path: Some(path.join("node.p2p.key")),
             ..Default::default()
         });
         let runtime_home = EmbeddedHome::create_retained_with_p2p(&node_home, Some(p2p)).await?;

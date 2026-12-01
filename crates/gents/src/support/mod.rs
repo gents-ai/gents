@@ -206,7 +206,7 @@ pub async fn test_p2p_db_without_node(name: &str, admission: TestP2pAdmission) -
     TestStore::start_configured_with_tool_policy(
         name,
         gents_automation::lifecycle_hooks::composition(),
-        Arc::new(move |path, builder| builder.with_p2p(test_p2p_config(&admission, path))),
+        Arc::new(move |path, builder| builder.with_pinc(test_p2p_config(&admission, path))),
         Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
     )
     .await

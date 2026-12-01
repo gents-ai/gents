@@ -1,5 +1,3 @@
-use gents_service::args::P2pDiscoveryArg;
-use gents_service::args::P2pRelayModeArg;
 use gents_service::args::ToolCeilingArg;
 use gents_service::state::StoredInitConfig;
 use gents_service::state::StoredRuntimeState;
@@ -690,10 +688,7 @@ async fn serve_foreground(
 
     let p2p_config = resolve_server_p2p_config(&home_dir, &args)?;
     if let Some(config) = p2p_config.as_ref() {
-        crate::p2p_relay::log_relay_mode_diagnostics(
-            args.p2p_relay_mode
-                .unwrap_or(gents_service::network_settings::DEFAULT_P2P_RELAY_MODE),
-        );
+        log_p2p_hubs(&config.hubs);
         log_p2p_admission_config(config);
     }
     let p2p_admission_state = p2p_config.as_ref().map(p2p_admission_state);
@@ -1517,7 +1512,7 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
-) -> Result<Option<defra_node::P2PConfig>> {
+) -> Result<Option<defra_node::PincConfig>> {
     if args.p2p_transport == P2pTransportArg::None {
         return Ok(None);
     }
@@ -1544,6 +1539,7 @@ fn resolve_server_p2p_config(
         rate_limit_burst,
         rate_limit_rate,
     )?;
+    gents_service::network_settings::validate_p2p_hubs(&args.p2p_hubs)?;
 
     let secret_key_path = args
         .p2p_secret_key_path
@@ -1553,28 +1549,14 @@ fn resolve_server_p2p_config(
         fs::create_dir_all(parent)
             .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
     }
-    Ok(Some(defra_node::P2PConfig {
-        port: Some(args.p2p_port.unwrap_or(0)),
-        bind_addr: Some(
+    Ok(Some(defra_node::PincConfig {
+        bind: SocketAddr::new(
             args.p2p_bind_addr
                 .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            args.p2p_port.unwrap_or(0),
         ),
-        relay_mode: match args
-            .p2p_relay_mode
-            .unwrap_or(gents_service::network_settings::DEFAULT_P2P_RELAY_MODE)
-        {
-            P2pRelayModeArg::Default => p2p::iroh::IrohRelayModeConfig::Default,
-            P2pRelayModeArg::Disabled => p2p::iroh::IrohRelayModeConfig::Disabled,
-        },
-        discovery: match args
-            .p2p_discovery
-            .unwrap_or(gents_service::network_settings::DEFAULT_P2P_DISCOVERY)
-        {
-            P2pDiscoveryArg::N0 => p2p::iroh::IrohDiscoveryConfig::N0,
-            P2pDiscoveryArg::Disabled => p2p::iroh::IrohDiscoveryConfig::Disabled,
-        },
-        allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-        max_concurrent_multipath_paths: None,
+        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
+        hubs: args.p2p_hubs.clone(),
         secret_key_path: Some(secret_key_path),
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: true,
@@ -1589,7 +1571,18 @@ fn resolve_server_p2p_config(
             ..Default::default()
         },
         rebroadcast_on_merge: false,
+        ..Default::default()
     }))
+}
+
+/// Topics (head gossip and encryption key exchange) travel through hubs;
+/// without one they reach no peer, and replicators still push directly.
+fn log_p2p_hubs(hubs: &[String]) {
+    if hubs.is_empty() {
+        tracing::info!("P2P hubs: none; topic messages reach no peer");
+    } else {
+        tracing::info!(?hubs, "P2P hubs");
+    }
 }
 
 /// Upper bound matching `tokio::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
@@ -1640,7 +1633,7 @@ fn validate_p2p_admission_config(
     Ok(())
 }
 
-fn log_p2p_admission_config(config: &defra_node::P2PConfig) {
+fn log_p2p_admission_config(config: &defra_node::PincConfig) {
     tracing::info!(
         max_pending_dags = config.sync.max_pending_dags,
         max_concurrent_push_tasks = config.sync.max_concurrent_push_tasks,
@@ -1651,7 +1644,7 @@ fn log_p2p_admission_config(config: &defra_node::P2PConfig) {
     );
 }
 
-fn p2p_admission_state(config: &defra_node::P2PConfig) -> P2pAdmissionState {
+fn p2p_admission_state(config: &defra_node::PincConfig) -> P2pAdmissionState {
     P2pAdmissionState {
         max_pending_dags: config.sync.max_pending_dags,
         max_concurrent_push_tasks: config.sync.max_concurrent_push_tasks,
