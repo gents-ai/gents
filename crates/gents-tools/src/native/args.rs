@@ -75,8 +75,6 @@ pub(super) struct EditFileArgs {
     #[serde(default)]
     pub match_mode: Option<String>,
     #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
     pub expected_content_hash: Option<String>,
 }
 

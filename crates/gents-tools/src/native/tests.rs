@@ -834,7 +834,6 @@ async fn write_and_edit_file_work_under_base_within_root() {
             raw_json: false,
             dry_run: false,
             match_mode: None,
-            operation: None,
             expected_content_hash: None,
         },
         &gents_loop::tool::ToolCallEnvelope::default(),
@@ -2088,7 +2087,6 @@ fn edit_args(path: &str, old: &str, new: &str) -> EditFileArgs {
         raw_json: true,
         dry_run: false,
         match_mode: None,
-        operation: None,
         expected_content_hash: None,
     }
 }
@@ -2398,7 +2396,7 @@ async fn edit_file_crlf_file_round_trips() {
 }
 
 #[tokio::test]
-async fn edit_file_regex_mode_and_insert_after_operation() {
+async fn edit_file_regex_mode_and_plain_insert() {
     let root = temp_root("gents-edit-regex-ops");
     let file = root.join("c.toml");
     std::fs::write(&file, "timeout = 1800\n").unwrap();
@@ -2413,11 +2411,17 @@ async fn edit_file_regex_mode_and_insert_after_operation() {
         "timeout = 3600 # was 1800\n"
     );
 
-    let mut args = edit_args("c.toml", "timeout = 3600 # was 1800", "\nretries = 3");
-    args.operation = Some("insert_after".to_string());
-    gents_loop::tool::Tool::call(&tool, args, &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap();
+    gents_loop::tool::Tool::call(
+        &tool,
+        edit_args(
+            "c.toml",
+            "timeout = 3600 # was 1800",
+            "timeout = 3600 # was 1800\nretries = 3",
+        ),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         "timeout = 3600 # was 1800\nretries = 3\n"

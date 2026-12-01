@@ -154,7 +154,6 @@ async fn previews_and_rejected_edits_do_not_publish_file_images() {
             raw_json: true,
             dry_run,
             match_mode: None,
-            operation: None,
             expected_content_hash,
         };
         tool.call(args(true, None), &scope_call).await.unwrap();

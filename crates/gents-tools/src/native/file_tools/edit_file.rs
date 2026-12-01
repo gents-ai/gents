@@ -7,7 +7,7 @@ use gents_loop::tool::ToolDefinition;
 use serde::Serialize;
 
 use super::super::args::EditFileArgs;
-use super::super::edit_match::{self, EditOutcome, EditRequest, MatchMode, Operation};
+use super::super::edit_match::{self, BatchOutcome, EditMatch, EditRequest, MatchMode};
 use super::super::shared::{on_blocking, ToolContext, ToolError};
 use super::{
     deny_workspace_file_writes, file_mutation_lock_for, merge_optional_notes, render_tool_output,
@@ -77,11 +77,6 @@ impl Tool for EditFileTool {
                         "default": "ladder",
                         "description": "ladder (tolerant) or regex."
                     },
-                    "operation": {
-                        "type": "string",
-                        "enum": ["replace", "insert_after", "insert_before", "delete"],
-                        "default": "replace"
-                    },
                     "expected_content_hash": {
                         "type": "string",
                         "description": "content_hash guard."
@@ -150,18 +145,6 @@ impl Tool for EditFileTool {
             }
         }
 
-        let operation = match args.operation.as_deref() {
-            None | Some("replace") => Operation::Replace,
-            Some("insert_after") => Operation::InsertAfter,
-            Some("insert_before") => Operation::InsertBefore,
-            Some("delete") => Operation::Delete,
-            Some(other) => {
-                return Err(anyhow!(
-                "unknown operation {other:?}; valid: replace, insert_after, insert_before, delete"
-            )
-                .into())
-            }
-        };
         let match_mode = match args.match_mode.as_deref() {
             None | Some("ladder") => MatchMode::Ladder,
             Some("regex") => MatchMode::Regex,
@@ -185,18 +168,21 @@ impl Tool for EditFileTool {
             old_text: &old_text,
             new_text: &new_text,
             replace_all: args.replace_all,
-            operation,
             match_mode,
         };
 
-        match edit_match::decide(&normalized.text, &request) {
-            EditOutcome::Applied {
-                result,
-                strategy,
-                replacements,
-                first_changed_line,
-                diff,
-            } => {
+        let matched = edit_match::match_edit(&normalized.text, &request);
+        let outcome = edit_match::decide_batch(&normalized.text, std::slice::from_ref(&matched));
+        match (outcome, matched) {
+            (BatchOutcome::Applied { result }, EditMatch::Matched { strategy, splices }) => {
+                let replacements = splices.len();
+                let first_changed_line =
+                    edit_match::first_changed_line(&normalized.text, &splices);
+                let diff = edit_match::render_diff(
+                    &normalized.text,
+                    &result,
+                    &splices.iter().collect::<Vec<_>>(),
+                );
                 let post_text =
                     edit_match::restore_content(&result, normalized.ending, normalized.had_bom);
                 let post_edit_hash = content_hash(post_text.as_bytes());
@@ -284,7 +270,7 @@ impl Tool for EditFileTool {
                     args.raw_json,
                 )?)
             }
-            EditOutcome::NotFound { closest } => {
+            (_, EditMatch::NotFound { closest }) => {
                 let mut message = format!("old_text was not found in {display}.");
                 if let Some(c) = closest {
                     let _ = write!(
@@ -304,11 +290,14 @@ impl Tool for EditFileTool {
                 );
                 Err(anyhow!(message).into())
             }
-            EditOutcome::Ambiguous {
-                strategy,
-                count,
-                previews,
-            } => {
+            (
+                _,
+                EditMatch::Ambiguous {
+                    strategy,
+                    count,
+                    previews,
+                },
+            ) => {
                 let mut message = format!(
                     "old_text matches {count} locations in {display} (strategy {}):",
                     strategy.as_str()
@@ -321,11 +310,11 @@ impl Tool for EditFileTool {
                 );
                 Err(anyhow!(message).into())
             }
-            EditOutcome::Noop { .. } => Err(anyhow!(
+            (BatchOutcome::Refused { .. }, EditMatch::Matched { .. }) => Err(anyhow!(
                 "the edit would produce identical content in {display}; nothing was written. old_text and new_text are equivalent at the matched site."
             )
             .into()),
-            EditOutcome::InvalidRegex { error } => Err(anyhow!(
+            (_, EditMatch::InvalidRegex { error }) => Err(anyhow!(
                 "match_mode=\"regex\": pattern failed to parse: {error}"
             )
             .into()),
