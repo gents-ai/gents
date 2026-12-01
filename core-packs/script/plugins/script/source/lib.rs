@@ -35,6 +35,7 @@ const PROBE: &str = r#"{"sleep_ms":0}"#;
 pub const CONSOLE_CHARS: usize = 64 * 1024;
 
 pub(crate) const UNKNOWN_TOOL_HINT: &str = "If this was a tools.NAME call, NAME is not on this request's tool surface; use listTools(), searchTools(query), or Object.keys(tools) to see available tools.";
+const REQUIRE_UNAVAILABLE_HINT: &str = "Hint: Node's require()/fs are unavailable in the script sandbox; use await tools.read({path: ...}), tools.write(...), or tools.list_files({}).";
 
 const API: &str = r#"
 const __failed = answer => Object.prototype.hasOwnProperty.call(answer, 'error');
@@ -178,7 +179,22 @@ const tools = __tools_enabled ? (() => {
                             throw new TypeError(`tools.${displayName} expects leading primitive arguments and an optional trailing options object${hint}`);
                         }
                     }
-                    return call(options === undefined ? {argv} : {argv, options});
+                    if (options === undefined) return call({argv});
+                    const schemaProps = (describe().parameters && describe().parameters.properties) || {};
+                    const payload = {argv};
+                    const nestedOpts = {};
+                    for (const [k, v] of Object.entries(options)) {
+                        if (k === 'argv') continue;
+                        if (k === 'options' && v && typeof v === 'object' && !Array.isArray(v)) {
+                            Object.assign(nestedOpts, v);
+                        } else if (Object.prototype.hasOwnProperty.call(schemaProps, k)) {
+                            payload[k] = v;
+                        } else {
+                            nestedOpts[k] = v;
+                        }
+                    }
+                    if (Object.keys(nestedOpts).length > 0) payload.options = nestedOpts;
+                    return call(payload);
                 };
                 return new Proxy(step, {
                     get(target, prop) {
@@ -577,6 +593,10 @@ where
                             member_ref,
                             &*host,
                         ));
+                    } else if message.contains("require is not defined")
+                        || message.contains("'require' is not defined")
+                    {
+                        hint = Some(REQUIRE_UNAVAILABLE_HINT.to_owned());
                     }
                     text = format!("{message}\n{stack}");
                 }
@@ -1198,6 +1218,80 @@ mod tests {
                 json!({"tool_name": "config", "arguments": {"argv": ["event-source", "list"]}}),
                 json!({"tool_name": "config", "arguments": {"argv": ["agent", "get", "7", "true"]}}),
             ]
+        );
+    }
+
+    #[test]
+    fn chainable_argv_proxy_lifts_top_level_schema_props_and_omits_empty_options() {
+        let defs = vec![
+            json!({
+                "name": "config",
+                "description": "Manage config.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "target_id": {"type": "string"},
+                        "set": {"type": "object"},
+                        "clear": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "db",
+                "description": "Unified DefraDB tool.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+        ];
+        let (calls, host) = rich_surface(
+            defs,
+            |request, _| json!({"result": {"seen": request["arguments"]}}),
+        );
+        run(
+            &json!({"tool_calls": true, "script": r#"
+            await tools.db.help({});
+            await tools.config.schedule.create("s-1", {set: {cron: "*/5 * * * *"}});
+            await tools.config.tools.update({target_id: "t1", set: {a: 1}, clear: ["x"]});
+            await tools.db.query.find({collection: "Order", fields: ["id"]});
+            await tools.config.schedule.update("s-1", {set: {enabled: false}, options: {dry_run: true}, argv: ["ignored"]});
+            await tools.db.help({options: {}});
+            return "ok";
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(
+            *calls.borrow(),
+            [
+                json!({"tool_name": "db", "arguments": {"argv": ["help"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["schedule", "create", "s-1"], "set": {"cron": "*/5 * * * *"}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["tools", "update"], "target_id": "t1", "set": {"a": 1}, "clear": ["x"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order", "fields": ["id"]}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["schedule", "update", "s-1"], "set": {"enabled": false}, "options": {"dry_run": true}}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["help"]}}),
+            ]
+        );
+    }
+
+    #[test]
+    fn require_is_not_defined_surfaces_sandbox_hint() {
+        let error = run(
+            &json!({"script": "const fs = require('fs'); return fs;"}),
+            |_| panic!("unexpected host call"),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("Hint: Node's require()/fs are unavailable in the script sandbox; use await tools.read({path: ...}), tools.write(...), or tools.list_files({})."),
+            "{error}"
         );
     }
 

@@ -245,8 +245,48 @@ impl Catalog {
                 "describeTool requires a non-empty tool name".to_owned(),
             ));
         }
-        let def = self.describe_one(trimmed, host)?;
-        Ok(describe_tool_value(&def))
+        match self.describe_one(trimmed, host) {
+            Ok(def) => Ok(describe_tool_value(&def)),
+            Err(err @ DiscoverError::Failed(_)) => {
+                let mut parts = trimmed.split_whitespace();
+                let first = parts.next();
+                let rest: Vec<&str> = parts.collect();
+                if let Some(root) = first.filter(|_| !rest.is_empty()) {
+                    match self.describe_one(root, host) {
+                        Ok(def) if is_command_schema(&def.parameters) => {
+                            let mut value = describe_tool_value(&def);
+                            let mut help_argv: Vec<&str> = Vec::with_capacity(rest.len() + 1);
+                            if rest.first().copied() != Some("help") {
+                                help_argv.push("help");
+                            }
+                            help_argv.extend(rest.iter().copied());
+                            let argv_items: Vec<String> = help_argv
+                                .iter()
+                                .map(|s| {
+                                    serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""))
+                                })
+                                .collect();
+                            let tool_ref = format_tool_ref(&def.name);
+                            let note = format!(
+                                "{} is a single command tool; for subcommand help run script: return await {tool_ref}({{argv: [{}]}});",
+                                def.name,
+                                argv_items.join(", ")
+                            );
+                            if let Some(obj) = value.as_object_mut() {
+                                obj.insert("note".to_owned(), Value::String(note));
+                            }
+                            return Ok(value);
+                        }
+                        Err(stop @ (DiscoverError::Stopped | DiscoverError::Protocol(_))) => {
+                            return Err(stop);
+                        }
+                        _ => {}
+                    }
+                }
+                Err(err)
+            }
+            Err(other) => Err(other),
+        }
     }
 }
 
@@ -1305,5 +1345,91 @@ mod tests {
         assert!(enriched.contains("read_file(args: { path: string })"));
         assert!(enriched.contains("Example: await tools.read_file({ path: \"...\" })"));
         assert!(enriched.contains("describeTool(\"read_file\")"));
+    }
+
+    #[test]
+    fn describe_multi_word_command_subcommand_falls_back_with_help_note() {
+        let defs = vec![
+            json!({
+                "name": "db",
+                "description": "Unified DefraDB tool.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object"}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "config",
+                "description": "Read and update agent configuration.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object"}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "read",
+                "description": "Read a file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"]
+                }
+            }),
+        ];
+        let host = move |raw: String| -> Result<String, HostError> {
+            let req: Value = serde_json::from_str(&raw).unwrap();
+            let reply = match req.get("describe") {
+                Some(Value::Null) => {
+                    let names: Vec<&str> =
+                        defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+                    json!({"result": names})
+                }
+                Some(name) => {
+                    let target = name.as_str().unwrap();
+                    match defs.iter().find(|d| d["name"].as_str() == Some(target)) {
+                        Some(def) => json!({"result": def}),
+                        None => {
+                            json!({"error": format!("tool '{target}' is not in this request's granted tool surface")})
+                        }
+                    }
+                }
+                None => panic!("unexpected request: {raw}"),
+            };
+            Ok(reply.to_string())
+        };
+
+        let db_query = answer("describe db query", true, &host).unwrap();
+        assert_eq!(db_query["name"], "db");
+        assert_eq!(db_query["command"], true);
+        assert_eq!(
+            db_query["note"],
+            r#"db is a single command tool; for subcommand help run script: return await tools.db({argv: ["help", "query"]});"#
+        );
+
+        let config_agent = answer("describe config agent", true, &host).unwrap();
+        assert_eq!(config_agent["name"], "config");
+        assert_eq!(config_agent["command"], true);
+        assert_eq!(
+            config_agent["note"],
+            r#"config is a single command tool; for subcommand help run script: return await tools.config({argv: ["help", "agent"]});"#
+        );
+
+        let config_help = answer("describe config help", true, &host).unwrap();
+        assert_eq!(
+            config_help["note"],
+            r#"config is a single command tool; for subcommand help run script: return await tools.config({argv: ["help"]});"#
+        );
+
+        // Non-command tool still fails rather than returning a command-tool note.
+        let flat_err = answer("describe read extra", true, &host).unwrap_err();
+        assert!(flat_err.contains("read extra"), "{flat_err}");
     }
 }
