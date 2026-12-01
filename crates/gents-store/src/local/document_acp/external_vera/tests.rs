@@ -81,11 +81,15 @@ fn status_ok(
     )
 }
 
-fn unreachable_rpc_url() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+async fn spawn_closing_server() -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    drop(listener);
-    format!("http://{addr}")
+    let handle = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            drop(stream);
+        }
+    });
+    (format!("http://{addr}"), handle)
 }
 
 #[test]
@@ -379,7 +383,7 @@ async fn failover_prefers_configured_order_on_equal_height() {
 
 #[tokio::test]
 async fn failover_skips_unreachable_http_error_and_rpc_error_endpoints() {
-    let dead = unreachable_rpc_url();
+    let (dead, h_dead) = spawn_closing_server().await;
     let (http_err, h_http) =
         spawn_mock_rpc(|_| (axum::http::StatusCode::SERVICE_UNAVAILABLE, json!({}))).await;
     let (rpc_err, h_rpc) = spawn_mock_rpc(|_| {
@@ -405,6 +409,7 @@ async fn failover_skips_unreachable_http_error_and_rpc_error_endpoints() {
     assert_eq!(selected.url, healthy);
     assert_eq!(selected.status.finalized_height, Some(55));
 
+    h_dead.abort();
     h_http.abort();
     h_rpc.abort();
     h_ok.abort();
@@ -462,7 +467,7 @@ async fn failover_rejects_wrong_chain_id_and_reports_all_failures() {
     .unwrap();
     assert_eq!(selected.url, right_chain);
 
-    let dead = unreachable_rpc_url();
+    let (dead, h_dead) = spawn_closing_server().await;
     let err = select_healthy_rpc_url_with_timeout(
         &[wrong_chain.clone(), dead.clone()],
         42,
@@ -479,6 +484,7 @@ async fn failover_rejects_wrong_chain_id_and_reports_all_failures() {
     assert!(msg.contains(&wrong_chain), "{msg}");
     assert!(msg.contains(&dead), "{msg}");
 
+    h_dead.abort();
     h_wrong.abort();
     h_right.abort();
 }
@@ -622,7 +628,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
     let node_key: Arc<dyn NodeIdentity> =
         Arc::new(KeyIdentity::load_or_create(dir.path().join("node.key"), None).unwrap());
     let store_key = StoreKey::from_host(&[7; 32]).unwrap();
-    let dead = unreachable_rpc_url();
+    let (dead, h_dead) = spawn_closing_server().await;
     let (healthy, handle) = spawn_mock_rpc(|_| status_ok(42, Some(10), Some(10), false)).await;
 
     let connection = VeraConnection::ExternalHost {
@@ -687,5 +693,6 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
     .unwrap();
     assert!(!node_dir(&data).exists());
 
+    h_dead.abort();
     handle.abort();
 }
