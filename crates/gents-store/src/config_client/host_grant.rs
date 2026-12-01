@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::stored_create::{StoredCreateCommands, HOST_RELATION};
 use super::{graphql, graphql_api_base, ConfigAccess, ConfigClientError};
-use crate::local::document_acp::{home_policy_ids, provider_of, DocumentAcp};
+use crate::acp_telemetry::AcpOpTimer;
+use crate::local::document_acp::{node_policy_ids, provider_of, DocumentAcp};
 
 pub(super) const HOST_GRANT_PATH: &str = "/gents/agent/host";
 
@@ -123,6 +124,17 @@ impl ConfigAccess {
     }
 }
 
+fn agent_host_policy(node: &defra_node::Node) -> Result<schema::PolicyDescription, HostGrantError> {
+    super::client_signed_agent::signing_schema(
+        gents_protocol::schemas::AGENT,
+        "Agent",
+        node_policy_ids(node),
+    )
+    .ok()
+    .and_then(|schema| schema.policy)
+    .ok_or(HostGrantError::Policy)
+}
+
 /// Send `account`'s `host` grant of `grant.agent_doc` to `grant.node` to the
 /// provider of `node`, bound to `grant.token`. The provider decides whether
 /// `account` may grant it and refuses a token bound to another command.
@@ -131,24 +143,28 @@ pub(super) async fn submit(
     account: &identity::Did,
     grant: &HostGrant,
 ) -> Result<(), HostGrantError> {
+    let timer = AcpOpTimer::for_node("grant_host", node);
     if provider_of(node) != DocumentAcp::Vera {
+        timer.finish("Agent", HOST_RELATION, false);
         return Err(HostGrantError::NotVera);
     }
-    let target = identity::Did::new(&grant.node).map_err(|_| HostGrantError::Target)?;
-    if target.is_wildcard() {
-        return Err(HostGrantError::Target);
-    }
-    let policy = super::client_signed_agent::signing_schema(
-        gents_protocol::schemas::AGENT,
-        "Agent",
-        home_policy_ids(DocumentAcp::Vera),
-    )
-    .ok()
-    .and_then(|schema| schema.policy)
-    .ok_or(HostGrantError::Policy)?;
+    let target = match identity::Did::new(&grant.node) {
+        Ok(target) if !target.is_wildcard() => target,
+        _ => {
+            timer.finish("Agent", HOST_RELATION, false);
+            return Err(HostGrantError::Target);
+        }
+    };
+    let policy = match agent_host_policy(node) {
+        Ok(policy) => policy,
+        Err(error) => {
+            timer.finish("Agent", HOST_RELATION, false);
+            return Err(error);
+        }
+    };
     let context = defra_core::RequestContext::default()
         .with_request_delegation(account.to_string(), grant.token.clone());
-    acp::bound_to_request(&node.document_acp(), &context)
+    let result = acp::bound_to_request(&node.document_acp(), &context)
         .add_relationship(
             account,
             acp::Subject::entity(target),
@@ -159,6 +175,43 @@ pub(super) async fn submit(
             &[],
         )
         .await
-        .map_err(HostGrantError::Provider)?;
+        .map_err(HostGrantError::Provider);
+    timer.finish_result("Agent", HOST_RELATION, &result);
+    result?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+
+    #[tokio::test]
+    async fn host_grant_uses_nodes_bound_policy_ids_for_shared_transport_v2() {
+        let node = Arc::new(crate::test_support::node_builder().build().await.unwrap());
+        let default_policy = agent_host_policy(&node).unwrap();
+        assert_eq!(
+            default_policy.id,
+            HomePolicyIds::node_store().id(BuiltInPolicy::Household)
+        );
+        crate::node_extension::attach_all(
+            &node,
+            &crate::node_extension::Extensions::of(Arc::new(
+                crate::local::document_acp::BoundPolicyIds(
+                    HomePolicyIds::embedded_vera_transport_v2(),
+                ),
+            )),
+        )
+        .unwrap();
+        let shared_policy = agent_host_policy(&node).unwrap();
+        assert_eq!(
+            shared_policy.id,
+            HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household)
+        );
+        assert_ne!(
+            shared_policy.id,
+            HomePolicyIds::embedded_vera().id(BuiltInPolicy::Household)
+        );
+        node.shutdown().await.expect("node shutdown");
+    }
 }
