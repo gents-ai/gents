@@ -328,14 +328,24 @@ pub(super) async fn lookup_service(
                     "MCP configuration actor does not match the selected agent"
                 );
                 let documents = &selection.documents;
-                anyhow::ensure!(documents.len() == 3, "MCP configuration chain is unavailable");
+                let chain_doc = |target: gents_store::collection::Collection| -> anyhow::Result<&gents_inference::resolved::SelectedConfigurationDocument> {
+                    let mut matches = documents.iter().filter(|doc| doc.collection == target);
+                    let doc = matches
+                        .next()
+                        .ok_or_else(|| anyhow::anyhow!("MCP configuration chain is unavailable"))?;
+                    anyhow::ensure!(
+                        matches.next().is_none() && !doc.doc_id.is_empty(),
+                        "MCP configuration chain is invalid"
+                    );
+                    Ok(doc)
+                };
                 let mut rows = Vec::with_capacity(3);
-                for (document, collection) in documents.iter().zip([
+                for collection in [
                     gents_store::collection::Collection::Agent,
                     gents_store::collection::Collection::AgentContext,
                     gents_store::collection::Collection::Tools,
-                ]) {
-                    anyhow::ensure!(document.collection == collection && !document.doc_id.is_empty(), "MCP configuration chain is invalid");
+                ] {
+                    let document = chain_doc(collection)?;
                     macro_rules! read {
                         ($view:expr) => {
                             txn.read_view(&$view).await?.into_iter()

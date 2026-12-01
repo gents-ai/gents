@@ -278,6 +278,50 @@ async fn held_client_and_agent_mcp_selection_isolation_rebind_and_rollback() -> 
     let mut observed = RapidHashMap::new();
     observed.insert("", current.is_ok());
     assert_eq!(current?.endpoint, "http://one:8080");
+    let mut with_extra_config_docs = ctx.clone();
+    if let ResolvedConfiguration::Documents(selection) = &mut with_extra_config_docs.configuration {
+        selection.documents.insert(
+            1,
+            SelectedConfigurationDocument {
+                version: "fixture-version".into(),
+                collection: Collection::InferenceProfile,
+                doc_id: "bae-profile".into(),
+                logical_id: None,
+            },
+        );
+        selection.documents.insert(
+            3,
+            SelectedConfigurationDocument {
+                version: "fixture-version".into(),
+                collection: Collection::Skill,
+                doc_id: "bae-skill".into(),
+                logical_id: Some("example-skill".into()),
+            },
+        );
+    }
+    assert_eq!(
+        lookup_service(&with_extra_config_docs, "one")
+            .await?
+            .endpoint,
+        "http://one:8080"
+    );
+    let mut duplicate_tools_doc = with_extra_config_docs.clone();
+    if let ResolvedConfiguration::Documents(selection) = &mut duplicate_tools_doc.configuration {
+        selection.documents.push(SelectedConfigurationDocument {
+            version: "fixture-version".into(),
+            collection: Collection::Tools,
+            doc_id: tools_doc.clone(),
+            logical_id: None,
+        });
+    }
+    assert!(lookup_service(&duplicate_tools_doc, "one").await.is_err());
+    let mut missing_tools_doc = with_extra_config_docs;
+    if let ResolvedConfiguration::Documents(selection) = &mut missing_tools_doc.configuration {
+        selection
+            .documents
+            .retain(|doc| doc.collection != Collection::Tools);
+    }
+    assert!(lookup_service(&missing_tools_doc, "one").await.is_err());
     let old_tool = super::CallToolTool::new(ctx.clone());
     assert_eq!(invoke(&old_tool, "one", "selected").await?, "invoked");
     assert!(invoke(&old_tool, "one", "unselected").await.is_err());
