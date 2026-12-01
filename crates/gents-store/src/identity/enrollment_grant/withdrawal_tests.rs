@@ -480,6 +480,7 @@ fn vera(
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
         data_dir: directory.join("vera"),
+        device: Default::default(),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9414,
             threshold: 1,
