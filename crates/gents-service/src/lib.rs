@@ -5,6 +5,7 @@
 pub mod args;
 pub mod enrollment_admin;
 pub mod home_state;
+pub mod host_environment;
 pub mod lifecycle;
 pub mod native_service;
 pub mod network_settings;

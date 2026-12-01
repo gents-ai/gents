@@ -54,6 +54,10 @@ pub const STORE_KEY_UNAVAILABLE_EXIT_CODE: i32 = 69;
 /// Like [`INCOMPATIBLE_STORE_EXIT_CODE`], for an encrypted store whose
 /// recorded key is gone (`IncompatibleStoreKind::MissingStoreKey`).
 pub const MISSING_STORE_KEY_EXIT_CODE: i32 = 72;
+/// systemd's status for a unit whose `ExecStart` it could not execute: the
+/// program is missing or not executable. Nothing in the unit can repair that,
+/// so it is a refusal, not a crash, and the supervisor must not retry it.
+pub const EXEC_FAILURE_EXIT_CODE: i32 = 203;
 
 pub fn incompatible_store_exit_code(
     kind: gents_protocol::operations::install_repair::IncompatibleStoreKind,
@@ -432,6 +436,7 @@ impl CommandRunner for ProcessCommandRunner {
         let mut stdout = tempfile::tempfile().context("creating native command stdout capture")?;
         let mut stderr = tempfile::tempfile().context("creating native command stderr capture")?;
         let mut command = std::process::Command::new(program);
+        crate::host_environment::prepare_host_command(&mut command);
         if program == OsStr::new("systemctl") {
             command.arg("--no-pager");
         }
@@ -1644,7 +1649,7 @@ fn render_systemd(config: &NativeServiceConfig) -> Result<String> {
         .transpose()?
         .unwrap_or_else(|| "journal".to_string());
     Ok(format!(
-        "[Unit]\nDescription=Gents node runtime\n\n[Service]\nType=simple\nExecStart={}\nStandardOutput=journal\nStandardError={stderr}\nRestart=always\nRestartPreventExitStatus={INCOMPATIBLE_STORE_EXIT_CODE} {INSECURE_KEY_EXIT_CODE} {FOREIGN_STORE_EXIT_CODE} {HOME_GONE_EXIT_CODE} {STORE_KEY_UNAVAILABLE_EXIT_CODE} {MISSING_STORE_KEY_EXIT_CODE}\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Gents node runtime\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=simple\nExecStart={}\nStandardOutput=journal\nStandardError={stderr}\nRestart=always\nRestartPreventExitStatus={EXEC_FAILURE_EXIT_CODE} {INCOMPATIBLE_STORE_EXIT_CODE} {INSECURE_KEY_EXIT_CODE} {FOREIGN_STORE_EXIT_CODE} {HOME_GONE_EXIT_CODE} {STORE_KEY_UNAVAILABLE_EXIT_CODE} {MISSING_STORE_KEY_EXIT_CODE}\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
         command.join(" ")
     ))
 }

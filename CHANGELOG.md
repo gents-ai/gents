@@ -6,6 +6,17 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- The native service manager runs every host program it starts (`systemctl`
+  included) with the application package's search lists removed. A desktop
+  launched from an AppImage no longer loads the package's `libsystemd` and
+  `libcrypto` into the host's service manager on a distribution newer than the
+  one the package was built on, which had left the desktop unable to install
+  or start its runtime (#4442).
+- The Linux unit fences systemd's exec-failure status (203) and declares a
+  start limit, so a unit whose `ExecStart` program is gone stops instead of
+  restarting forever; a stale definition from an earlier install is replaced
+  by the next install or start (#4442).
+
 ## 1.0.0-rc3 - 2026-11-30
 
 - Embedded core packs ship with the runtime: `pack_builder`, `web`,
