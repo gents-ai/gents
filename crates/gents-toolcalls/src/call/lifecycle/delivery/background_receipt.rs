@@ -13,7 +13,8 @@ use gents_protocol::output::{
 };
 use gents_session::request::lifecycle::queue::next_append_sequence_in_transaction;
 use gents_store::config_client::session_children::{
-    output_segment_bound_variables, transcript_message_bound_variables,
+    output_segment_inline_bound_variables, stage_inline_session_child_in_txn,
+    transcript_message_inline_bound_variables, SessionChildCollection,
 };
 use gents_store::config_client::ConfigApplyTxn;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -378,13 +379,24 @@ pub(crate) async fn publish_background_receipt_in_txn(
         }),
         created_at: now.to_rfc3339_opts(SecondsFormat::Nanos, true),
     };
+    let (segment_variables, session_doc_id, inline_linked) =
+        output_segment_inline_bound_variables(txn, &segment).await?;
     let segment_response = txn
-        .execute_with_variables(
-            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-            &output_segment_bound_variables(txn, &segment).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &segment_variables)
         .await?;
     let close_doc_id = created_doc_id(&segment_response, "AgentOutputSegment")?;
+    let mut children = Vec::new();
+    if let Some(target) = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentOutputSegment,
+        &close_doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await?
+    {
+        children.push(target);
+    }
     let receipt_fence = {
         use gents_protocol::document_query::{
             fields::agent_tool_call as call, session_scope, Filter, Input, Update,
@@ -441,31 +453,22 @@ pub(crate) async fn publish_background_receipt_in_txn(
         }],
         created_at: now.to_rfc3339_opts(SecondsFormat::Nanos, true),
     };
+    let (message_variables, message_session_doc_id, message_inline_linked) =
+        transcript_message_inline_bound_variables(txn, &message).await?;
     let created = txn
-        .execute_with_variables(
-            CREATE_AGENT_MESSAGE_MUTATION,
-            &transcript_message_bound_variables(txn, &message).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &message_variables)
         .await?;
     let message_doc_id = created_doc_id(&created, "AgentMessage")?;
-    let close_doc_id = match message.blocks.as_slice() {
-        [MessageBlock::ToolResult { parts, .. }] => match parts.as_slice() {
-            [gents_protocol::output::ToolResultPart::Text { text }] => {
-                text.output.close_doc_id.clone()
-            }
-            _ => unreachable!("constructed single text tool result"),
-        },
-        _ => unreachable!("constructed single tool result"),
-    };
-    Ok((
-        true,
-        vec![
-            gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                close_doc_id,
-            ),
-            gents_store::config_client::session_children::SessionChildTarget::message(
-                message_doc_id,
-            ),
-        ],
-    ))
+    if let Some(target) = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentMessage,
+        &message_doc_id,
+        &message_session_doc_id,
+        message_inline_linked,
+    )
+    .await?
+    {
+        children.push(target);
+    }
+    Ok((true, children))
 }

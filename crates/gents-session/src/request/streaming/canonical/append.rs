@@ -6,7 +6,10 @@ use gents_protocol::output::{OutputSegment, OutputSource, OutputWriter};
 
 use crate::request::lifecycle::execution_policy::{authorize_output_append, LeaseObservation};
 use gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION;
-use gents_store::config_client::session_children::output_segment_bound_variables;
+use gents_store::config_client::session_children::{
+    output_segment_inline_bound_variables, stage_inline_session_child_in_txn,
+    SessionChildCollection, SessionChildTarget,
+};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::created_doc_id;
 
@@ -24,25 +27,23 @@ pub async fn append_provider_segment_with_signer(
 ) -> Result<String> {
     let access =
         ConfigAccess::local_with_optional_agent_signer(node.clone(), actor.clone(), signer)?;
-    let result = access
+    let (result, deferred) = access
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "streaming.append_provider_segment",
-            |txn| Box::pin(async move { append_in_txn(txn, generation, prepared).await }),
+            |txn| Box::pin(async move { append_in_txn_with_target(txn, generation, prepared, None).await }),
         )
         .await?;
-    gents_store::config_client::session_children::publish_session_children_with_access(
-        &access,
-        &prepared.node_did,
-        &actor,
-        &prepared.session_id,
-        std::slice::from_ref(
-            &gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                &result,
-            ),
-        ),
-    )
-    .await?;
+    if let Some(target) = deferred {
+        gents_store::config_client::session_children::publish_session_children_with_access(
+            &access,
+            &prepared.node_did,
+            &actor,
+            &prepared.session_id,
+            std::slice::from_ref(&target),
+        )
+        .await?;
+    }
     Ok(result)
 }
 
@@ -54,52 +55,36 @@ pub async fn append_provider_segment_at_with_access(
     now: DateTime<Utc>,
 ) -> Result<String> {
     let actor = identity::Did::new(access.actor_did().context("missing fixture actor")?)?;
-    let result = access
+    let (result, deferred) = access
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "streaming.append_provider_segment",
-            |txn| Box::pin(async move { append_in_txn_at(txn, generation, prepared, now).await }),
+            |txn| {
+                Box::pin(async move {
+                    append_in_txn_with_target(txn, generation, prepared, Some(now)).await
+                })
+            },
         )
         .await?;
-    gents_store::config_client::session_children::publish_session_children_with_access(
-        access,
-        &prepared.node_did,
-        &actor,
-        &prepared.session_id,
-        std::slice::from_ref(
-            &gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                &result,
-            ),
-        ),
-    )
-    .await?;
+    if let Some(target) = deferred {
+        gents_store::config_client::session_children::publish_session_children_with_access(
+            access,
+            &prepared.node_did,
+            &actor,
+            &prepared.session_id,
+            std::slice::from_ref(&target),
+        )
+        .await?;
+    }
     Ok(result)
 }
 
-pub(crate) async fn append_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    generation: &str,
-    prepared: &OutputSegment,
-) -> Result<String> {
-    append_in_txn_with_time(txn, generation, prepared, None).await
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn append_in_txn_at(
-    txn: &ConfigApplyTxn<'_>,
-    generation: &str,
-    prepared: &OutputSegment,
-    now: DateTime<Utc>,
-) -> Result<String> {
-    append_in_txn_with_time(txn, generation, prepared, Some(now)).await
-}
-
-async fn append_in_txn_with_time(
+async fn append_in_txn_with_target(
     txn: &ConfigApplyTxn<'_>,
     generation: &str,
     prepared: &OutputSegment,
     fixture_now: Option<DateTime<Utc>>,
-) -> Result<String> {
+) -> Result<(String, Option<SessionChildTarget>)> {
     anyhow::ensure!(
         matches!(&prepared.source, OutputSource::ProviderTurn { .. })
             && matches!(&prepared.writer, OutputWriter::RequestExecution { execution_generation }
@@ -120,7 +105,9 @@ async fn append_in_txn_with_time(
     }
     if !replays.is_empty() {
         anyhow::ensure!(replays.len() == 1, "ambiguous immutable segment replay");
-        return Ok(replays.remove(0));
+        let doc_id = replays.remove(0);
+        let target = SessionChildTarget::output_segment(&doc_id);
+        return Ok((doc_id, Some(target)));
     }
     if records.iter().any(|row| row.shape.close.is_some()) {
         return Err(ProviderAppendRejection::ClosedSource.into());
@@ -150,13 +137,20 @@ async fn append_in_txn_with_time(
         return Err(ProviderAppendRejection::LostLease.into());
     }
 
+    let (variables, session_doc_id, inline_linked) =
+        output_segment_inline_bound_variables(txn, prepared).await?;
     let result = txn
-        .execute_with_variables(
-            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-            &output_segment_bound_variables(txn, prepared).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &variables)
         .await?;
     let doc_id = created_doc_id(&result, "AgentOutputSegment")?;
+    let deferred = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentOutputSegment,
+        &doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await?;
     let observations = records
         .iter()
         .map(|row| ObservedShape::from_shape(&row.doc_id, &row.shape))
@@ -170,5 +164,5 @@ async fn append_in_txn_with_time(
         &prepared.source,
         &prepared.writer,
     )?;
-    Ok(doc_id)
+    Ok((doc_id, deferred))
 }

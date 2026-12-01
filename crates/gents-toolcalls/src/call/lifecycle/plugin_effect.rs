@@ -9,7 +9,10 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::output::rows::{
     decode_output_segment_row, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
-use gents_store::config_client::session_children::output_segment_bound_variables;
+use gents_store::config_client::session_children::{
+    inline_child_publication_enabled, output_segment_inline_bound_variables,
+    stage_inline_session_child_in_txn, SessionChildCollection,
+};
 use gents_store::config_client::{ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 
@@ -157,12 +160,13 @@ impl ToolCallLifecycle {
                             ],
                         ));
                     }
-                    let (session_doc_id, selected_agent) = gents_store::config_client::session_children::agent_session_child_binding_in_txn(
+                    let inline_linked = inline_child_publication_enabled();
+                    let (raw_session_doc_id, selected_agent) = gents_store::config_client::session_children::agent_session_child_binding_in_txn(
                         txn, &binding.node_did, &binding.session_id, binding.requester_did.as_deref()).await?;
-                    let session_doc_id = escape_graphql_string(&session_doc_id);
+                    let session_doc_id = escape_graphql_string(&raw_session_doc_id);
                     let selected_agent = escape_graphql_string(&selected_agent);
                     let created = txn.execute(&format!(r#"mutation {{ create_AgentToolCall(input: {{
-                        session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: false,
+                        session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: {inline_linked},
                         tool_call_key: "{}", tool_call_id: "{}", tool_name: "{}", request_id: "{}",
                         request_doc_id: "{}", session_id: "{}", node_did: "{}", {}
                         message_sequence: {sequence}, deadline_at: "{}", status: "pending", lifecycle_state: "pending",
@@ -174,6 +178,18 @@ impl ToolCallLifecycle {
                         gents_store::graphql::requester_did_create_field(binding.requester_did.as_deref()),
                         escape_graphql_string(&deadline.to_rfc3339_opts(SecondsFormat::Nanos, true)))).await?;
                     let child = created_doc_id(&created, "AgentToolCall")?;
+                    let mut targets = Vec::new();
+                    if let Some(target) = stage_inline_session_child_in_txn(
+                        txn,
+                        SessionChildCollection::AgentToolCall,
+                        &child,
+                        &raw_session_doc_id,
+                        inline_linked,
+                    )
+                    .await?
+                    {
+                        targets.push(target);
+                    }
                     let segment = OutputSegment {
                         node_did: binding.node_did, requester_did: binding.requester_did,
                         session_id: binding.session_id, request_doc_id: binding.request_doc_id,
@@ -188,17 +204,22 @@ impl ToolCallLifecycle {
                             stream_bytes: vec![arguments.len() as u64] }), payload: arguments,
                         created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true),
                     };
+                    let (seg_variables, seg_session_doc_id, seg_inline_linked) =
+                        output_segment_inline_bound_variables(txn, &segment).await?;
                     let seg_response = txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &output_segment_bound_variables(txn, &segment).await?).await?;
+                        &seg_variables).await?;
                     let segment_doc_id = created_doc_id(&seg_response, "AgentOutputSegment")?;
-                    let targets = vec![
-                        gents_store::config_client::session_children::SessionChildTarget::tool_call(
-                            &child,
-                        ),
-                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                            segment_doc_id,
-                        ),
-                    ];
+                    if let Some(target) = stage_inline_session_child_in_txn(
+                        txn,
+                        SessionChildCollection::AgentOutputSegment,
+                        &segment_doc_id,
+                        &seg_session_doc_id,
+                        seg_inline_linked,
+                    )
+                    .await?
+                    {
+                        targets.push(target);
+                    }
                     Ok((child, targets))
                 })
             }).await?;
@@ -626,21 +647,23 @@ pub(super) async fn publish_receipt_in_txn(
         payload: text.to_owned(),
         created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true),
     };
+    let (segment_variables, session_doc_id, inline_linked) =
+        output_segment_inline_bound_variables(txn, &segment).await?;
     let created = txn
-        .execute_with_variables(
-            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-            &output_segment_bound_variables(txn, &segment).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &segment_variables)
         .await?;
     let close_doc_id = created_doc_id(&created, "AgentOutputSegment")?;
-    Ok((
-        true,
-        vec![
-            gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                close_doc_id,
-            ),
-        ],
-    ))
+    let targets = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentOutputSegment,
+        &close_doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await?
+    .into_iter()
+    .collect();
+    Ok((true, targets))
 }
 #[cfg(test)]
 mod tests {

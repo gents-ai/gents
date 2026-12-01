@@ -13,7 +13,8 @@ use gents_protocol::output::rows::{
     OutputSegmentRow, CREATE_AGENT_MESSAGE_MUTATION, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
 use gents_store::config_client::session_children::{
-    output_segment_bound_variables, transcript_message_bound_variables,
+    stage_inline_session_child_in_txn, transcript_message_inline_bound_variables,
+    SessionChildCollection, SessionChildTarget,
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::created_doc_id;
@@ -190,7 +191,7 @@ async fn close_provider_attempt_with_time(
                                 None => unreachable!("closure row selected"),
                             }
                         }
-                        let header = partial_header_in_txn(
+                        let (header, header_target) = partial_header_in_txn(
                             txn,
                             PartialHeaderInputs {
                                 prepared,
@@ -206,17 +207,9 @@ async fn close_provider_attempt_with_time(
                             },
                         )
                         .await?;
-                        let mut targets = vec![
-                            gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                                &existing.doc_id,
-                            ),
-                        ];
-                        if let Some(message_doc_id) = &header {
-                            targets.push(
-                                gents_store::config_client::session_children::SessionChildTarget::message(
-                                    message_doc_id,
-                                ),
-                            );
+                        let mut targets = vec![SessionChildTarget::output_segment(&existing.doc_id)];
+                        if let Some(target) = header_target {
+                            targets.push(target);
                         }
                         return Ok((header, targets));
                     }
@@ -318,18 +311,33 @@ async fn close_provider_attempt_with_time(
                     ) {
                         return Err(ProviderCloseRejection::LostLease.into());
                     }
-                    let response = txn
-                        .execute_with_variables(
-                            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                            &output_segment_bound_variables(txn, &closure).await?,
+                    let (variables, session_doc_id, inline_linked) =
+                        gents_store::config_client::session_children::output_segment_inline_bound_variables(
+                            txn, &closure,
                         )
                         .await?;
+                    let response = txn
+                        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &variables)
+                        .await?;
                     let close_doc_id = created_doc_id(&response, "AgentOutputSegment")?;
+                    let mut targets = Vec::new();
+                    if let Some(target) =
+                        gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                            txn,
+                            gents_store::config_client::session_children::SessionChildCollection::AgentOutputSegment,
+                            &close_doc_id,
+                            &session_doc_id,
+                            inline_linked,
+                        )
+                        .await?
+                    {
+                        targets.push(target);
+                    }
                     let closing = OutputSegmentRow {
                         doc_id: close_doc_id,
                         segment: closure,
                     };
-                    let header = partial_header_in_txn(
+                    let (header, header_target) = partial_header_in_txn(
                         txn,
                         PartialHeaderInputs {
                             prepared,
@@ -345,17 +353,8 @@ async fn close_provider_attempt_with_time(
                         },
                     )
                     .await?;
-                    let mut targets = vec![
-                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                            &closing.doc_id,
-                        ),
-                    ];
-                    if let Some(message_doc_id) = &header {
-                        targets.push(
-                            gents_store::config_client::session_children::SessionChildTarget::message(
-                                message_doc_id,
-                            ),
-                        );
+                    if let Some(target) = header_target {
+                        targets.push(target);
                     }
                     Ok((header, targets))
                 })
@@ -438,7 +437,7 @@ fn partial_recovery_block_matches_close(block: &MessageBlock, close_doc_id: &str
 async fn partial_header_in_txn(
     txn: &ConfigApplyTxn<'_>,
     inputs: PartialHeaderInputs<'_>,
-) -> Result<Option<String>> {
+) -> Result<(Option<String>, Option<SessionChildTarget>)> {
     let PartialHeaderInputs {
         prepared,
         generation,
@@ -450,7 +449,7 @@ async fn partial_header_in_txn(
         replay,
     } = inputs;
     if !matches!(close, ProviderAttemptClose::Partial) || prepared.source.is_auxiliary_audit() {
-        return Ok(None);
+        return Ok((None, None));
     }
     let message_key = partial_message_key(&prepared.request_doc_id, &prepared.source)?;
     let headers = request_headers_in_txn(
@@ -505,7 +504,10 @@ async fn partial_header_in_txn(
             prepared.requester_did.as_deref(),
         )
         .await?;
-        return Ok(Some(existing.doc_id.clone()));
+        return Ok((
+            Some(existing.doc_id.clone()),
+            Some(SessionChildTarget::message(&existing.doc_id)),
+        ));
     }
     if !matching.is_empty() {
         return Err(MessageKeyConflict::new(
@@ -543,7 +545,7 @@ async fn partial_header_in_txn(
             retained.is_empty(),
             "partial close replay is missing its committed publication header"
         );
-        return Ok(None);
+        return Ok((None, None));
     }
     let observations = records
         .iter()
@@ -561,7 +563,7 @@ async fn partial_header_in_txn(
         closing,
     )?;
     if blocks.is_empty() {
-        return Ok(None);
+        return Ok((None, None));
     }
     let sequence = crate::request::lifecycle::queue::next_append_sequence_in_transaction(
         txn,
@@ -596,13 +598,20 @@ async fn partial_header_in_txn(
     } else {
         derived
     };
+    let (variables, session_doc_id, inline_linked) =
+        transcript_message_inline_bound_variables(txn, &message).await?;
     let response = txn
-        .execute_with_variables(
-            CREATE_AGENT_MESSAGE_MUTATION,
-            &transcript_message_bound_variables(txn, &message).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &variables)
         .await?;
     let message_doc_id = created_doc_id(&response, "AgentMessage")?;
+    let deferred = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentMessage,
+        &message_doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await?;
     crate::session::load_canonical_message_in_txn(
         txn,
         &message_doc_id,
@@ -610,5 +619,5 @@ async fn partial_header_in_txn(
         prepared.requester_did.as_deref(),
     )
     .await?;
-    Ok(Some(message_doc_id))
+    Ok((Some(message_doc_id), deferred))
 }
