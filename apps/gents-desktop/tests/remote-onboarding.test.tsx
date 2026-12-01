@@ -9,6 +9,7 @@ import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
 import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import { SETUP_COMPLETE_DWELL_MS } from "../src/ui/screens/setup/StartupProgress";
 
 vi.mock("../src/lib/shellPlatform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/shellPlatform")>()),
@@ -93,6 +94,103 @@ describe("remote onboarding", () => {
     expect(onDone).toHaveBeenCalledWith(ready, request.nodeDid);
     expect(config).not.toHaveBeenCalled();
     expect(screen.queryByText("Choose an inference provider")).not.toBeInTheDocument();
+  });
+
+  it("continues by itself once the approved connection is ready", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    const onDone = vi.fn();
+    renderIn(app, <SetupScreen onDone={onDone} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      const ready = snapshot([{ ...request, state: "approved" }], true);
+      act(() => publishSnapshot(app, ready));
+      expect(
+        screen.getByRole("heading", { name: "Connected to your node" }),
+      ).toBeVisible();
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(SETUP_COMPLETE_DWELL_MS));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith(ready, request.nodeDid);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says approval was received, not no access, while a refusal read before it stands", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    const refused = (state: string): DesktopClientSnapshot => {
+      const next = snapshot([{ ...request, state }]);
+      const target = next.client!.deployments[1] as { runtimeConnection: string };
+      target.runtimeConnection = "refused";
+      return next;
+    };
+    act(() => publishSnapshot(app, refused("pending")));
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This device has no access",
+    );
+    act(() => publishSnapshot(app, refused("approved")));
+    expect(
+      screen.getByRole("heading", { name: "Connecting to your node" }),
+    ).toBeVisible();
+    expect(screen.getByText(/Approval received/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says no access again when the refusal outlasts the approval", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      const next = snapshot([{ ...request, state: "approved" }]);
+      (next.client!.deployments[1] as { runtimeConnection: string }).runtimeConnection =
+        "refused";
+      act(() => publishSnapshot(app, next));
+      expect(screen.queryByRole("alert")).toBeNull();
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This device has no access",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a connection ready when the screen opens to Continue", async () => {
+    const app = testApp({
+      snapshot: snapshot([{ ...request, state: "approved" }], true),
+      supportsManagedServer: false,
+    });
+    const onDone = vi.fn();
+    renderIn(app, <SetupScreen onDone={onDone} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      act(() => vi.advanceTimersByTime(SETUP_COMPLETE_DWELL_MS * 2));
+      expect(onDone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("offers a saved pending request and never treats disappearance as approval", async () => {
