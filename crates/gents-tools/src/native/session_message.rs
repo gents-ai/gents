@@ -111,7 +111,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 "new": "argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background.",
                 "message": "argv=[\"message\", \"<session_id>\"] options={message|task, delivery?} — send a message to a reachable session.",
                 "sessions": "argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions.",
-                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?} — inspect a session (last, recent, status).",
+                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status).",
                 "interrupt": "argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal.",
                 "stop": "argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal.",
                 "resume": "argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."
@@ -180,7 +180,8 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 "session_id": "Target session_id (may also be passed positionally as argv[1]).",
                 "view": "last (default) | recent | status.",
                 "limit": "integer 1..=6 (default 6, for recent).",
-                "cursor": "next_cursor from a previous recent page for this session."
+                "cursor": "next_cursor from a previous recent page for this session.",
+                "request_id": "Optional request_id to inspect a specific request and its messages even after newer requests exist."
             }
         }),
         Some("interrupt") => json!({

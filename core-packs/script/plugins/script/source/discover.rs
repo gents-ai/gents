@@ -142,8 +142,9 @@ impl Catalog {
             if let Ok(def) = self.describe_one(tool_name, host) {
                 let sig = render_signature(&def.name, &def.parameters);
                 let ex = render_example(&def.name, &def.description, &def.parameters);
+                let tool_ref = format_tool_ref(tool_name);
                 return format!(
-                    "tools.{tool_name} has no method '{prop}' ({tool_name} is a flat tool, not a chained command tool). Expected: {sig}. Example: {ex}."
+                    "{tool_ref} has no method '{prop}' ({tool_name} is a flat tool, not a chained command tool). Expected: {sig}. Example: {ex}."
                 );
             }
         }
@@ -188,7 +189,7 @@ impl Catalog {
             return Ok(list);
         }
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
-            if error.starts_with("expected ") {
+            if error.starts_with("expected ") || error.contains("exceeds ") {
                 return self.load_all_fallback(host);
             }
             return Err(DiscoverError::Failed(error.to_owned()));
@@ -427,9 +428,19 @@ pub fn render_signature(name: &str, parameters: &Value) -> String {
         _ => format!("{name}(args?: Record<string, unknown>)"),
     };
     if is_command_schema(parameters) {
-        format!("{base} /* also tools.{name}.<cmd>(...args, options?) */")
+        let tool_ref = format_tool_ref(name);
+        format!("{base} /* also {tool_ref}.<cmd>(...args, options?) */")
     } else {
         base
+    }
+}
+
+fn format_tool_ref(name: &str) -> String {
+    if is_valid_js_ident(name) {
+        format!("tools.{name}")
+    } else {
+        let quoted = serde_json::to_string(name).unwrap_or_else(|_| format!("\"{name}\""));
+        format!("tools[{quoted}]")
     }
 }
 
@@ -446,33 +457,35 @@ pub fn render_example(name: &str, description: &str, parameters: &Value) -> Stri
         return format_chained_call(name, &["help"]);
     }
 
+    let tool_ref = format_tool_ref(name);
     let props = parameters.get("properties").and_then(Value::as_object);
     let Some(map) = props else {
-        return format!("await tools.{name}({{}})");
+        return format!("await {tool_ref}({{}})");
     };
     if map.is_empty() {
-        return format!("await tools.{name}({{}})");
+        return format!("await {tool_ref}({{}})");
     }
     let required = required_set(parameters);
-    let chosen: Vec<(&String, &Value)> = if !required.is_empty() {
+    let mut chosen: Vec<(&String, &Value)> = if !required.is_empty() {
         map.iter()
             .filter(|(key, _)| required.contains(key.as_str()))
             .collect()
     } else {
         map.iter().take(2).collect()
     };
+    chosen.sort_by(|a, b| a.0.cmp(b.0));
     if chosen.is_empty() {
-        return format!("await tools.{name}({{}})");
+        return format!("await {tool_ref}({{}})");
     }
     let pairs: Vec<String> = chosen
         .into_iter()
         .map(|(key, schema)| format!("{}: {}", format_ts_key(key), sample_value(schema)))
         .collect();
-    format!("await tools.{name}({{ {} }})", pairs.join(", "))
+    format!("await {tool_ref}({{ {} }})", pairs.join(", "))
 }
 
 fn format_chained_call(tool_name: &str, segments: &[&str]) -> String {
-    let mut out = format!("await tools.{tool_name}");
+    let mut out = format!("await {}", format_tool_ref(tool_name));
     for segment in segments {
         if is_valid_js_ident(segment) {
             out.push('.');
@@ -537,6 +550,10 @@ fn is_concrete_segment(word: &str) -> bool {
 }
 
 fn sample_value(schema: &Value) -> String {
+    sample_value_depth(schema, 0)
+}
+
+fn sample_value_depth(schema: &Value, depth: usize) -> String {
     if let Some(constant) = schema.get("const") {
         return constant.to_string();
     }
@@ -560,6 +577,18 @@ fn sample_value(schema: &Value) -> String {
             .find(|k| *k != "null"),
         _ => None,
     };
+    if kind.is_none() && depth < MAX_SIGNATURE_DEPTH {
+        for union_key in ["anyOf", "oneOf"] {
+            if let Some(branches) = schema.get(union_key).and_then(Value::as_array) {
+                if let Some(branch) = branches
+                    .iter()
+                    .find(|b| b.get("type").and_then(Value::as_str) != Some("null"))
+                {
+                    return sample_value_depth(branch, depth + 1);
+                }
+            }
+        }
+    }
     match kind {
         Some("string") => "\"...\"".to_owned(),
         Some("integer" | "number") => schema
@@ -699,15 +728,16 @@ fn render_object_type(schema: &Value, depth: usize) -> String {
                 return "Record<string, unknown>".to_owned();
             }
             let required = required_set(schema);
-            let mut fields: Vec<String> = props
+            let mut ordered: Vec<(&String, &Value, bool)> = props
                 .iter()
+                .map(|(key, sub)| (key, sub, required.contains(key.as_str())))
+                .collect();
+            ordered.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(b.0)));
+            let mut fields: Vec<String> = ordered
+                .into_iter()
                 .take(MAX_NESTED_PROPS)
-                .map(|(key, sub)| {
-                    let opt = if required.contains(key.as_str()) {
-                        ""
-                    } else {
-                        "?"
-                    };
+                .map(|(key, sub, is_required)| {
+                    let opt = if is_required { "" } else { "?" };
                     format!(
                         "{}{opt}: {}",
                         format_ts_key(key),
@@ -1132,6 +1162,42 @@ mod tests {
         assert_eq!(
             render_example("sessions", "Inspect sessions.", &command),
             "await tools.sessions.help()"
+        );
+
+        assert_eq!(
+            render_example("my-tool", "Run custom tool.", &json!({"type": "object"})),
+            "await tools[\"my-tool\"]({})"
+        );
+        assert_eq!(
+            render_example("ns:cmd", "Namespaced command.", &command),
+            "await tools[\"ns:cmd\"].help()"
+        );
+        assert_eq!(
+            render_signature("ns:cmd", &command),
+            "ns:cmd(args: { argv: string[]; options?: Record<string, unknown> }) /* also tools[\"ns:cmd\"].<cmd>(...args, options?) */"
+        );
+        let union_schema = json!({
+            "type": "object",
+            "properties": {
+                "count": {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 5}]},
+                "nested": {
+                    "type": "object",
+                    "properties": {
+                        "opt": {"type": "string"},
+                        "req": {"type": "boolean"}
+                    },
+                    "required": ["req"]
+                }
+            },
+            "required": ["count"]
+        });
+        assert_eq!(
+            render_example("stats", "Stats.", &union_schema),
+            "await tools.stats({ count: 5 })"
+        );
+        assert_eq!(
+            render_signature("stats", &union_schema),
+            "stats(args: { count: null | number; nested?: { req: boolean; opt?: string } })"
         );
     }
 

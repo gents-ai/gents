@@ -1,6 +1,6 @@
 {
   "input": {
-    "script": "return {toolsKeys: Object.keys(tools), cmdKeys: Object.keys(tools.config), subKeys: Object.keys(tools.config.agent), flatKeys: Object.keys(tools.read_file), spreadName: ({...tools.read_file}).name, spreadExample: ({...tools.read_file}).example, cmdExample: describeTool('config').example, flatExample: describeTool('read_file').example};"
+    "script": "const forIn = []; for (const k in tools.config) forIn.push(k); return {toolsKeys: Object.keys(tools), cmdKeys: Object.keys(tools.config), subKeys: Object.keys(tools.config.agent), flatKeys: Object.keys(tools.read_file), entriesKeys: Object.entries(tools.config).map(([k]) => k), forIn, rootStr: String(tools.config), subStr: String(tools.config.agent), jsonTools: JSON.stringify(tools), jsonConfig: JSON.stringify(tools.config) ?? 'undefined', spreadName: ({...tools.read_file}).name, spreadExample: ({...tools.read_file}).example, cmdExample: describeTool('config').example, flatExample: describeTool('read_file').example};"
   },
   "tools": {
     "definitions": [
@@ -58,6 +58,15 @@
       "agent",
       "tools"
     ],
+    "entriesKeys": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example",
+      "agent",
+      "tools"
+    ],
     "flatExample": "await tools.read_file({ path: \"...\" })",
     "flatKeys": [
       "name",
@@ -66,6 +75,18 @@
       "signature",
       "example"
     ],
+    "forIn": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example",
+      "agent",
+      "tools"
+    ],
+    "jsonConfig": "undefined",
+    "jsonTools": "{}",
+    "rootStr": "[tool config]",
     "spreadExample": "await tools.read_file({ path: \"...\" })",
     "spreadName": "read_file",
     "subKeys": [
@@ -75,6 +96,7 @@
       "signature",
       "example"
     ],
+    "subStr": "[tool config.agent]",
     "toolsKeys": [
       "config",
       "read_file"

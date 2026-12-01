@@ -119,8 +119,13 @@ Object.defineProperty(globalThis, '__gents_last_missing', {value: () => JSON.str
     tool: __last_missing_tool,
     member: __last_missing_member,
 })});
+const __PROTO_PROPS = new Set([
+    'toString', 'valueOf', 'toLocaleString',
+    'constructor', 'prototype', '__proto__',
+    'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable',
+]);
 const __TOOL_META_KEYS = ['name', 'description', 'parameters', 'signature', 'example'];
-const __RESERVED_PROPS = new Set([...__TOOL_META_KEYS, 'then', 'toJSON']);
+const __RESERVED_PROPS = new Set([...__TOOL_META_KEYS, 'then', 'toJSON', ...__PROTO_PROPS]);
 const tools = __tools_enabled ? (() => {
     let names;
     const surfaceNames = () => names ??= __discover({op: 'names'});
@@ -139,6 +144,8 @@ const tools = __tools_enabled ? (() => {
                 return undefined;
             };
             const call = async (args = {}) => {
+                __last_missing_tool = null;
+                __last_missing_member = null;
                 if (args === null || Array.isArray(args) || typeof args !== 'object') {
                     let hint = '';
                     try {
@@ -177,6 +184,9 @@ const tools = __tools_enabled ? (() => {
                     get(target, prop) {
                         if (typeof prop === 'symbol') return Reflect.get(target, prop);
                         if (prop === 'then' || prop === 'toJSON') return undefined;
+                        if (prop === 'toString') return () => `[tool ${displayName}]`;
+                        if (prop === 'valueOf') return () => target;
+                        if (__PROTO_PROPS.has(prop)) return Reflect.get(target, prop);
                         if (__TOOL_META_KEYS.includes(prop)) return metaValue(prop, displayName);
                         return makeChain([...prefix, prop]);
                     },
@@ -208,6 +218,9 @@ const tools = __tools_enabled ? (() => {
                 get(target, prop) {
                     if (typeof prop === 'symbol') return Reflect.get(target, prop);
                     if (prop === 'then' || prop === 'toJSON') return undefined;
+                    if (prop === 'toString') return () => `[tool ${name}]`;
+                    if (prop === 'valueOf') return () => target;
+                    if (__PROTO_PROPS.has(prop)) return Reflect.get(target, prop);
                     if (__TOOL_META_KEYS.includes(prop)) return metaValue(prop, name);
                     if (describe().command) return makeChain([prop]);
                     const found = Reflect.get(target, prop);
@@ -243,7 +256,11 @@ const tools = __tools_enabled ? (() => {
     };
     return new Proxy(Object.create(null), {
         get: (_, name) => {
-            if (known(name)) return tool(name);
+            if (known(name)) {
+                __last_missing_tool = null;
+                __last_missing_member = null;
+                return tool(name);
+            }
             if (typeof name === 'string' && !__RESERVED_PROPS.has(name)) {
                 __last_missing_tool = name;
                 __last_missing_member = null;
@@ -278,6 +295,19 @@ const __tool = name => {
     throw new Error(`wait needs tools.${name}, which this request does not grant; Object.keys(tools) lists the tools it does`);
 };
 const wait = async (run, {timeout_ms = 60000} = {}) => {
+    if (run !== null && typeof run === 'object' && run.ok === false) {
+        const detail = typeof run.message === 'string' && run.message.trim() !== ''
+            ? run.message
+            : typeof run.error === 'string' && run.error.trim() !== ''
+                ? run.error
+                : typeof run.code === 'string' && run.code.trim() !== ''
+                    ? run.code
+                    : 'the run was refused (ok: false)';
+        const next = run.next_call !== undefined && run.next_call !== null
+            ? `; next_call: ${typeof run.next_call === 'string' ? run.next_call : JSON.stringify(run.next_call)}`
+            : '';
+        throw new Error(`${detail}${next}`);
+    }
     if (run === null || typeof run !== 'object' || (typeof run.session_id !== 'string' && typeof run.tool_call_id !== 'string'))
         throw new TypeError('wait takes the receipt that agent new, agent message, config task run or process spawn returned');
     if (!Number.isSafeInteger(timeout_ms) || timeout_ms < 0)
@@ -285,10 +315,13 @@ const wait = async (run, {timeout_ms = 60000} = {}) => {
     if (typeof run.session_id !== 'string')
         return __tool('process')({argv: ['wait', run.tool_call_id], options: {timeout_secs: Math.max(1, Math.ceil(timeout_ms / 1000))}});
     const agent = __tool('agent');
-    const later = `agent({argv: ["read", ${JSON.stringify(run.session_id)}], options: {view: "last"}})`;
+    const readOptions = run.request_id != null ? {view: 'last', request_id: run.request_id} : {view: 'last'};
+    const later = run.request_id != null
+        ? `agent({argv: ["read", ${JSON.stringify(run.session_id)}], options: {view: "last", request_id: ${JSON.stringify(run.request_id)}}})`
+        : `agent({argv: ["read", ${JSON.stringify(run.session_id)}], options: {view: "last"}})`;
     let waited = 0;
     for (let pause = 500; ; pause = Math.min(pause * 2, 10000)) {
-        const seen = await agent({argv: ['read', run.session_id], options: {view: 'last'}});
+        const seen = await agent({argv: ['read', run.session_id], options: readOptions});
         const request = seen.request ?? {};
         if (request.terminalized_at && (run.request_id == null || request.request_id === run.request_id)) {
             const message = seen.messages?.items?.[0] ?? {};
@@ -933,6 +966,149 @@ mod tests {
     }
 
     #[test]
+    fn proxy_coercion_and_console_logging_never_fire_phantom_host_calls() {
+        let defs = vec![json!({
+            "name": "config",
+            "description": "Manage config.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "argv": {"type": "array", "items": {"type": "string"}},
+                    "options": {"type": "object"}
+                },
+                "required": ["argv"]
+            }
+        })];
+        let (calls, host) = rich_surface(
+            defs.clone(),
+            |request, _| json!({"result": {"seen": request["arguments"]}}),
+        );
+        let answer = run(
+            &json!({"tool_calls": true, "script": r#"
+            console.log(tools.config);
+            console.log(tools.config.agent);
+            const rootStr = String(tools.config);
+            const subStr = String(tools.config.agent);
+            const tmpl = `${tools.config}:${tools.config.agent}`;
+            const jsonTools = JSON.stringify(tools);
+            const jsonConfig = JSON.stringify(tools.config) ?? 'undefined';
+            const entries = Object.entries(tools.config).map(([k]) => k);
+            const forIn = [];
+            for (const k in tools.config) forIn.push(k);
+            const spread = {...tools.config};
+            const applyResult = await tools.config.apply();
+            return {
+                rootStr, subStr, tmpl, jsonTools, jsonConfig,
+                entries, forIn, spreadName: spread.name, applyResult
+            };
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(
+            answer["console"],
+            json!(["[tool config]", "[tool config.agent]"])
+        );
+        let result = &answer["result"];
+        assert_eq!(result["rootStr"], "[tool config]");
+        assert_eq!(result["subStr"], "[tool config.agent]");
+        assert_eq!(result["tmpl"], "[tool config]:[tool config.agent]");
+        assert_eq!(result["jsonTools"], "{}");
+        assert_eq!(result["jsonConfig"], "undefined");
+        assert_eq!(
+            result["entries"],
+            json!(["name", "description", "parameters", "signature", "example"])
+        );
+        assert_eq!(
+            result["forIn"],
+            json!(["name", "description", "parameters", "signature", "example"])
+        );
+        assert_eq!(result["spreadName"], "config");
+        assert_eq!(
+            *calls.borrow(),
+            [json!({"tool_name": "config", "arguments": {"argv": ["apply"]}})],
+            "only explicit tools.config.apply() may hit the host; coercion must emit zero calls"
+        );
+    }
+
+    #[test]
+    fn probing_a_missing_tool_does_not_leak_stale_hint_into_later_errors() {
+        let (_, host) = surface(&["query"], |_, _| json!({"result": {}}));
+        let error = run(
+            &json!({"tool_calls": true, "script": "if (tools.nope) {} await tools.query({}); const fn = undefined; return fn();"}),
+            host,
+        )
+        .unwrap_err();
+        assert!(error.contains("not a function"), "{error}");
+        assert!(
+            !error.contains("tools.nope"),
+            "stale missing tool leaked: {error}"
+        );
+    }
+
+    #[test]
+    fn wait_throws_clear_error_on_refusal_and_passes_request_id() {
+        let defs = vec![json!({
+            "name": "agent",
+            "description": "Manage agent sessions.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "argv": {"type": "array", "items": {"type": "string"}},
+                    "options": {"type": "object"}
+                },
+                "required": ["argv"]
+            }
+        })];
+        let (_, host) = rich_surface(defs.clone(), |_, _| panic!("no host call on refusal"));
+        let refused = run(
+            &json!({"tool_calls": true, "script": r#"
+            try {
+                await wait({ok: false, message: "target 'missing' is not allowed", next_call: {tool: "agent", argv: ["list"]}});
+            } catch (e) {
+                return {name: e.name, message: e.message};
+            }
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(refused["name"], "Error");
+        assert_eq!(
+            refused["message"],
+            "target 'missing' is not allowed; next_call: {\"tool\":\"agent\",\"argv\":[\"list\"]}"
+        );
+
+        let (calls, host) = rich_surface(defs, |request, _| {
+            assert_eq!(request["arguments"]["options"]["request_id"], "r-77");
+            json!({"result": {
+                "ok": true,
+                "session_id": "s-1",
+                "view": "last",
+                "request": {
+                    "request_id": "r-77",
+                    "lifecycle_state": "completed",
+                    "terminal_reason": null,
+                    "terminalized_at": "2026-12-01T00:00:00Z"
+                },
+                "messages": {"items": [{"role": "assistant", "text": "\"ok\"", "text_truncated": false}]}
+            }})
+        });
+        let done = run(
+            &json!({"tool_calls": true, "script": "return await wait({session_id: 's-1', request_id: 'r-77'});"}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(done["reply"], "ok");
+        assert_eq!(done["request_id"], "r-77");
+        assert_eq!(
+            *calls.borrow(),
+            [
+                json!({"tool_name": "agent", "arguments": {"argv": ["read", "s-1"], "options": {"view": "last", "request_id": "r-77"}}})
+            ]
+        );
+    }
+
+    #[test]
     fn chainable_argv_proxy_supports_nested_segments_positional_args_options_and_non_thenable() {
         let defs = vec![
             json!({
@@ -1114,23 +1290,28 @@ mod tests {
     }
 
     #[test]
-    fn discovery_falls_back_when_host_lacks_describe_all() {
-        let answer = run(&json!({"tool_calls": true, "discover": "list"}), |request| {
-            let request: Value = serde_json::from_str(&request).unwrap();
-            let reply = if request.get("describe_all").is_some() {
-                json!({"error": "expected {tool_name, arguments} or {sleep_ms}, {describe} or {batch}: unknown field"})
-            } else if request.get("describe") == Some(&Value::Null) {
-                json!({"result": ["read_file"]})
-            } else {
-                json!({"result": {"name": "read_file", "description": "Read a file.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}})
-            };
-            Ok(reply.to_string())
-        })
-        .unwrap();
-        assert_eq!(
-            answer,
-            json!([{"name": "read_file", "summary": "Read a file.", "command": false}])
-        );
+    fn discovery_falls_back_when_host_lacks_describe_all_or_catalog_exceeds_limit() {
+        for err_msg in [
+            "expected {tool_name, arguments} or {sleep_ms}, {describe} or {batch}: unknown field",
+            "the tool catalog exceeds 1 MiB; describe tools individually",
+        ] {
+            let answer = run(&json!({"tool_calls": true, "discover": "list"}), move |request| {
+                let request: Value = serde_json::from_str(&request).unwrap();
+                let reply = if request.get("describe_all").is_some() {
+                    json!({"error": err_msg})
+                } else if request.get("describe") == Some(&Value::Null) {
+                    json!({"result": ["read_file"]})
+                } else {
+                    json!({"result": {"name": "read_file", "description": "Read a file.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}})
+                };
+                Ok(reply.to_string())
+            })
+            .unwrap();
+            assert_eq!(
+                answer,
+                json!([{"name": "read_file", "summary": "Read a file.", "command": false}])
+            );
+        }
     }
 
     #[test]
