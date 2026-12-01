@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -122,7 +122,7 @@ describe("remote onboarding", () => {
     }
   });
 
-  it("says approval was received, not no access, while a refusal read before it stands", async () => {
+  it("says waiting, then approval received, not no access, while the node still refuses", async () => {
     const app = testApp({
       snapshot: snapshot([request]),
       supportsManagedServer: false,
@@ -138,9 +138,8 @@ describe("remote onboarding", () => {
       return next;
     };
     act(() => publishSnapshot(app, refused("pending")));
-    expect(screen.getByRole("alert").textContent).toContain(
-      "This device has no access",
-    );
+    expect(screen.getByRole("heading", { name: "Waiting for access" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
     act(() => publishSnapshot(app, refused("approved")));
     expect(
       screen.getByRole("heading", { name: "Connecting to your node" }),
@@ -169,6 +168,32 @@ describe("remote onboarding", () => {
       expect(screen.getByRole("alert").textContent).toContain(
         "This device has no access",
       );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries the node again every few seconds while it waits", () => {
+    vi.useFakeTimers();
+    try {
+      const app = testApp({
+        snapshot: snapshot([request]),
+        supportsManagedServer: false,
+      });
+      const reconnect = vi.fn(async () => null);
+      app.actions.reconnectNode = reconnect;
+      renderIn(app, <SetupScreen onDone={vi.fn()} />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "View request to did:key:target" }),
+      );
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(reconnect).toHaveBeenCalledWith(request.nodeDid);
+      act(() =>
+        publishSnapshot(app, snapshot([{ ...request, state: "approved" }], true)),
+      );
+      const calls = reconnect.mock.calls.length;
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(reconnect.mock.calls.length).toBe(calls);
     } finally {
       vi.useRealTimers();
     }

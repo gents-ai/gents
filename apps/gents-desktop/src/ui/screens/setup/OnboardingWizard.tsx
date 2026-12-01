@@ -40,6 +40,7 @@ type Step = "welcome" | "starting" | "enrollment" | "inference";
 const NAMING = "setup:naming";
 const NAMING_PAUSE_MS = 400;
 const APPROVAL_SETTLE_MS = 15_000;
+const ACCESS_RECHECK_MS = 5_000;
 type FailedPhase = Exclude<DesktopStartupPhase, "ready">;
 type StartupDetail = "managedServer" | "configuration" | "client";
 
@@ -706,7 +707,7 @@ function Enrollment({
   onDone: (snapshot: DesktopClientSnapshot, nodeDid?: string) => void;
 }) {
   const { stores, actions } = useApp();
-  const { refreshSnapshot } = actions;
+  const { refreshSnapshot, reconnectNode } = actions;
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const active = accessRequests?.find(
@@ -717,6 +718,7 @@ function Enrollment({
   );
   const ready = target?.runtimeConnection === "connected";
   const approved = active?.state === "approved";
+  const pending = active?.state === "pending";
   /* the connection may still hold a refusal read before the approval landed;
      it is shown again if it outlasts APPROVAL_SETTLE_MS */
   const [approvalSettled, setApprovalSettled] = useState(false);
@@ -726,12 +728,26 @@ function Enrollment({
     const timer = window.setTimeout(() => setApprovalSettled(true), APPROVAL_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [approved]);
+  /* a node refuses a device until it approves it, so a refusal says no
+     access only once the request is no longer waiting */
   const activationError =
-    target?.runtimeConnection === "refused" && (!approved || approvalSettled)
+    target?.runtimeConnection === "refused" &&
+    !pending &&
+    (!approved || approvalSettled)
       ? "This device has no access. Ask the administrator to approve a new request."
       : null;
   const observed = accessRequests != null;
   const label = target?.label ?? enrollment.nodeDid;
+  /* while waiting, the node is tried again every few seconds rather than
+     after the connection's own backoff, so an approval shows at once */
+  useEffect(() => {
+    if (ready) return;
+    const timer = window.setInterval(() => {
+      void reconnectNode?.(enrollment.nodeDid).catch(() => {});
+      void refreshSnapshot().catch(() => {});
+    }, ACCESS_RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [ready, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
   const finished = useRef(false);
   const finish = () => {
     const current = stores.client.getState().snapshot;
