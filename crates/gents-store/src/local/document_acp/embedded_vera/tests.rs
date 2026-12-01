@@ -35,6 +35,7 @@ fn vera_refuses_another_identity() -> defra_node::Error {
 fn deployment(consensus_key: &str) -> Deployment {
     Deployment {
         consensus_key: consensus_key.into(),
+        keys: Some(crate::local::document_acp::HeldKeys::Sealed),
         connection: Default::default(),
         transport: None,
     }
@@ -111,4 +112,80 @@ fn v2_genesis_ids_match_its_seeds() {
     for (seed, policy) in deployment.policies.iter().zip(BuiltInPolicy::ALL) {
         assert_eq!(seed.id().unwrap(), ids.id(policy), "{policy:?}");
     }
+}
+
+#[tokio::test]
+async fn a_new_home_keeps_its_signing_keys_out_of_the_node_directory() -> anyhow::Result<()> {
+    use crate::identity::{KeyIdentity, NodeIdentity};
+    use crate::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
+    use crate::local::document_acp::{vera_dir, DocumentAcp};
+    use crate::local::store_key::StoreKey;
+    use std::sync::Arc;
+
+    let home = tempfile::tempdir()?;
+    let data = home.path().join("data");
+    let (lock_home, lock_data) = (home.path().to_owned(), data.clone());
+    let lock = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&lock_data)?;
+        Ok::<_, anyhow::Error>(crate::local::home::lock_store(&lock_home, &lock_data)?)
+    })
+    .await??;
+    let key = StoreKey::from_host(&[13; 32])?;
+    let (node_path, owner_path) = (home.path().join("node.key"), home.path().join("owner.key"));
+    let (node, owner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let node: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::load_or_create(node_path, None)?);
+        Ok((node, KeyIdentity::load_or_create(owner_path, None)?))
+    })
+    .await??;
+    FreshBackendStore::observe(&data, &lock)
+        .await?
+        .initialize(
+            &key,
+            &node,
+            &identity::Did::new(owner.did())?,
+            DocumentAcp::Vera,
+        )
+        .await?;
+
+    let node_files: Vec<String> = std::fs::read_dir(node_dir(&data))?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    assert!(
+        node_files.iter().any(|name| name == "solo-genesis.json"),
+        "{node_files:?}"
+    );
+    for kept_in_files in ["validator.key", "secrets.json"] {
+        assert!(
+            !node_files.iter().any(|name| name == kept_in_files),
+            "{node_files:?}"
+        );
+    }
+
+    let reopened = ProtectedBackendStore::open(&data, &key, &lock)
+        .await?
+        .preflight(&key, &node, DocumentAcp::Vera)
+        .await;
+    assert!(reopened.is_ok(), "{:?}", reopened.err());
+
+    std::fs::remove_dir_all(vera_dir(&data).join("signing"))?;
+    let refused = ProtectedBackendStore::open(&data, &key, &lock)
+        .await?
+        .preflight(&key, &node, DocumentAcp::Vera)
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(BackendProtectionError::DocumentAcp(
+                DocumentAcpError::KeysMissing
+            ))
+        ),
+        "{:?}",
+        refused.err()
+    );
+    let error = BackendProtectionError::DocumentAcp(DocumentAcpError::KeysMissing);
+    assert_eq!(
+        incompatible_store(&error, &data).map(|store| store.kind),
+        Some(IncompatibleStoreKind::UnsupportedOrCorrupt)
+    );
+    Ok(())
 }
