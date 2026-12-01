@@ -1,0 +1,3 @@
+---- MODULE MCBrowserWorkerPrepare ----
+EXTENDS BrowserWorkerPrepare
+====

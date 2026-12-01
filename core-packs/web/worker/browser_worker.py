@@ -75,16 +75,25 @@ def job_action(event, finished, requested, code_started):
     return "cancelled_after_code" if code_started else "cancelled_before_code"
 
 
+def prepared_action(event, prepared):
+    if event == "start":
+        return "claim" if prepared else "observe"
+    if event == "cancel":
+        return "cancel_prepared" if prepared else "signal"
+    return "expire" if prepared else "retain"
+
+
 class Job:
-    def __init__(self, code_marker=None, select_target=""):
+    def __init__(self, prepared=False):
         self.created = time.monotonic()
+        self.prepared = prepared
         self.done = threading.Event()
         self.cancel_requested = threading.Event()
         self.lock = threading.Lock()
         self.process = None
         self.result = None
-        self.code_marker = code_marker
-        self.select_target = select_target
+        self.code_marker = None
+        self.select_target = ""
 
     def launch(self, command, **kwargs):
         with self.lock:
@@ -107,7 +116,7 @@ class Job:
                 self.cancel_requested.set()
                 self._stop_process()
 
-    def finish(self, result, session, name):
+    def finish(self, result, session=None, name=None):
         with self.lock:
             self._stop_process()
             requested = self.cancel_requested.is_set()
@@ -116,17 +125,28 @@ class Job:
             )
             action = job_action("finish", False, requested, code_started)
             if action != "publish":
+                details = {}
+                if name is not None:
+                    details = {
+                        "session": name,
+                        "next_call": {
+                            "op": "read" if code_started else "status",
+                            "session": name,
+                        },
+                    }
                 result = failure(
                     "cancelled",
                     "Browser job was cancelled",
-                    "execution",
+                    "execution" if session is not None else "admission",
                     action == "cancelled_after_code",
-                    "Inspect the current page before repeating any write. The browser session is still available.",
-                    session=name,
-                    next_call={"op": "read" if code_started else "status", "session": name},
+                    "Inspect the current page before repeating any write. The browser session is still available."
+                    if code_started
+                    else "Use the intended session for another call.",
+                    **details,
                 )
             self.result = result
-            session.lock.release()
+            if session is not None:
+                session.lock.release()
             self.done.set()
 
 
@@ -469,6 +489,16 @@ if not _target_file.exists():
         return {"response": response, "parts": parts}
 
 
+ASYNC_OPS = ("exec", "connect", "tabs", "read")
+PREPARED_TTL = 60
+
+
+def admission_failure(error):
+    return failure(
+        "error", error, "admission", False, f"{error} This request was not executed."
+    )
+
+
 class Worker:
     def __init__(self, state, cdp=None, headed=False, idle=900):
         self.state, self.cdp, self.headed, self.idle = state, cdp, headed, idle
@@ -482,10 +512,15 @@ class Worker:
         while not self.stopping.wait(10):
             with self.lock:
                 names = list(self.sessions)
+                now = time.monotonic()
                 self.jobs = {
                     k: v
                     for k, v in self.jobs.items()
-                    if not v.done.is_set() or time.monotonic() - v.created < 900
+                    if (
+                        now - v.created < PREPARED_TTL
+                        or prepared_action("expire", v.prepared) != "expire"
+                    )
+                    and (not v.done.is_set() or now - v.created < 900)
                 }
             for name in names:
                 self.close_session(name, idle_before=time.monotonic() - self.idle)
@@ -513,7 +548,64 @@ class Worker:
             for session in self.sessions.values():
                 session.close()
 
-    def call(self, data):
+    def _make_room(self):
+        if len(self.jobs) < 64:
+            return
+        completed = min(
+            (
+                (record.created, key)
+                for key, record in self.jobs.items()
+                if record.done.is_set()
+            ),
+            default=None,
+        )
+        if completed is None:
+            raise ValueError("Job capacity reached; wait for completed jobs to expire")
+        del self.jobs[completed[1]]
+
+    def prepare(self):
+        with self.lock:
+            self._make_room()
+            job = secrets.token_hex(16)
+            self.jobs[job] = Job(prepared=True)
+        return {"status": "prepared", "job": job}
+
+    def start_prepared(self, job, data):
+        with self.lock:
+            record = self.jobs.get(job)
+            if record is None:
+                return None
+            if prepared_action("start", record.prepared) == "observe":
+                if record.done.is_set():
+                    return record.result
+                return {"status": "running", "job": job}
+            record.prepared = False
+
+        try:
+            if data.get("op", "exec") not in ASYNC_OPS:
+                raise ValueError("A prepared job requires exec, connect, tabs or read")
+            result = self.call(data, reservation=(job, record))
+        except (ValueError, RuntimeError, OSError) as exc:
+            result = admission_failure(exc)
+        if result.get("status") == "running":
+            return result
+        record.finish(result)
+        return record.result
+
+    def job_record(self, job, cancel):
+        with self.lock:
+            record = self.jobs.get(job)
+            if record is None or not cancel:
+                return record
+            if prepared_action("cancel", record.prepared) == "cancel_prepared":
+                record.prepared = False
+                record.cancel()
+                record.finish(None)
+                return record
+        record.cancel()
+        return record
+
+    def call(self, data, reservation=None):
         op = data.get("op", "exec")
         name = data.get("session", "default")
         if not isinstance(name, str) or not NAME.fullmatch(name):
@@ -618,7 +710,7 @@ class Worker:
         if op == "read":
             code = "import json\nprint(json.dumps(js(\"(() => { const html=document.documentElement.outerHTML; if(new TextEncoder().encode(html).length>1000000) throw new Error('DOM exceeds 1 MB; use exec with a scoped selector'); return {url:location.href,html}; })()\")))"
         if (
-            op not in ("exec", "connect", "tabs", "read")
+            op not in ASYNC_OPS
             or not isinstance(code, str)
             or not code.strip()
             or len(code.encode()) > 65536
@@ -671,18 +763,8 @@ class Worker:
                         raise ValueError(
                             "Choose target_id from connect/tabs before acting on a live browser; do not guess the user's current tab."
                         )
-            if len(self.jobs) >= 64:
-                completed = sorted(
-                    (v.created, k)
-                    for k, v in self.jobs.items()
-                    if v.done.is_set()
-                )
-                if completed:
-                    del self.jobs[completed[0][1]]
-            if len(self.jobs) >= 64:
-                raise ValueError(
-                    "Job capacity reached; wait for completed jobs to expire"
-                )
+            if reservation is None:
+                self._make_room()
             if name not in self.sessions:
                 if len(self.sessions) >= 8:
                     raise ValueError(
@@ -700,16 +782,15 @@ class Worker:
                 raise ValueError(
                     "Session busy; use a distinct session name for concurrent work"
                 )
-            job = secrets.token_hex(16)
+            job, record = reservation or (secrets.token_hex(16), Job())
             run_dir = session.root / "runs" / job
             selected = run_dir / "target-selected" if target else None
-            code_marker = run_dir / "code-started" if op == "exec" else None
-            select_target = (
+            record.code_marker = run_dir / "code-started" if op == "exec" else None
+            record.select_target = (
                 f"assert any(t['targetId'] == {target!r} for t in list_tabs()), 'Selected tab closed; call tabs and choose target_id explicitly'\nswitch_tab({target!r})\n_pathlib.Path({str(selected)!r}).touch()\n"
                 if selected
                 else ""
             )
-            record = Job(code_marker, select_target)
             self.jobs[job] = record
 
         def execute():
@@ -809,7 +890,8 @@ class Worker:
             threading.Thread(target=execute, daemon=True).start()
         except RuntimeError:
             with self.lock:
-                del self.jobs[job]
+                if reservation is None:
+                    del self.jobs[job]
                 session.lock.release()
             raise
         return {"status": "running", "job": job}
@@ -865,24 +947,25 @@ def handler(worker, token):
                 return False
             return True
 
+        def unknown_job(self):
+            self.respond(
+                404,
+                failure(
+                    "error",
+                    "Unknown or expired job",
+                    "polling",
+                    None,
+                    "The execution outcome is unknown. Inspect the page before repeating a write.",
+                ),
+            )
+
         def job_result(self, job, cancel=False):
-            with worker.lock:
-                record = worker.jobs.get(job)
-            if not record:
-                self.respond(
-                    404,
-                    failure(
-                        "error",
-                        "Unknown or expired job",
-                        "polling",
-                        None,
-                        "The execution outcome is unknown. Inspect the page before repeating a write.",
-                    ),
-                )
-                return
-            if cancel:
-                record.cancel()
-            if record.done.wait(15):
+            record = worker.job_record(job, cancel)
+            if record is None:
+                self.unknown_job()
+            elif record.prepared:
+                self.respond(202, {"status": "prepared", "job": job})
+            elif record.done.wait(15):
                 self.respond(200, record.result)
             else:
                 self.respond(202, {"status": "running", "job": job})
@@ -907,10 +990,14 @@ def handler(worker, token):
                 self.respond(200, {"response": {"status": "stopping"}})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
-            if self.path != "/call":
+            start = re.fullmatch(r"/jobs/([0-9a-f]{32})/start", self.path)
+            if self.path not in ("/call", "/prepare") and start is None:
                 self.respond(404, {"error": "Unknown route"})
                 return
             try:
+                if self.path == "/prepare":
+                    self.respond(202, worker.prepare())
+                    return
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 100000:
                     raise ValueError("Request must be at most 100000 bytes")
@@ -918,19 +1005,15 @@ def handler(worker, token):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected object")
-                result = worker.call(data)
+                result = (
+                    worker.start_prepared(start[1], data) if start else worker.call(data)
+                )
+                if result is None:
+                    self.unknown_job()
+                    return
                 self.respond(202 if result.get("status") == "running" else 200, result)
             except (ValueError, RuntimeError, OSError) as exc:
-                self.respond(
-                    400,
-                    failure(
-                        "error",
-                        exc,
-                        "admission",
-                        False,
-                        f"{exc} This request was not executed.",
-                    ),
-                )
+                self.respond(400, admission_failure(exc))
 
     return Handler
 

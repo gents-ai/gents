@@ -176,6 +176,40 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(
                 worker.request(conn, "/jobs/" + job["job"] + "/cancel", {}), result
             )
+
+            prepared = worker.request(conn, "/prepare", {})
+            self.assertEqual(prepared["status"], "prepared")
+            path = "/jobs/" + prepared["job"]
+            self.assertEqual(worker.request(conn, path), prepared)
+            cancelled = worker.request(conn, path + "/cancel", {})
+            self.assertEqual(cancelled["response"]["status"], "cancelled")
+            self.assertIs(cancelled["response"]["code_executed"], False)
+            self.assertEqual(
+                worker.request(
+                    conn, path + "/start", {"code": "never", "session": "cancelled"}
+                ),
+                cancelled,
+            )
+            self.assertNotIn("cancelled", self.worker.sessions)
+
+            prepared = worker.request(conn, "/prepare", {})
+            path = "/jobs/" + prepared["job"]
+            self.assertNotIn("prepared", self.worker.sessions)
+            running = worker.request(
+                conn, path + "/start", {"code": "first", "session": "prepared"}
+            )
+            self.assertEqual(running, {"status": "running", "job": prepared["job"]})
+            self.assertEqual(
+                worker.request(
+                    conn, path + "/start", {"code": "duplicate", "session": "other"}
+                ),
+                running,
+            )
+            self.assertNotIn("other", self.worker.sessions)
+            self.worker.sessions["prepared"].release.set()
+            result = worker.request(conn, path)
+            self.assertEqual(result["response"]["stdout"], "first")
+            self.assertEqual(worker.request(conn, path + "/start", {"code": "late"}), result)
         finally:
             server.shutdown()
             server.server_close()
@@ -222,11 +256,17 @@ class StartupTests(unittest.TestCase):
             conn = {"endpoint": origin, "token": "secret"}
 
             def submit(code, session):
+                prepared = worker.request(conn, "/prepare", {})
+                self.assertEqual(prepared["status"], "prepared")
+                path = "/jobs/" + prepared["job"]
                 result = worker.request(
-                    conn, "/call", {"code": code, "session": session, "timeout_s": 300}
+                    conn,
+                    path + "/start",
+                    {"code": code, "session": session, "timeout_s": 300},
                 )
                 self.assertEqual(result["status"], "running")
-                return "/jobs/" + result["job"]
+                self.assertEqual(result["job"], prepared["job"])
+                return path
 
             try:
                 cold = submit("raise AssertionError('model code ran')", "cold")

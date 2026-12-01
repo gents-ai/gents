@@ -32,4 +32,16 @@ jobAction_table ==
 jobAction(event, finished, requested, code_started) ==
   jobAction_table[<<event, finished, requested, code_started>>]
 
+\* Lean `Pack.BrowserWorker.preparedAction`.
+preparedAction_table ==
+  (((<<"start", FALSE>> :> "observe"
+     @@ <<"start", TRUE>> :> "claim")
+    @@ <<"cancel", FALSE>> :> "signal")
+   @@ ((<<"cancel", TRUE>> :> "cancel_prepared"
+        @@ <<"expire", FALSE>> :> "retain")
+       @@ <<"expire", TRUE>> :> "expire"))
+
+preparedAction(event, prepared) ==
+  preparedAction_table[<<event, prepared>>]
+
 ====

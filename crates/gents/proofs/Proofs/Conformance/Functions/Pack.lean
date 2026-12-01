@@ -9,9 +9,9 @@ import Proofs.Conformance.Family
 
 namespace Pack.BrowserWorker
 
-deriving instance Lean.ToJson for Event, Action
+deriving instance Lean.ToJson for Event, Action, PreparedEvent, PreparedAction
 
-attribute [conformance_function] jobAction
+attribute [conformance_function] jobAction preparedAction
 
 end Pack.BrowserWorker
 

@@ -38,4 +38,36 @@ theorem cancelled_finish_records_marker (finished codeStarted : Bool) :
     jobAction .finish finished true codeStarted =
       (if codeStarted then .cancelledAfterCode else .cancelledBeforeCode) := rfl
 
+inductive PreparedEvent where
+  | start
+  | cancel
+  | expire
+  deriving DecidableEq, Repr
+
+inductive PreparedAction where
+  | claim
+  | observe
+  | cancelPrepared
+  | signal
+  | expire
+  | retain
+  deriving DecidableEq, Repr
+
+/-- Preparing a handle allocates a job record only. Claiming the handle
+permits session admission. A cancellation that consumes a prepared handle
+prevents a later start and records that no model code ran. -/
+def preparedAction (event : PreparedEvent) (prepared : Bool) : PreparedAction :=
+  match event with
+  | .start => if prepared then .claim else .observe
+  | .cancel => if prepared then .cancelPrepared else .signal
+  | .expire => if prepared then .expire else .retain
+
+theorem only_prepared_can_start : preparedAction .start false = .observe := rfl
+
+theorem prepared_cancellation_is_terminal :
+    preparedAction .cancel true = .cancelPrepared := rfl
+
+theorem started_jobs_do_not_follow_preparation_expiry :
+    preparedAction .expire false = .retain := rfl
+
 end Pack.BrowserWorker

@@ -145,6 +145,10 @@ submitted job. The authenticated worker API also accepts
 interpreter and returns `status: "cancelled"` with `code_executed` set to whether
 model code started. Earlier browser actions can persist. The session stays
 available, and a job that already finished keeps its existing result.
+Clients can reserve a handle with `POST /prepare` before submitting the payload
+to `POST /jobs/<job>/start`. Preparation leaves the browser session alone.
+An unused handle expires after a minute, and a handle cancelled before start
+returns its cancelled result on any later start request.
 
 Stop with `uv run --locked --project worker python worker/browser_worker.py stop
 --state ~/.local/share/gents-browser` (one line). SIGTERM also closes its managed
