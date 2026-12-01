@@ -9,5 +9,7 @@ pub mod plugin;
 pub mod test_support;
 pub mod views;
 
+#[cfg(all(test, unix))]
+mod browser_worker_tests;
 #[cfg(test)]
 mod documents_references_tests;

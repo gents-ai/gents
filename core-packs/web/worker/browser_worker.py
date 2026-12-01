@@ -65,6 +65,71 @@ def terminate(proc):
             proc.wait(timeout=5)
 
 
+def job_action(event, finished, requested, code_started):
+    if event == "cancel":
+        return "retain" if finished else "signal"
+    if event == "launch":
+        return "skip" if requested else "launch"
+    if not requested:
+        return "publish"
+    return "cancelled_after_code" if code_started else "cancelled_before_code"
+
+
+class Job:
+    def __init__(self, code_marker=None, select_target=""):
+        self.created = time.monotonic()
+        self.done = threading.Event()
+        self.cancel_requested = threading.Event()
+        self.lock = threading.Lock()
+        self.process = None
+        self.result = None
+        self.code_marker = code_marker
+        self.select_target = select_target
+
+    def launch(self, command, **kwargs):
+        with self.lock:
+            requested = self.cancel_requested.is_set()
+            if job_action("launch", False, requested, False) == "launch":
+                self.process = subprocess.Popen(command, **kwargs)
+            return self.process
+
+    def stop(self):
+        with self.lock:
+            self._stop_process()
+
+    def _stop_process(self):
+        terminate(self.process)
+        self.process = None
+
+    def cancel(self):
+        with self.lock:
+            if job_action("cancel", self.done.is_set(), False, False) == "signal":
+                self.cancel_requested.set()
+                self._stop_process()
+
+    def finish(self, result, session, name):
+        with self.lock:
+            self._stop_process()
+            requested = self.cancel_requested.is_set()
+            code_started = (
+                requested and self.code_marker is not None and self.code_marker.is_file()
+            )
+            action = job_action("finish", False, requested, code_started)
+            if action != "publish":
+                result = failure(
+                    "cancelled",
+                    "Browser job was cancelled",
+                    "execution",
+                    action == "cancelled_after_code",
+                    "Inspect the current page before repeating any write. The browser session is still available.",
+                    session=name,
+                    next_call={"op": "read" if code_started else "status", "session": name},
+                )
+            self.result = result
+            session.lock.release()
+            self.done.set()
+
+
 def chrome_binary():
     for path in [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -130,7 +195,9 @@ class Session:
                 "BU_CDP_URL" if cdp.startswith(("http://", "https://")) else "BU_CDP_WS"
             ] = cdp
 
-    def start(self):
+    def start(self, requested):
+        if requested.is_set():
+            raise RuntimeError("Browser job cancelled before startup")
         if self.closed:
             raise RuntimeError("Session closed before execution")
         if self.cdp:
@@ -184,7 +251,8 @@ class Session:
                                     return
                     except (OSError, ValueError):
                         pass
-                time.sleep(0.1)
+                if requested.wait(0.1):
+                    raise RuntimeError("Browser job cancelled during startup")
             raise RuntimeError(
                 f"Chrome startup timed out after {STARTUP_TIMEOUT}s; inspect {self.root / 'chrome.log'}. No browser code was executed. Check host process launch health before retrying this session."
             )
@@ -209,9 +277,10 @@ class Session:
         terminate(self.browser)
         self.runtime.cleanup()
 
-    def execute(self, code, timeout, job):
+    def execute(self, code, timeout, job, control=None):
+        control = control or Job()
         try:
-            self.start()
+            self.start(control.cancel_requested)
         except Exception as exc:
             return failure(
                 "startup_failed",
@@ -246,6 +315,10 @@ if not _target_file.exists():
     switch_tab(_target)
     _target_file.write_text(_json.dumps(_target))
 """
+        prelude += control.select_target
+        if control.code_marker:
+            prelude += f"_pathlib.Path({str(control.code_marker)!r}).touch()\n"
+
         stdout_path = run_dir / "stdout.txt"
         stderr_path = run_dir / "stderr.txt"
         exceeded = threading.Event()
@@ -259,12 +332,12 @@ if not _target_file.exists():
                     size += len(chunk)
                     if size > MAX_OUTPUT:
                         exceeded.set()
-                        terminate(self.process)
+                        control.stop()
                         break
             pipe.close()
 
         started = time.monotonic()
-        self.process = subprocess.Popen(
+        proc = control.launch(
             [sys.executable, str(Path(__file__).with_name("managed_run.py"))],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -273,12 +346,15 @@ if not _target_file.exists():
             env=self.env,
             start_new_session=not os.environ.get("GENTS_MANAGED_SERVICE"),
         )
+        if proc is None:
+            return None
+        self.process = proc
         readers = [
             threading.Thread(
-                target=drain, args=(self.process.stdout, stdout_path), daemon=True
+                target=drain, args=(proc.stdout, stdout_path), daemon=True
             ),
             threading.Thread(
-                target=drain, args=(self.process.stderr, stderr_path), daemon=True
+                target=drain, args=(proc.stderr, stderr_path), daemon=True
             ),
         ]
         for reader in readers:
@@ -286,23 +362,22 @@ if not _target_file.exists():
 
         def send_code():
             try:
-                self.process.stdin.write((prelude + "\n" + code).encode())
+                proc.stdin.write((prelude + "\n" + code).encode())
             except (BrokenPipeError, OSError):
                 pass
             finally:
                 with contextlib.suppress(BrokenPipeError, OSError):
-                    self.process.stdin.close()
+                    proc.stdin.close()
 
         writer = threading.Thread(target=send_code, daemon=True)
         writer.start()
         timed_out = False
         try:
-            self.process.wait(timeout=timeout)
+            proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            terminate(self.process)
         finally:
-            terminate(self.process)
+            control.stop()
             writer.join(timeout=5)
             for reader in readers:
                 reader.join(timeout=5)
@@ -313,12 +388,12 @@ if not _target_file.exists():
             else "output_limit"
             if exceeded.is_set()
             else "completed"
-            if self.process.returncode == 0
+            if proc.returncode == 0
             else "failed"
         )
         response = {
             "status": status,
-            "exit_code": self.process.returncode,
+            "exit_code": proc.returncode,
             "elapsed_s": round(time.monotonic() - started, 2),
             "stdout": stdout_path.read_text(errors="replace")[:16000],
             "stderr": stderr_path.read_text(errors="replace")[-4000:],
@@ -336,7 +411,7 @@ if not _target_file.exists():
             response["error"] = {
                 "timeout": f"Execution exceeded timeout_s={timeout}.",
                 "output_limit": f"Execution exceeded the {MAX_OUTPUT}-byte output limit.",
-                "failed": f"Python exited with code {self.process.returncode}; inspect stderr.",
+                "failed": f"Python exited with code {proc.returncode}; inspect stderr.",
             }[status]
             response["next"] = (
                 "Earlier actions may have completed before the error. Read the current page and inspect its receipt or saved state without navigating, clicking, submitting, or reloading. Keep the same tab and URL. Do not rerun the whole code block: a later exception does not undo an earlier write. If the outcome remains unclear, report uncertainty instead of submitting again. Python variables are fresh on each call."
@@ -349,7 +424,7 @@ if not _target_file.exists():
                 and "\n" not in response["stderr"].strip()
             ):
                 response["error"] = (
-                    f"Browser harness exited with code {self.process.returncode}; its only diagnostic concerns the driver connection. Execution remains uncertain."
+                    f"Browser harness exited with code {proc.returncode}; its only diagnostic concerns the driver connection. Execution remains uncertain."
                 )
                 response["next"] += (
                     " Use doctor to inspect browser availability; do not switch browsers or URLs to recover."
@@ -410,7 +485,7 @@ class Worker:
                 self.jobs = {
                     k: v
                     for k, v in self.jobs.items()
-                    if not v["done"].is_set() or time.monotonic() - v["created"] < 900
+                    if not v.done.is_set() or time.monotonic() - v.created < 900
                 }
             for name in names:
                 self.close_session(name, idle_before=time.monotonic() - self.idle)
@@ -598,9 +673,9 @@ class Worker:
                         )
             if len(self.jobs) >= 64:
                 completed = sorted(
-                    (v["created"], k)
+                    (v.created, k)
                     for k, v in self.jobs.items()
-                    if v["done"].is_set()
+                    if v.done.is_set()
                 )
                 if completed:
                     del self.jobs[completed[0][1]]
@@ -626,25 +701,24 @@ class Worker:
                     "Session busy; use a distinct session name for concurrent work"
                 )
             job = secrets.token_hex(16)
-            selected = (
-                session.root / "runs" / job / "target-selected" if target else None
+            run_dir = session.root / "runs" / job
+            selected = run_dir / "target-selected" if target else None
+            code_marker = run_dir / "code-started" if op == "exec" else None
+            select_target = (
+                f"assert any(t['targetId'] == {target!r} for t in list_tabs()), 'Selected tab closed; call tabs and choose target_id explicitly'\nswitch_tab({target!r})\n_pathlib.Path({str(selected)!r}).touch()\n"
+                if selected
+                else ""
             )
-            if target:
-                code = (
-                    f"assert any(t['targetId'] == {target!r} for t in list_tabs()), 'Selected tab closed; call tabs and choose target_id explicitly'\nswitch_tab({target!r})\n_pathlib.Path({str(selected)!r}).touch()\n"
-                    + code
-                )
-            record = {
-                "done": threading.Event(),
-                "created": time.monotonic(),
-                "result": None,
-            }
+            record = Job(code_marker, select_target)
             self.jobs[job] = record
 
         def execute():
+            result = None
             try:
-                record["result"] = session.execute(code, timeout, job)
-                response = record["result"]["response"]
+                result = session.execute(code, timeout, job, record)
+                if result is None:
+                    return
+                response = result["response"]
                 response["session"] = name
                 if response["status"] != "completed":
                     response["next_call"] = {
@@ -721,7 +795,7 @@ class Worker:
                             next="No model code was submitted. Approve Chrome's connection dialog if present. If denied, disconnected or timed out, disconnect this session, then connect again only when the user is ready. Never fall back to a signed-out browser for this task.",
                         )
             except Exception as exc:
-                record["result"] = failure(
+                result = failure(
                     "failed",
                     exc,
                     "execution",
@@ -729,8 +803,7 @@ class Worker:
                     "Execution outcome is uncertain. Inspect browser state before retrying any write.",
                 )
             finally:
-                session.lock.release()
-                record["done"].set()
+                record.finish(result, session, name)
 
         try:
             threading.Thread(target=execute, daemon=True).start()
@@ -792,34 +865,43 @@ def handler(worker, token):
                 return False
             return True
 
+        def job_result(self, job, cancel=False):
+            with worker.lock:
+                record = worker.jobs.get(job)
+            if not record:
+                self.respond(
+                    404,
+                    failure(
+                        "error",
+                        "Unknown or expired job",
+                        "polling",
+                        None,
+                        "The execution outcome is unknown. Inspect the page before repeating a write.",
+                    ),
+                )
+                return
+            if cancel:
+                record.cancel()
+            if record.done.wait(15):
+                self.respond(200, record.result)
+            else:
+                self.respond(202, {"status": "running", "job": job})
+
         def do_GET(self):
             if not self.authorized():
                 return
             if self.path == "/health":
                 self.respond(200, worker.call({"op": "doctor"}))
             elif self.path.startswith("/jobs/"):
-                with worker.lock:
-                    record = worker.jobs.get(self.path[6:])
-                if not record:
-                    self.respond(
-                        404,
-                        failure(
-                            "error",
-                            "Unknown or expired job",
-                            "polling",
-                            None,
-                            "The execution outcome is unknown. Inspect the page before repeating a write.",
-                        ),
-                    )
-                elif record["done"].wait(15):
-                    self.respond(200, record["result"])
-                else:
-                    self.respond(202, {"status": "running", "job": self.path[6:]})
+                self.job_result(self.path[6:])
             else:
                 self.respond(404, {"error": "Unknown route"})
 
         def do_POST(self):
             if not self.authorized():
+                return
+            if match := re.fullmatch(r"/jobs/([0-9a-f]{32})/cancel", self.path):
+                self.job_result(match[1], cancel=True)
                 return
             if self.path == "/stop":
                 self.respond(200, {"response": {"status": "stopping"}})

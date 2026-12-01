@@ -18,6 +18,7 @@ import Proofs.Conformance.ReasoningDeltas
 import Proofs.Conformance.Recovery.Sweeps
 import Proofs.Conformance.RuntimeServiceReplacement
 import Proofs.Conformance.StoreKeyCustody
+import Proofs.Pack.BrowserWorker
 
 namespace Conformance.Contracts.Shards.S19
 

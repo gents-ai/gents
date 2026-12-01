@@ -1,0 +1,3 @@
+---- MODULE MCBrowserWorkerCancel ----
+EXTENDS BrowserWorkerCancel
+====

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import socket
 import sys
 import tempfile
 import threading
@@ -19,7 +20,8 @@ spec.loader.exec_module(worker)
 
 
 class FakeSession:
-    def __init__(self, *args, **kwargs):
+    def __init__(self, state=Path(), name="default", *args, **kwargs):
+        self.root = state / "sessions" / name
         self.lock = threading.Lock()
         self.last_used = worker.time.monotonic()
         self.release = threading.Event()
@@ -27,7 +29,7 @@ class FakeSession:
         self.live_browser = None
         self.selected_target = None
 
-    def execute(self, code, timeout, job):
+    def execute(self, code, timeout, job, control):
         self.release.wait(3)
         return {"response": {"status": "completed", "stdout": code}}
 
@@ -56,8 +58,8 @@ class WorkerTests(unittest.TestCase):
         self.assertNotEqual(first["job"], second["job"])
         self.worker.sessions["a"].release.set()
         record = self.worker.jobs[first["job"]]
-        self.assertTrue(record["done"].wait(2))
-        self.assertEqual(record["result"]["response"]["stdout"], "first")
+        self.assertTrue(record.done.wait(2))
+        self.assertEqual(record.result["response"]["stdout"], "first")
         self.assertEqual(
             self.worker.call({"op": "close", "session": "a"})["response"]["status"],
             "closed",
@@ -88,7 +90,7 @@ class WorkerTests(unittest.TestCase):
         self.assertFalse(self.worker.sessions["a"].lock.locked())
         self.worker.sessions["a"].release.set()
         retry = self.worker.call({"code": "retry", "session": "a"})
-        self.assertTrue(self.worker.jobs[retry["job"]]["done"].wait(1))
+        self.assertTrue(self.worker.jobs[retry["job"]].done.wait(1))
 
     def test_closing_one_session_does_not_block_another(self):
         self.worker.sessions["closing"] = FakeSession()
@@ -171,6 +173,9 @@ class WorkerTests(unittest.TestCase):
             result = worker.request(conn, "/jobs/" + job["job"])
             self.assertEqual(result["response"]["stdout"], "ok")
             self.assertEqual(worker.request(conn, "/jobs/" + job["job"]), result)
+            self.assertEqual(
+                worker.request(conn, "/jobs/" + job["job"] + "/cancel", {}), result
+            )
         finally:
             server.shutdown()
             server.server_close()
@@ -178,6 +183,94 @@ class WorkerTests(unittest.TestCase):
 
 
 class StartupTests(unittest.TestCase):
+    def test_cancel_stops_the_job_and_preserves_the_session(self):
+        launch = worker.subprocess.Popen
+        startup = threading.Event()
+
+        def start(session, requested):
+            if session.root.name == "cold":
+                startup.set()
+                self.assertTrue(requested.wait(5))
+
+        def interpreter(_command, **kwargs):
+            return launch(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; exec(sys.stdin.read(), {'capture_screenshot': None})",
+                ],
+                **kwargs,
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            socket.create_server(("127.0.0.1", 0)) as listener,
+            patch.object(worker.Session, "start", start),
+            patch.object(
+                worker.Session, "close", lambda session: session.runtime.cleanup()
+            ),
+            patch.object(worker.subprocess, "Popen", interpreter),
+        ):
+            listener.settimeout(5)
+            instance = worker.Worker(Path(root))
+            server = worker.ThreadingHTTPServer(
+                ("127.0.0.1", 0), worker.handler(instance, "secret")
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            conn = {"endpoint": origin, "token": "secret"}
+
+            def submit(code, session):
+                result = worker.request(
+                    conn, "/call", {"code": code, "session": session, "timeout_s": 300}
+                )
+                self.assertEqual(result["status"], "running")
+                return "/jobs/" + result["job"]
+
+            try:
+                cold = submit("raise AssertionError('model code ran')", "cold")
+                self.assertTrue(startup.wait(5))
+                cancelled = worker.request(conn, cold + "/cancel", {})["response"]
+                self.assertEqual(cancelled["status"], "cancelled")
+                self.assertIs(cancelled["code_executed"], False)
+
+                live = submit(
+                    "import socket, threading\n"
+                    "from pathlib import Path\n"
+                    "Path('saved').write_text('session preserved')\n"
+                    f"socket.create_connection({listener.getsockname()!r}).close()\n"
+                    "threading.Event().wait()",
+                    "warm",
+                )
+                peer, _ = listener.accept()
+                peer.close()
+                with self.assertRaises(HTTPError) as denied:
+                    worker.request(
+                        {"endpoint": origin, "token": "wrong"}, live + "/cancel", {}
+                    )
+                self.assertEqual(denied.exception.code, 403)
+                denied.exception.close()
+                result = worker.request(conn, live + "/cancel", {})
+                self.assertEqual(result["response"]["status"], "cancelled")
+                self.assertIs(result["response"]["code_executed"], True)
+                self.assertEqual(worker.request(conn, live), result)
+                self.assertEqual(worker.request(conn, live + "/cancel", {}), result)
+                next_job = submit(
+                    "from pathlib import Path; print(Path('saved').read_text())", "warm"
+                )
+                response = worker.request(conn, next_job)["response"]
+                self.assertEqual(response["status"], "completed")
+                self.assertEqual(response["stdout"], "session preserved\n")
+            finally:
+                for record in instance.jobs.values():
+                    record.cancel()
+                    record.done.wait(5)
+                instance.shutdown()
+                server.shutdown()
+                server.server_close()
+                thread.join(5)
+
     def test_binding_failure_preserves_healthy_worker_connection(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "connection.json"
@@ -238,7 +331,7 @@ class StartupTests(unittest.TestCase):
     def test_delayed_start_does_not_block_health_or_another_job(self):
         started, release = threading.Event(), threading.Event()
 
-        def execute(session, code, timeout, job):
+        def execute(session, code, timeout, job, control):
             if code == "slow":
                 started.set()
                 release.wait(3)
@@ -258,10 +351,10 @@ class StartupTests(unittest.TestCase):
                     instance.call({"op": "doctor"})["response"]["status"], "ready"
                 )
                 second = instance.call({"code": "fast", "session": "warm"})
-                self.assertTrue(instance.jobs[second["job"]]["done"].wait(1))
+                self.assertTrue(instance.jobs[second["job"]].done.wait(1))
             finally:
                 release.set()
-                instance.jobs[first["job"]]["done"].wait(1)
+                instance.jobs[first["job"]].done.wait(1)
                 instance.shutdown()
 
     def test_two_workers_run_concurrently_on_distinct_ports_with_isolated_tokens(self):

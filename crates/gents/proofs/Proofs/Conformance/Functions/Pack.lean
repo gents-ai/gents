@@ -1,10 +1,19 @@
 import Proofs.Pack.Operations
+import Proofs.Pack.BrowserWorker
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 import Proofs.Conformance.Pack
 import Proofs.Conformance.Family
+
+namespace Pack.BrowserWorker
+
+deriving instance Lean.ToJson for Event, Action
+
+attribute [conformance_function] jobAction
+
+end Pack.BrowserWorker
 
 namespace Pack.Operations
 

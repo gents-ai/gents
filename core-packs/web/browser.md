@@ -140,7 +140,11 @@ explicitly by the task. If an attached driver restarts, it acquires a new task t
 before running model code, avoiding the user's active tab. A timeout can leave completed external actions behind;
 inspect state before retrying. Gents cancellation stops the plugin polling but
 does not reach the worker; the worker's own execution deadline bounds a
-submitted job.
+submitted job. The authenticated worker API also accepts
+`POST /jobs/<job>/cancel` for a single job. An accepted cancellation stops the
+interpreter and returns `status: "cancelled"` with `code_executed` set to whether
+model code started. Earlier browser actions can persist. The session stays
+available, and a job that already finished keeps its existing result.
 
 Stop with `uv run --locked --project worker python worker/browser_worker.py stop
 --state ~/.local/share/gents-browser` (one line). SIGTERM also closes its managed
