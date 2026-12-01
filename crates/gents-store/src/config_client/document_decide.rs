@@ -43,6 +43,22 @@ pub async fn decide_document_access(
     authorization: Option<&GraphqlEndpoint>,
     question: &DocumentAccessQuestion<'_>,
 ) -> Result<bool, DocumentDecideError> {
+    let backend = authorization.map_or(
+        crate::acp_telemetry::AcpBackend::Local,
+        crate::acp_telemetry::AcpBackend::of_endpoint,
+    );
+    let timer = crate::acp_telemetry::AcpOpTimer::start("check_doc_access", backend);
+    let result = decide_document_access_inner(client, api_base, authorization, question).await;
+    timer.finish_result(question.resource_name, question.permission, &result);
+    result
+}
+
+async fn decide_document_access_inner(
+    client: &reqwest::Client,
+    api_base: &str,
+    authorization: Option<&GraphqlEndpoint>,
+    question: &DocumentAccessQuestion<'_>,
+) -> Result<bool, DocumentDecideError> {
     let url = format!("{}/acp/document/decide", api_base.trim_end_matches('/'));
     let body = json!({
         "actor": question.actor,

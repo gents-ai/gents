@@ -8,17 +8,21 @@ use gents_protocol::schemas::{
 use identity::Did;
 
 use super::{ConfigAccess, DeviceGroupReadError};
+use crate::acp_telemetry::{AcpBackend, AcpOpTimer};
 
 #[derive(Clone)]
 pub(crate) struct TransportReplica(ReplicaGroup);
 
 impl TransportReplica {
     pub(crate) async fn check_receiver(&self, node: &defra_node::Node) -> acp::Result<bool> {
+        let timer = AcpOpTimer::for_node("replica_group_member", node);
         let provider = node.document_acp();
         let receiver = provider
             .own_actor()
             .ok_or(acp::Error::UnsupportedReplicaMembership)?;
-        provider.replica_group_member(&self.0, &receiver).await
+        let result = provider.replica_group_member(&self.0, &receiver).await;
+        timer.finish_result(&self.0.resource, &self.0.relation, &result);
+        result
     }
 
     pub(crate) fn reader_manager(&self) -> Subject {
@@ -59,7 +63,10 @@ impl ReplicaOwnership for TransportReplica {
         {
             return Ok(false);
         }
-        let member = provider.replica_group_member(&self.0, creator).await?;
+        let timer = AcpOpTimer::start("replica_group_member", AcpBackend::of_provider(provider));
+        let result = provider.replica_group_member(&self.0, creator).await;
+        timer.finish_result(&self.0.resource, &self.0.relation, &result);
+        let member = result?;
         Ok(!member)
     }
 

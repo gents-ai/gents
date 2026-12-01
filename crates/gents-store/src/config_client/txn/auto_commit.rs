@@ -208,7 +208,16 @@ impl ConfigAccess {
         if managed_agent {
             request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
         }
+        let (acp_op, acp_collection) = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            crate::acp_telemetry::graphql_op_summary(&request.query)
+        } else {
+            ("", "")
+        };
+        let acp_collection = acp_collection.to_owned();
+        let acp_timer = crate::acp_telemetry::AcpOpTimer::for_node(acp_op, node);
         let response = node.execute_request(request).await;
+        acp_timer.finish(&acp_collection, "", !response.has_errors());
         let elapsed = started.elapsed();
         if elapsed > Duration::from_secs(1) {
             tracing::warn!(
@@ -533,10 +542,18 @@ impl ConfigAccess {
                 if let Some(variables) = variables {
                     request = request.with_variables(variables);
                 }
+                let (acp_op, acp_collection) =
+                    if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG) {
+                        crate::acp_telemetry::graphql_op_summary(&mutation)
+                    } else {
+                        ("", "")
+                    };
+                let acp_timer = crate::acp_telemetry::AcpOpTimer::for_node(acp_op, &node);
                 let result = match signer {
                     Some(signer) => node.execute_request(signer.attach(request)).await,
                     None => node.execute_request(request).await,
                 };
+                acp_timer.finish(acp_collection, "", !result.has_errors());
                 let elapsed = started.elapsed();
                 record_slow_native_phase(Some(operation.as_str()), "auto-commit", elapsed);
                 let successful = !result.has_errors();

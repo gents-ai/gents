@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     delegation, ClientSigningCapability, RequestBoundAudience, VERA_REQUEST_BOUND_LIFETIME,
 };
+use crate::acp_telemetry::AcpOpTimer;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,9 +91,10 @@ pub async fn submit_publisher(
     {
         bail!("publisher Node is not owned by the anchored account");
     }
+    let timer = AcpOpTimer::for_node("submit_transport_publisher", node);
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    acp::bound_to_request(&provider, &context)
+    let result = acp::bound_to_request(&provider, &context)
         .add_relationship(
             &account,
             acp::Subject::entity(publisher),
@@ -102,7 +104,9 @@ pub async fn submit_publisher(
             "transport_publisher",
             &[],
         )
-        .await?;
+        .await;
+    timer.finish_result("Node", "transport_publisher", &result);
+    result?;
     Ok(())
 }
 
@@ -178,9 +182,10 @@ pub async fn submit(
     {
         bail!("sentinel parent is not owned by the anchored account");
     }
+    let timer = AcpOpTimer::for_node("submit_transport_sentinel", node);
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    acp::bound_to_request(&provider, &context)
+    let result = acp::bound_to_request(&provider, &context)
         .register_doc_object(
             &account,
             operation.policy_id,
@@ -188,7 +193,9 @@ pub async fn submit(
             operation.object_id,
             &relationships,
         )
-        .await?;
+        .await;
+    timer.finish_result(&approval.collection, "parent", &result);
+    result?;
     Ok(())
 }
 

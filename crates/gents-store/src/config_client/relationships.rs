@@ -323,7 +323,16 @@ impl ConfigAccess {
                 Ok(())
             }
             WriteRoute::Http(endpoint) => {
+                let timer = crate::acp_telemetry::AcpOpTimer::start(
+                    if delete {
+                        "delete_relationship_http"
+                    } else {
+                        "add_relationship_http"
+                    },
+                    crate::acp_telemetry::AcpBackend::of_endpoint(endpoint),
+                );
                 if endpoint.is_anonymous() {
+                    timer.finish(collection, relation, false);
                     return Err(ConfigClientError::RelationshipActorRequired);
                 }
                 let path = if grants_member_admin {
@@ -354,14 +363,27 @@ impl ConfigAccess {
                         }
                         endpoint.authorize(request)
                     })
-                    .await??;
+                    .await;
+                let response = match response {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(error)) => {
+                        timer.finish(collection, relation, false);
+                        return Err(error.into());
+                    }
+                    Err(error) => {
+                        timer.finish(collection, relation, false);
+                        return Err(error);
+                    }
+                };
                 let status = response.status();
                 if !status.is_success() {
+                    timer.finish(collection, relation, false);
                     return Err(ConfigClientError::DocumentRelationshipStatus {
                         status,
                         body: response.text().await?,
                     });
                 }
+                timer.finish(collection, relation, true);
                 Ok(())
             }
         }

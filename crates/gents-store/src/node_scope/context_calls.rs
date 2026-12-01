@@ -8,6 +8,7 @@ use defra_node::{Node, TransactionHandle};
 use identity::Did;
 
 use super::{acting_for, handle, node_transaction, scoped, transaction, transaction_error};
+use crate::acp_telemetry::{access_mode_relation, graphql_op_summary, AcpOpTimer};
 
 /// The node calls Gents makes under a request context, each scoped as
 /// [`scoped`] scopes it.
@@ -270,7 +271,10 @@ impl ContextCalls for Node {
         context: &RequestContext,
         policy: &str,
     ) -> defra_node::Result<String> {
-        scoped(self, context)?.add_dac_policy(policy, None).await
+        let timer = AcpOpTimer::for_node("add_dac_policy", self);
+        let result = scoped(self, context)?.add_dac_policy(policy, None).await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn add_dac_policy_with_nonce_as(
         &self,
@@ -278,9 +282,12 @@ impl ContextCalls for Node {
         policy: &str,
         nonce: acp::PolicyNonce,
     ) -> defra_node::Result<String> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("add_dac_policy", self);
+        let result = scoped(self, context)?
             .add_dac_policy(policy, Some(nonce))
-            .await
+            .await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn add_dac_policy_with_counter_as(
         &self,
@@ -288,16 +295,22 @@ impl ContextCalls for Node {
         policy: &str,
         counter: u64,
     ) -> defra_node::Result<String> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("add_dac_policy", self);
+        let result = scoped(self, context)?
             .add_dac_policy_with_counter(policy, counter)
-            .await
+            .await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn get_dac_policy_as(
         &self,
         context: &RequestContext,
         policy_id: &str,
     ) -> defra_node::Result<Option<acp::Policy>> {
-        scoped(self, context)?.get_dac_policy(policy_id).await
+        let timer = AcpOpTimer::for_node("get_dac_policy", self);
+        let result = scoped(self, context)?.get_dac_policy(policy_id).await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn add_nac_actor_relationship_as(
         &self,
@@ -305,9 +318,12 @@ impl ContextCalls for Node {
         relation: &str,
         target_actor: &str,
     ) -> defra_node::Result<bool> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("add_nac_relationship", self);
+        let result = scoped(self, context)?
             .add_nac_actor_relationship(relation, target_actor)
-            .await
+            .await;
+        timer.finish_result("", relation, &result);
+        result
     }
     async fn delete_nac_actor_relationship_as(
         &self,
@@ -315,19 +331,28 @@ impl ContextCalls for Node {
         relation: &str,
         target_actor: &str,
     ) -> defra_node::Result<bool> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("delete_nac_relationship", self);
+        let result = scoped(self, context)?
             .delete_nac_actor_relationship(relation, target_actor)
-            .await
+            .await;
+        timer.finish_result("", relation, &result);
+        result
     }
     async fn explain_nac_subject_as(
         &self,
         context: &RequestContext,
         subject: &str,
     ) -> defra_node::Result<Vec<acp::nac::PermissionProvenance>> {
-        scoped(self, context)?.explain_nac_subject(subject).await
+        let timer = AcpOpTimer::for_node("explain_nac_subject", self);
+        let result = scoped(self, context)?.explain_nac_subject(subject).await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn disable_nac_as(&self, context: &RequestContext) -> defra_node::Result<()> {
-        scoped(self, context)?.disable_nac().await
+        let timer = AcpOpTimer::for_node("disable_nac", self);
+        let result = scoped(self, context)?.disable_nac().await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn add_dac_actor_relationship_as(
         &self,
@@ -337,9 +362,12 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("add_relationship", self);
+        let result = scoped(self, context)?
             .add_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn delete_dac_actor_relationship_as(
         &self,
@@ -349,9 +377,12 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("delete_relationship", self);
+        let result = scoped(self, context)?
             .delete_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn observe_dac_actor_relationship_as(
         &self,
@@ -361,9 +392,12 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("observe_relationship", self);
+        let result = scoped(self, context)?
             .observe_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn list_dac_relationships_as(
         &self,
@@ -371,16 +405,22 @@ impl ContextCalls for Node {
         collection: &str,
         doc_id: &str,
     ) -> defra_node::Result<Vec<acp::DocumentRelationship>> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("list_relationships", self);
+        let result = scoped(self, context)?
             .list_dac_relationships(collection, doc_id)
-            .await
+            .await;
+        timer.finish_result(collection, "", &result);
+        result
     }
     async fn owed_acp_as(
         &self,
         context: &RequestContext,
         actor: &str,
     ) -> defra_node::Result<Vec<acp::OwedEntry>> {
-        scoped(self, context)?.owed_acp(actor).await
+        let timer = AcpOpTimer::for_node("owed_acp", self);
+        let result = scoped(self, context)?.owed_acp(actor).await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn await_owed_acp_as(
         &self,
@@ -388,9 +428,12 @@ impl ContextCalls for Node {
         handle: &TransactionHandle,
         deadline: std::time::Duration,
     ) -> defra_node::Result<acp::OwedWait> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("await_owed_acp", self);
+        let result = scoped(self, context)?
             .await_owed_acp(transaction(handle)?, deadline)
-            .await
+            .await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn reauthorize_owed_acp_as(
         &self,
@@ -398,22 +441,36 @@ impl ContextCalls for Node {
         entry: &acp::OwedRef,
         credential: defra_node::SignerCredential,
     ) -> defra_node::Result<acp::OwedOutcome> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("reauthorize_owed_acp", self);
+        let result = scoped(self, context)?
             .reauthorize_owed_acp(entry, credential)
-            .await
+            .await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn certified_assignments_as(
         &self,
         context: &RequestContext,
         query: acp::AssignmentQuery,
     ) -> defra_node::Result<acp::CertifiedAssignments> {
-        scoped(self, context)?.certified_assignments(query).await
+        let timer = AcpOpTimer::for_node("certified_assignments", self);
+        let (resource, relation) = if timer.is_active() {
+            (query.resource.clone(), query.relation.clone())
+        } else {
+            (String::new(), String::new())
+        };
+        let result = scoped(self, context)?.certified_assignments(query).await;
+        timer.finish_result(&resource, &relation, &result);
+        result
     }
     async fn acp_light_client_status_as(
         &self,
         context: &RequestContext,
     ) -> defra_node::Result<acp::LightClientStatus> {
-        scoped(self, context)?.acp_light_client_status().await
+        let timer = AcpOpTimer::for_node("light_client_status", self);
+        let result = scoped(self, context)?.acp_light_client_status().await;
+        timer.finish_result("", "", &result);
+        result
     }
     async fn get_collections_as(
         &self,
@@ -491,32 +548,75 @@ impl ContextCalls for Node {
         sdl: &str,
         selection: acp::TransportSentinelQuery,
     ) -> defra_node::Result<Vec<schema::CollectionVersion>> {
-        scoped(self, context)?
+        let timer = AcpOpTimer::for_node("restore_shared_transport", self);
+        let resource = if timer.is_active() {
+            selection.resource.clone()
+        } else {
+            String::new()
+        };
+        let result = scoped(self, context)?
             .restore_shared_transport_collection(sdl, selection)
-            .await
+            .await;
+        timer.finish_result(&resource, "parent", &result);
+        result
     }
     async fn execute_as(&self, context: &RequestContext, query: &str) -> defra_node::QueryResponse {
-        match scoped(self, context) {
+        let (acp_op, collection) = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            graphql_op_summary(query)
+        } else {
+            ("", "")
+        };
+        let timer = AcpOpTimer::for_node(acp_op, self);
+        let response = match scoped(self, context) {
             Ok(scope) => scope.execute(query).await,
             Err(error) => refusal(error),
-        }
+        };
+        timer.finish(collection, "", response.errors.is_empty());
+        response
     }
     async fn execute_request_as(
         &self,
         context: &RequestContext,
         request: defra_node::QueryRequest,
     ) -> defra_node::Result<defra_node::QueryResponse> {
-        Ok(scoped(self, context)?.execute_request(request).await)
+        let (acp_op, collection) = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            let (op, col) = graphql_op_summary(&request.query);
+            (op, col.to_owned())
+        } else {
+            ("", String::new())
+        };
+        let timer = AcpOpTimer::for_node(acp_op, self);
+        let result = match scoped(self, context) {
+            Ok(scope) => Ok(scope.execute_request(request).await),
+            Err(error) => Err(error),
+        };
+        let ok = result
+            .as_ref()
+            .is_ok_and(|response| response.errors.is_empty());
+        timer.finish(&collection, "", ok);
+        result
     }
     async fn execute_request_in_txn(
         &self,
         request: defra_node::QueryRequest,
         handle: &TransactionHandle,
     ) -> defra_node::QueryResponse {
-        match transaction(handle) {
+        let (acp_op, collection) = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            let (op, col) = graphql_op_summary(&request.query);
+            (op, col.to_owned())
+        } else {
+            ("", String::new())
+        };
+        let timer = AcpOpTimer::for_node(acp_op, self);
+        let response = match transaction(handle) {
             Ok(id) => self.with_transaction(id).execute_request(request).await,
             Err(error) => refusal(error),
-        }
+        };
+        timer.finish(&collection, "", response.errors.is_empty());
+        response
     }
     async fn execute_verified_create_in_txn(
         &self,
@@ -525,14 +625,23 @@ impl ContextCalls for Node {
         graph: &db::block::builder::VerifiedClientCreate,
         credential: defra_node::SignerCredential,
     ) -> defra_node::QueryResponse {
-        match transaction(handle) {
+        let collection = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            graphql_op_summary(&request.query).1.to_owned()
+        } else {
+            String::new()
+        };
+        let timer = AcpOpTimer::for_node("verified_create_in_txn", self);
+        let response = match transaction(handle) {
             Ok(id) => {
                 self.with_transaction(id)
                     .execute_verified_create(request, graph, credential)
                     .await
             }
             Err(error) => refusal(error),
-        }
+        };
+        timer.finish(&collection, "", response.errors.is_empty());
+        response
     }
     async fn execute_verified_mutation_in_txn(
         &self,
@@ -541,14 +650,23 @@ impl ContextCalls for Node {
         graph: &db::block::builder::VerifiedClientMutation,
         credential: defra_node::SignerCredential,
     ) -> defra_node::QueryResponse {
-        match transaction(handle) {
+        let collection = if tracing::enabled!(target: crate::acp_telemetry::ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
+        {
+            graphql_op_summary(&request.query).1.to_owned()
+        } else {
+            String::new()
+        };
+        let timer = AcpOpTimer::for_node("verified_mutation_in_txn", self);
+        let response = match transaction(handle) {
             Ok(id) => {
                 self.with_transaction(id)
                     .execute_verified_mutation(request, graph, credential)
                     .await
             }
             Err(error) => refusal(error),
-        }
+        };
+        timer.finish(&collection, "", response.errors.is_empty());
+        response
     }
     async fn add_dac_actor_relationship_for_in_txn(
         &self,
@@ -559,9 +677,12 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        acting_for(self, actor_context, handle)?
+        let timer = AcpOpTimer::for_node("add_relationship_in_txn", self);
+        let result = acting_for(self, actor_context, handle)?
             .add_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn delete_dac_actor_relationship_for_in_txn(
         &self,
@@ -572,9 +693,12 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        acting_for(self, actor_context, handle)?
+        let timer = AcpOpTimer::for_node("delete_relationship_in_txn", self);
+        let result = acting_for(self, actor_context, handle)?
             .delete_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn change_nac_source_permission_for_in_txn(
         &self,
@@ -582,9 +706,12 @@ impl ContextCalls for Node {
         actor_context: &RequestContext,
         edge: &query::txn::SourcePermission,
     ) -> defra_node::Result<bool> {
-        acting_for(self, actor_context, handle)?
+        let timer = AcpOpTimer::for_node("change_nac_source_permission_in_txn", self);
+        let result = acting_for(self, actor_context, handle)?
             .change_nac_source_permission(edge)
-            .await
+            .await;
+        timer.finish_result("", &edge.permission, &result);
+        result
     }
     async fn observe_document_access_in_txn(
         &self,
@@ -594,9 +721,18 @@ impl ContextCalls for Node {
         actor: Did,
         mode: query::owners::DocumentAccessMode,
     ) -> query::error::Result<Vec<query::owners::DocumentAccessDecision>> {
-        self.with_transaction(query_transaction(handle)?)
+        let timer = AcpOpTimer::for_node("observe_document_access", self);
+        let relation = if timer.is_active() {
+            access_mode_relation(&mode).to_owned()
+        } else {
+            String::new()
+        };
+        let result = self
+            .with_transaction(query_transaction(handle)?)
             .observe_document_access(collection, doc_ids, actor, mode)
-            .await
+            .await;
+        timer.finish_result(collection, &relation, &result);
+        result
     }
     async fn observe_document_owners_in_txn(
         &self,
@@ -605,9 +741,13 @@ impl ContextCalls for Node {
         doc_ids: &[String],
         identity: Option<Did>,
     ) -> query::error::Result<Vec<query::owners::DocumentOwnerObservation>> {
-        self.with_transaction(query_transaction(handle)?)
+        let timer = AcpOpTimer::for_node("observe_document_owners", self);
+        let result = self
+            .with_transaction(query_transaction(handle)?)
             .observe_document_owners(collection, doc_ids, identity)
-            .await
+            .await;
+        timer.finish_result(collection, "", &result);
+        result
     }
     async fn authorized_signed_block_bytes_by(
         &self,
@@ -626,9 +766,13 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        self.with_identity(Did::new(actor)?)
+        let timer = AcpOpTimer::for_node("add_relationship", self);
+        let result = self
+            .with_identity(Did::new(actor)?)
             .add_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn delete_dac_actor_relationship_by(
         &self,
@@ -638,9 +782,13 @@ impl ContextCalls for Node {
         relation: &str,
         target: &str,
     ) -> defra_node::Result<bool> {
-        self.with_identity(Did::new(actor)?)
+        let timer = AcpOpTimer::for_node("delete_relationship", self);
+        let result = self
+            .with_identity(Did::new(actor)?)
             .delete_dac_actor_relationship(collection, doc_id, relation, target)
-            .await
+            .await;
+        timer.finish_result(collection, relation, &result);
+        result
     }
     async fn begin_transaction(
         &self,
@@ -653,11 +801,14 @@ impl ContextCalls for Node {
         &self,
         handle: &TransactionHandle,
     ) -> Result<(), query::TransactionError> {
-        node_transaction(self, handle)
+        let timer = AcpOpTimer::for_node("commit_transaction", self);
+        let result = node_transaction(self, handle)
             .map_err(transaction_error)?
             .commit()
             .await
-            .map_err(|error| finish_transaction_error(handle, error))
+            .map_err(|error| finish_transaction_error(handle, error));
+        timer.finish_result("", "", &result);
+        result
     }
     async fn discard_transaction(
         &self,
