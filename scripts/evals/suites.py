@@ -142,7 +142,7 @@ def listing(root, trials):
         cases = [json.loads((directory / p).read_text()) for p in definition["cases"]]
         splits = collections.Counter(c["split"] for c in cases)
         stages = [s for c in cases for s in c["stages"]]
-        lines.append(f"{found['id']:<20} {splits['train']:>5} {splits['validation']:>5} {splits['held_out']:>5} {len(stages):>6} {sum(len(s['checks']) for s in stages):>6}  {', '.join(found['coverage'])}")
+        lines.append(f"{found['id']:<20} {splits['train']:>5} {splits['validation']:>5} {splits['held_out']:>5} {len(stages):>6} {sum(len(s.get('checks', [])) for s in stages):>6}  {', '.join(found['coverage'])}")
         if "blocked_reason" in found:
             lines.append("  " + found["blocked_reason"])
     lines.append(f"Stage/check totals include held-out cases; each selected case runs {trials} trials.")

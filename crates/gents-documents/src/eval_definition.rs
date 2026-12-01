@@ -202,6 +202,17 @@ pub enum EvalCapture {
         /// Empty reads every field.
         #[serde(default)]
         fields: Vec<String>,
+        /// Adds `_signer` to each row: the DIDs behind the document's
+        /// versions (`created`, `latest`, `writers`, `unsigned`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
+        signer: bool,
+        /// Keeps only the rows this DID signed every version of. A DID, a
+        /// `gents:agent-slot:` reference, `$evaluator` or a `$capture`
+        /// reference.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
+        signed_by: Option<serde_json::Value>,
     },
     File {
         name: String,
@@ -504,9 +515,9 @@ impl EvalDefinition {
                     ensure!(
                         stage.capture.iter().any(|capture| matches!(
                             capture,
-                            EvalCapture::Documents { name, .. } if name == &continuation.until
+                            EvalCapture::Documents { name, signed_by: None, .. } if name == &continuation.until
                         )),
-                        "eval definition {id} case {case_id} stage {stage_id} continuation until names no documents capture {:?}",
+                        "eval definition {id} case {case_id} stage {stage_id} continuation until {:?} must name a documents capture without signed_by",
                         continuation.until
                     );
                 }
@@ -670,5 +681,33 @@ mod tests {
             .iter()
             .any(|document| document.collection
                 == gents_store::collection::Collection::EvalDefinition));
+    }
+
+    #[test]
+    fn a_documents_capture_opts_into_signers_and_older_captures_are_unchanged() {
+        let older = json!({"kind": "documents", "name": "rows", "collection": "Part",
+            "filter": {}, "fields": ["sku"]});
+        let opted = json!({"kind": "documents", "name": "rows", "collection": "Part",
+            "filter": {}, "fields": ["sku"], "signer": true,
+            "signed_by": "gents:agent-slot:engineer"});
+        for capture in [&older, &opted] {
+            let parsed: EvalCapture = serde_json::from_value(capture.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(&parsed).unwrap(), capture);
+        }
+
+        let continued = |capture: &serde_json::Value| {
+            let mut value = definition();
+            let stage = &mut value["cases"][0]["stages"][0];
+            stage["settle"] = json!(true);
+            stage["continuation"] = json!({"prompt": "Go on.", "max": 1, "until": "rows"});
+            stage["capture"] = json!([capture]);
+            parse(value).validate()
+        };
+        continued(&older).unwrap();
+        let refused = continued(&opted).unwrap_err().to_string();
+        assert!(
+            refused.contains("must name a documents capture without signed_by"),
+            "{refused}"
+        );
     }
 }

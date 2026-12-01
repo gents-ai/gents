@@ -811,7 +811,7 @@ mod tests {
         let hook = Arc::new(EffectHook::default());
         let dispatcher = effect_dispatcher(vec![], hook.clone());
         let outcome = dispatcher
-            .call(&scope_call(None), 1, "agent_interrupt", "{}")
+            .call(&scope_call(None), 1, "agent", "{}")
             .await
             .unwrap();
         assert!(matches!(outcome, ToolOutcome::Failed { .. }));
@@ -827,15 +827,15 @@ mod tests {
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "agent_new",
+                name: "edit_file",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "agent_message",
+                name: "read_file",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
-                name: "agent_list",
+                name: "write_file",
                 admitted: true,
             }),
             Box::new(AdmissionGate {
@@ -846,7 +846,7 @@ mod tests {
         let envelope = ToolCallEnvelope::default();
 
         // Prefix/substring match suggests the related tools.
-        let outcome = dispatch_tool(&tools, "agent", "{}".into(), None, None, &envelope).await;
+        let outcome = dispatch_tool(&tools, "file", "{}".into(), None, None, &envelope).await;
         let ToolOutcome::Failed { class, text, .. } = outcome else {
             panic!("unknown tool must fail");
         };
@@ -854,22 +854,16 @@ mod tests {
             class,
             crate::tool_call_lifecycle::FailureClass::ArgumentInvalid
         );
-        assert!(text.starts_with("error: unknown tool 'agent'"), "{text}");
-        assert!(
-            text.contains("agent_list, agent_message, agent_new"),
-            "{text}"
-        );
+        assert!(text.starts_with("error: unknown tool 'file'"), "{text}");
+        assert!(text.contains("edit_file, read_file, write_file"), "{text}");
 
         // Token match suggests tools sharing a segment.
         let outcome =
-            dispatch_tool(&tools, "agent_create", "{}".into(), None, None, &envelope).await;
+            dispatch_tool(&tools, "delete_file", "{}".into(), None, None, &envelope).await;
         let ToolOutcome::Failed { text, .. } = outcome else {
             panic!("unknown tool must fail");
         };
-        assert!(
-            text.contains("agent_list, agent_message, agent_new"),
-            "{text}"
-        );
+        assert!(text.contains("edit_file, read_file, write_file"), "{text}");
 
         // Unmatched tool lists available tools so the model sees bash is off.
         let outcome = dispatch_tool(&tools, "bash", "{}".into(), None, None, &envelope).await;
@@ -878,7 +872,7 @@ mod tests {
         };
         assert!(text.starts_with("error: unknown tool 'bash'"), "{text}");
         assert!(
-            text.contains("available tools: agent_list, agent_message, agent_new, config, query"),
+            text.contains("available tools: config, edit_file, query, read_file, write_file"),
             "{text}"
         );
 
@@ -969,7 +963,7 @@ mod tests {
     fn plugin_child_admission_matches_the_lean_model() {
         gents_lean_vocab::families::plugin_resources_child_routes::replay(|i| {
             let name = if i.static_hook_owned {
-                gents_protocol::goal_names::GET_GOAL_TOOL_NAME
+                gents_protocol::goal_names::GOAL_TOOL_NAME
             } else {
                 "workflow_run"
             };

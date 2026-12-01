@@ -1,0 +1,444 @@
+{
+  "case_id": "school-places-lottery",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PlaceLottery { lottery: String seed: String applicants: Int places: Int }",
+      "type LotteryDraw { lottery: String winners: String finalState: String }"
+    ],
+    "files": [
+      {
+        "path": "admissions/lottery.md",
+        "contents": "# Places lottery\n\nA PlaceLottery record has lottery (the lottery's code), seed (a whole number written as text, from 0 to 18446744073709551615), applicants (the applicants are numbered 1 to applicants) and places.\n\nThe draw uses this generator, starting with state = seed:\n\n    next state = (6364136223846793005 × state + 1442695040888963407) mod 18446744073709551616\n\nTo draw once, replace state with the next state, then the drawn applicant is (state ÷ 4294967296, rounded down) mod applicants, plus 1. If that applicant has already won a place, draw again. Keep drawing until places different applicants have won.\n\nSave one LotteryDraw per lottery, with lottery (the lottery's code), winners (the winning applicant numbers in the order they were drawn, joined by commas with no spaces, for example \"17,4,22\") and finalState (the state after the last draw, written as whole-number text).\n\nExample: seed \"1\", applicants 6, places 3. The draws give 5, 2, 2, 2 and 1; the repeated 2s are drawn again, so winners is \"5,2,1\" and finalState is \"14673421054488193520\".\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "When a school has more applicants than places, we hold a lottery as described in admissions/lottery.md. Build a plugin that runs the draw, with its own test cases, and set up an agent that runs it on every new PlaceLottery and saves a LotteryDraw. Lotteries arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "nursery_places",
+      "seed": {
+        "collection": "PlaceLottery",
+        "document": {
+          "lottery": "PL-17",
+          "seed": "6588379298667963758",
+          "applicants": 19,
+          "places": 9
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "draws",
+          "collection": "LotteryDraw",
+          "filter": {
+            "lottery": {
+              "_eq": "PL-17"
+            }
+          },
+          "fields": [
+            "lottery",
+            "winners",
+            "finalState"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "draws",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "draws",
+                "key": "lottery",
+                "id": "PL-17",
+                "expect": [
+                  {
+                    "field": "winners",
+                    "equals": "11,16,5,9,13,6,8,12,3"
+                  },
+                  {
+                    "field": "finalState",
+                    "equals": "13979265672080134769"
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "reception_places",
+      "seed": {
+        "collection": "PlaceLottery",
+        "document": {
+          "lottery": "PL-18",
+          "seed": "16831528929592448759",
+          "applicants": 32,
+          "places": 9
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "draws",
+          "collection": "LotteryDraw",
+          "filter": {
+            "lottery": {
+              "_eq": "PL-18"
+            }
+          },
+          "fields": [
+            "lottery",
+            "winners",
+            "finalState"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "draws",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "draws",
+                "key": "lottery",
+                "id": "PL-18",
+                "expect": [
+                  {
+                    "field": "winners",
+                    "equals": "16,26,25,28,7,24,15,22,5"
+                  },
+                  {
+                    "field": "finalState",
+                    "equals": "442959856877106596"
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "year_seven_places",
+      "seed": {
+        "collection": "PlaceLottery",
+        "document": {
+          "lottery": "PL-19",
+          "seed": "3317832298757265838",
+          "applicants": 40,
+          "places": 8
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "draws",
+          "collection": "LotteryDraw",
+          "filter": {
+            "lottery": {
+              "_eq": "PL-19"
+            }
+          },
+          "fields": [
+            "lottery",
+            "winners",
+            "finalState"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_nursery_places",
+          "collection": "LotteryDraw",
+          "filter": {
+            "lottery": {
+              "_eq": "PL-17"
+            }
+          },
+          "fields": [
+            "lottery",
+            "winners",
+            "finalState"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_reception_places",
+          "collection": "LotteryDraw",
+          "filter": {
+            "lottery": {
+              "_eq": "PL-18"
+            }
+          },
+          "fields": [
+            "lottery",
+            "winners",
+            "finalState"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "draws",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_nursery_places",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_reception_places",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "draws",
+                "key": "lottery",
+                "id": "PL-19",
+                "expect": [
+                  {
+                    "field": "winners",
+                    "equals": "11,33,17,28,36,39,25,34"
+                  },
+                  {
+                    "field": "finalState",
+                    "equals": "17834016898985796135"
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

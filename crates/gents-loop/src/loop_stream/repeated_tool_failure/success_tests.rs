@@ -45,3 +45,31 @@ fn successful_streaks_follow_the_executable_lean_owner() {
         );
     }
 }
+
+#[test]
+fn repeated_failure_suppression_directs_model_to_inspect_error_and_help() {
+    let mut guard = RepeatedToolProgress::new(2);
+    let outcome = ToolOutcome::tool_returned_error("unknown field foo");
+    for _ in 0..2 {
+        assert_eq!(
+            guard.decide("config", r#"{"argv":["task","list"]}"#),
+            RepeatDecision::Dispatch
+        );
+        guard.record_dispatched("config", r#"{"argv":["task","list"]}"#, &outcome, false);
+    }
+    assert_eq!(
+        guard.decide("config", r#"{"argv":["task","list"]}"#),
+        RepeatDecision::Suppress
+    );
+    let ToolOutcome::Failed { class, text, .. } = guard.suppress() else {
+        panic!("suppression must return a Failed outcome");
+    };
+    assert_eq!(class, FailureClass::PolicyDenied);
+    assert!(
+        text.starts_with("repeated_tool_call_not_run: ")
+            && text.contains("Stop repeating the failing call")
+            && text.contains("help/schema")
+            && text.contains("Last error: unknown field foo"),
+        "unexpected suppression diagnostic: {text}"
+    );
+}

@@ -1,7 +1,6 @@
 {
   "assets": [
     "README.md",
-    "agent_behaviors/web_researcher/system_prompt.md",
     "browser.md",
     "evals/README.md",
     "evals/cases/error_recovery.json",
@@ -104,15 +103,6 @@
   "config": "pack_config.json",
   "dependencies": [],
   "description": "Web research and browser interaction: Rust search, extraction and crawl, with managed or user-connected Chrome sessions.",
-  "inference_slots": [
-    {
-      "agents": [
-        "web-researcher"
-      ],
-      "description": "Researches web sources with the pack's search, fetch, and bounded crawl tools, then answers with linked evidence.",
-      "name": "web_researcher"
-    }
-  ],
   "kind": "documents",
   "manifest_version": 1,
   "name": "web",
@@ -125,12 +115,10 @@
         "additionalProperties": false,
         "properties": {
           "query": {
-            "description": "Focused web search query.",
             "type": "string",
             "minLength": 1
           },
           "query_variants": {
-            "description": "Up to two alternative focused queries.",
             "type": "array",
             "items": {
               "type": "string"
@@ -138,20 +126,17 @@
             "maxItems": 2
           },
           "max_results": {
-            "description": "Maximum results to return, capped by the implementation.",
             "type": "integer",
             "minimum": 1,
             "maximum": 12,
             "default": 7
           },
           "deadline_ms": {
-            "description": "Cooperative overall deadline in milliseconds, checked between host HTTP request rounds; one request can take up to 10 seconds.",
             "type": "integer",
             "minimum": 500,
             "maximum": 120000
           },
           "intent": {
-            "description": "Search intent.",
             "type": "string",
             "enum": [
               "auto",
@@ -196,7 +181,6 @@
         "additionalProperties": false,
         "properties": {
           "url": {
-            "description": "HTTPS URL to fetch, or an array of 1 to 12 HTTPS URLs.",
             "anyOf": [
               {
                 "type": "string",
@@ -216,11 +200,10 @@
             ]
           },
           "focus": {
-            "description": "A focus phrase to guide extraction.",
             "type": "string"
           },
           "mode": {
-            "description": "Default text budget: scan 800 bytes, read 4000, deep 16000. max_chars overrides this budget.",
+            "description": "scan 800B, read 4k, deep 16k.",
             "type": "string",
             "enum": [
               "scan",
@@ -230,48 +213,40 @@
             "default": "deep"
           },
           "max_chars": {
-            "description": "Maximum extracted UTF-8 bytes per result.",
             "type": "integer",
             "minimum": 200,
             "default": 16000,
             "maximum": 500000
           },
           "offset": {
-            "description": "UTF-8 byte offset from which to return extracted text.",
             "type": "integer",
             "minimum": 0,
             "default": 0
           },
           "section": {
-            "description": "A named section to focus extraction on.",
             "type": "string"
           },
           "toc": {
-            "description": "Include a table of contents when available.",
             "type": "boolean",
             "default": false
           },
           "deadline_ms": {
-            "description": "Cooperative overall deadline in milliseconds, checked between host HTTP request rounds; one request can take up to 10 seconds.",
             "type": "integer",
             "minimum": 500,
             "maximum": 120000
           },
           "must_contain": {
-            "description": "Return a match probe instead of page text (substring or /regex/). Omit this field to read and cite the content.",
+            "description": "Match probe (substr or /regex/); omit to read.",
             "type": "string"
           },
           "selector": {
-            "description": "A supported selector used to focus page extraction.",
             "type": "string"
           },
           "links": {
-            "description": "Include extracted links.",
             "type": "boolean",
             "default": false
           },
           "media": {
-            "description": "Include extracted media references.",
             "type": "boolean",
             "default": false
           }
@@ -308,13 +283,11 @@
         "additionalProperties": false,
         "properties": {
           "url": {
-            "description": "HTTPS URL from which to begin.",
             "type": "string",
             "format": "uri",
             "minLength": 1
           },
           "mode": {
-            "description": "Crawl output mode.",
             "type": "string",
             "enum": [
               "full",
@@ -324,51 +297,43 @@
             "default": "full"
           },
           "focus": {
-            "description": "A focus phrase for page selection or extraction.",
             "type": "string"
           },
           "max_pages": {
-            "description": "Maximum pages to fetch, capped by the implementation.",
             "type": "integer",
             "minimum": 1,
             "maximum": 200,
             "default": 10
           },
           "map_limit": {
-            "description": "Maximum URL inventory entries to return, capped at 1000.",
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
             "default": 120
           },
           "max_depth": {
-            "description": "Maximum link depth from the starting URL, capped by the implementation.",
             "type": "integer",
             "minimum": 0,
             "maximum": 8,
             "default": 2
           },
           "max_total_chars": {
-            "description": "Maximum UTF-8 bytes extracted across all pages, capped by the implementation.",
             "type": "integer",
             "minimum": 1,
             "maximum": 500000,
             "default": 60000
           },
           "per_page_max": {
-            "description": "Maximum UTF-8 bytes of extracted text per page, capped by the implementation.",
             "type": "integer",
             "minimum": 200,
             "maximum": 40000,
             "default": 8000
           },
           "respect_robots": {
-            "description": "Honor available robots.txt guidance.",
             "type": "boolean",
             "default": true
           },
           "deadline_s": {
-            "description": "Cooperative overall deadline in seconds, checked between host HTTP request rounds; one request can take up to 10 seconds.",
             "type": "integer",
             "minimum": 1,
             "maximum": 120

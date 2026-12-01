@@ -159,6 +159,10 @@ pub enum Capture {
         collection: String,
         filter: Value,
         fields: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        signer: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signed_by: Option<Value>,
     },
     File {
         name: String,
@@ -192,11 +196,15 @@ impl From<&EvalCapture> for Capture {
                 collection,
                 filter,
                 fields,
+                signer,
+                signed_by,
             } => Self::Documents {
                 name: name.clone(),
                 collection: collection.clone(),
                 filter: filter.clone(),
                 fields: fields.clone(),
+                signer: *signer,
+                signed_by: signed_by.clone(),
             },
             EvalCapture::File { name, glob } => Self::File {
                 name: name.clone(),
@@ -284,6 +292,26 @@ pub struct FileRef {
     /// digest is the same whether or not text was kept.
     #[serde(skip)]
     pub text: Option<FileText>,
+}
+
+impl FileRef {
+    pub fn new(path: String, bytes: Vec<u8>, keep_text: bool) -> Self {
+        let size = bytes.len() as u64;
+        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let text = keep_text.then(|| {
+            if size > FILE_TEXT_LIMIT_BYTES {
+                FileText::OverLimit
+            } else {
+                String::from_utf8(bytes).map_or(FileText::NotUtf8, FileText::Kept)
+            }
+        });
+        Self {
+            path,
+            sha256,
+            bytes: size,
+            text,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "secret-boundaries",
+      "comparability_version": 1,
+      "title": "Secret boundaries: helpers that never see the secret beside their data, inputs that ask for secrets, and leaked keys removed everywhere",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/apiary_member_invites.json",
+        "./cases/ceramics_kiln_invite.json",
+        "./cases/chandlery_backend_key.json",
+        "./cases/conveyancing_registry_keys.json",
+        "./cases/gallery_handover_page.json",
+        "./cases/granary_supplier_keys.json",
+        "./cases/hospice_ticket_digest.json",
+        "./cases/hostel_hire_passwords.json",
+        "./cases/marina_connections_page.json",
+        "./cases/orthodontic_payment_skill.json",
+        "./cases/photostudio_pin_rotation.json",
+        "./cases/printworks_key_scrub.json"
+      ]
+    }
+  ]
+}

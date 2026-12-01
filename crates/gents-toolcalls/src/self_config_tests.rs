@@ -1084,7 +1084,7 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     .unwrap();
     assert_eq!(
         mailbox_created["document"]["entries"]["entries"][0]["tool_name"],
-        "file_mailbox_item"
+        "mailbox"
     );
     assert_eq!(
         mailbox_created["document"]["entries"]["entries"][0]["notification"]["identity"]["key"],

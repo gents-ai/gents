@@ -13,6 +13,45 @@ struct Params {
     sdl: String,
     #[serde(default)]
     exact_nullability: bool,
+    #[serde(default)]
+    policy: std::collections::BTreeMap<String, PolicyExpectation>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyExpectation {
+    #[serde(default)]
+    resource: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+}
+
+impl PolicyExpectation {
+    fn holds(&self, live: &Value) -> bool {
+        let Ok(bound) = serde_json::from_value::<schema::PolicyDescription>(live["Policy"].clone())
+        else {
+            return false;
+        };
+        !bound.id.is_empty()
+            && self.id.as_ref().is_none_or(|id| *id == bound.id)
+            && self
+                .resource
+                .as_ref()
+                .is_none_or(|resource| *resource == bound.resource_name)
+    }
+}
+
+impl std::fmt::Display for PolicyExpectation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a document access policy")?;
+        if let Some(id) = &self.id {
+            write!(f, " {id}")?;
+        }
+        if let Some(resource) = &self.resource {
+            write!(f, " with resource {resource}")?;
+        }
+        Ok(())
+    }
 }
 
 fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
@@ -197,6 +236,16 @@ impl Check for SchemaMatches {
                 }
             }
         }
+        for (name, wanted) in &params.policy {
+            requirement(
+                "policies",
+                actual
+                    .iter()
+                    .find(|v| v["Name"] == name.as_str())
+                    .is_some_and(|live| wanted.holds(live)),
+                format!("collection {name} is not bound to {wanted}"),
+            );
+        }
         let feedback = (!unmet.is_empty()).then(|| unmet.join("; "));
         let mut verdict = graded(satisfied, total, feedback);
         verdict.raw["unmet"] = json!(unmet);
@@ -217,8 +266,8 @@ impl Check for SchemaMatches {
     fn describe(&self) -> CheckDescription {
         CheckDescription {
             name: self.name().into(), version: self.version().into(),
-            summary: "Checks active saved fields, relationships and indexes against native-parsed SDL. Allows extra fields/indexes, defaults not explicitly required, and arbitrary generated IDs or index names. Nullability is ignored unless exact_nullability is true. Does not prove data access or search execution.".into(),
-            params_schema: json!({"type":"object","additionalProperties":false,"required":["name","sdl"],"properties":{"name":{"type":"string","minLength":1},"sdl":{"type":"string","minLength":1},"exact_nullability":{"type":"boolean","default":false}}}),
+            summary: "Checks active saved fields, relationships and indexes against native-parsed SDL. Allows extra fields/indexes, defaults not explicitly required, and arbitrary generated IDs or index names. Nullability is ignored unless exact_nullability is true. policy names captured collections that must be bound to a document access policy, optionally to a given resource or policy id. Does not prove data access or search execution.".into(),
+            params_schema: json!({"type":"object","additionalProperties":false,"required":["name","sdl"],"properties":{"name":{"type":"string","minLength":1},"sdl":{"type":"string","minLength":1},"exact_nullability":{"type":"boolean","default":false},"policy":{"type":"object","description":"captured collection name to the document access policy it must be bound to; {} accepts any policy","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"resource":{"type":"string","minLength":1},"id":{"type":"string","minLength":1}}}}}}),
             reads: vec!["capture:schema".into()],
             reason_codes: graded_reason_codes(&[("missing_capture","schema observation unavailable")]),
         }
@@ -258,6 +307,69 @@ mod tests {
         assert_eq!(
             SchemaMatches.evaluate(&strict, &stage).kind,
             OutcomeKind::ModelAcceptance
+        );
+    }
+
+    #[test]
+    fn a_policy_requirement_holds_only_for_a_collection_bound_to_that_policy() {
+        let mut stage = ScriptedExecutor::passed_evidence("did:test", "schema", "unused", vec![])
+            .stages
+            .remove(0);
+        let mut collections: Vec<Value> =
+            query::parse_sdl("type Ticket { title: String } type Note { body: String }")
+                .unwrap()
+                .iter()
+                .map(|v| serde_json::to_value(v).unwrap())
+                .collect();
+        let bound = collections
+            .iter_mut()
+            .find(|v| v["Name"] == "Ticket")
+            .unwrap();
+        bound["Policy"] =
+            serde_json::to_value(schema::PolicyDescription::new("policy-1", "ticket")).unwrap();
+        stage
+            .captures
+            .insert("schema".into(), CaptureResult::Schema { collections });
+        let check = |policy: Value| {
+            SchemaMatches.evaluate(
+                &json!({"name":"schema","sdl":"type Ticket { title: String }","policy":policy}),
+                &stage,
+            )
+        };
+        for (policy, met) in [
+            (json!({}), true),
+            (json!({"Ticket":{}}), true),
+            (json!({"Ticket":{"resource":"ticket"}}), true),
+            (
+                json!({"Ticket":{"resource":"ticket","id":"policy-1"}}),
+                true,
+            ),
+            (json!({"Ticket":{"resource":"tickets"}}), false),
+            (json!({"Ticket":{"id":"policy-2"}}), false),
+            (json!({"Note":{}}), false),
+            (json!({"Absent":{}}), false),
+        ] {
+            let verdict = check(policy.clone());
+            assert_eq!(
+                verdict.kind == OutcomeKind::Passed,
+                met,
+                "{policy}: {}",
+                verdict.raw
+            );
+            assert_ne!(verdict.kind, OutcomeKind::Grader, "{policy}");
+        }
+        let unmet = check(json!({"Ticket":{"resource":"ticket"},"Note":{"resource":"note"}}));
+        assert_eq!(
+            unmet.raw["categories"]["policies"],
+            json!({"satisfied":1,"total":2})
+        );
+        assert_eq!(
+            unmet.raw["unmet"],
+            json!(["collection Note is not bound to a document access policy with resource note"])
+        );
+        assert_eq!(
+            check(json!({"Ticket":{"name":"ticket"}})).kind,
+            OutcomeKind::Grader
         );
     }
 

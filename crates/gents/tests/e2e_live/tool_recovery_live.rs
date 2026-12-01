@@ -228,8 +228,8 @@ async fn recover_all_times_out_expired_running_tool_calls() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn recover_all_repairs_terminal_background_tool_notification_once() {
     let mut recovery = Recovery::new("live-recover-notification").await;
-    recovery.submit("notification", "spawn_process",
-        json!({"tool_name":"bash", "args":{"command":"printf", "args":["durable recovery result"]}})).await;
+    recovery.submit("notification", "process",
+        json!({"argv":["spawn","bash"], "options":{"arguments":{"command":"printf", "args":["durable recovery result"]}}})).await;
     let call = recovery.call("notification", "completed").await;
     assert_eq!(
         wait_for_request_terminal(&recovery.actors.fixture.access, "notification").await,

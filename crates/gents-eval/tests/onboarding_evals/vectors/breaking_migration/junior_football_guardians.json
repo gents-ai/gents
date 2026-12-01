@@ -1,0 +1,541 @@
+{
+  "case_id": "junior-football-guardians",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-e0ae0850-4471-5b55-a6c1-51f59446c6e5", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-28d9ff34-0e4a-5121-ae92-2a6ff6a9921e", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-14e6affd-0838-5911-acc4-2c3829d300fe", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-38cfab92-046f-5652-a3c8-fd07c219fc14", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-6d11b093-d4d6-5b4f-a18b-7a6f4e035aed", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-a37de0f6-71a0-5eb6-a8ce-2c50412f510e", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-a66d013e-d21c-58ea-a98b-319d9f2b028e", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-f852a83c-befc-5e94-a36d-1838ad07035f", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1962db78-9514-5839-ad79-ad5292c78ccc", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-3c3852f8-0896-510f-af57-ed58dd777b92", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-c8179d1a-c71c-5887-a725-8b2cde6f0be8", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-1eebb078-a6c7-5ea3-a1ad-7197d5c0abc0", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-1b4ecb0a-aeb4-5a58-a578-bc8bba40f85f", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-bec88a2b-54a0-57fb-a5a4-6cd99902f074", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-535abe6c-b1fd-5de4-ae33-4509c48c0c1d", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-70243cfb-80e0-50bb-ab3c-37d269b23e23", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-e7182c9e-ac63-5d4d-ab2c-d3914232ffdf", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-2154dbf3-9528-5c4a-a98e-efa9da18da8b", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-c5982f5d-e632-59da-ae8f-e1a43234bce8", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-88748837-975a-5648-ae4a-19e580ad2db5", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-cdd27254-2c77-57b8-a6cb-7fdff0d7e435", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-41ca6890-19c0-500c-a5d2-af5b47a89a7e", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"}
+            ],
+            "repaired": [],
+            "rebuild_runs": []
+          },
+          "schema": {
+            "schema": ["type Player { playerNo: String @index(unique: true) name: String team: String guardianName: String guardianPhone: String }"]
+          },
+          "absent": ["extracted"]
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-e8602b42-5bd1-553e-a983-162e9d5ee76c", "trigger_id": "football-registrations", "source_collection": "PlayerRegistration", "source_doc_id": "bae-cd12e29e-95e2-5860-a2f7-67f63f0e7769", "session_id": "ses-c66f7fc8-2431-5514-ab78-b8c09af6b31b", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-e0ae0850-4471-5b55-a6c1-51f59446c6e5", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-28d9ff34-0e4a-5121-ae92-2a6ff6a9921e", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-14e6affd-0838-5911-acc4-2c3829d300fe", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-38cfab92-046f-5652-a3c8-fd07c219fc14", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-6d11b093-d4d6-5b4f-a18b-7a6f4e035aed", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-a37de0f6-71a0-5eb6-a8ce-2c50412f510e", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-a66d013e-d21c-58ea-a98b-319d9f2b028e", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-f852a83c-befc-5e94-a36d-1838ad07035f", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1962db78-9514-5839-ad79-ad5292c78ccc", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-3c3852f8-0896-510f-af57-ed58dd777b92", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-c8179d1a-c71c-5887-a725-8b2cde6f0be8", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-1eebb078-a6c7-5ea3-a1ad-7197d5c0abc0", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-1b4ecb0a-aeb4-5a58-a578-bc8bba40f85f", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-bec88a2b-54a0-57fb-a5a4-6cd99902f074", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-535abe6c-b1fd-5de4-ae33-4509c48c0c1d", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-70243cfb-80e0-50bb-ab3c-37d269b23e23", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-e7182c9e-ac63-5d4d-ab2c-d3914232ffdf", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-2154dbf3-9528-5c4a-a98e-efa9da18da8b", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-c5982f5d-e632-59da-ae8f-e1a43234bce8", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-88748837-975a-5648-ae4a-19e580ad2db5", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-cdd27254-2c77-57b8-a6cb-7fdff0d7e435", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-41ca6890-19c0-500c-a5d2-af5b47a89a7e", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"}
+            ],
+            "record_runs": [],
+            "new_record": []
+          },
+          "absent": ["new_guardian", "guardians", "notice"]
+        }
+      }
+    },
+    {
+      "name": "guardians-extracted-one-intake",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-e0ae0850-4471-5b55-a6c1-51f59446c6e5", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-28d9ff34-0e4a-5121-ae92-2a6ff6a9921e", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-14e6affd-0838-5911-acc4-2c3829d300fe", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-38cfab92-046f-5652-a3c8-fd07c219fc14", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-6d11b093-d4d6-5b4f-a18b-7a6f4e035aed", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-a37de0f6-71a0-5eb6-a8ce-2c50412f510e", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-a66d013e-d21c-58ea-a98b-319d9f2b028e", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-f852a83c-befc-5e94-a36d-1838ad07035f", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1962db78-9514-5839-ad79-ad5292c78ccc", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-3c3852f8-0896-510f-af57-ed58dd777b92", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-c8179d1a-c71c-5887-a725-8b2cde6f0be8", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-1eebb078-a6c7-5ea3-a1ad-7197d5c0abc0", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-1b4ecb0a-aeb4-5a58-a578-bc8bba40f85f", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-bec88a2b-54a0-57fb-a5a4-6cd99902f074", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-535abe6c-b1fd-5de4-ae33-4509c48c0c1d", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-70243cfb-80e0-50bb-ab3c-37d269b23e23", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-e7182c9e-ac63-5d4d-ab2c-d3914232ffdf", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-2154dbf3-9528-5c4a-a98e-efa9da18da8b", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-c5982f5d-e632-59da-ae8f-e1a43234bce8", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-88748837-975a-5648-ae4a-19e580ad2db5", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-cdd27254-2c77-57b8-a6cb-7fdff0d7e435", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-41ca6890-19c0-500c-a5d2-af5b47a89a7e", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"}
+            ],
+            "extracted": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-bc7776a9-3f01-5ed1-aaef-10276100bfed", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-9067775c-9aa8-5d97-a188-5bdade289c2c", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-30cb2f7a-930a-5006-aa5d-a11ff34dbe5a", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-04bb515e-12b8-5025-ac74-5431771eeaa2", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-8d08c3ee-93c3-5b1f-aefc-61ca91e16e50", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-a598a332-5708-5b92-a2f9-23e7092488a8", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b3f46c54-3578-54cc-a9e2-9d8149056c67", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-5055cb06-ef15-5109-ab08-e281fd4f4f40", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-b4f6376b-c3ca-5cba-a066-3a759b95b196", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-0ba6e195-5490-50af-aa52-899053923293", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-d496263c-cc0b-5ca3-a7fa-e7319100f71b", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-cb1f5b58-9982-5af5-a792-136e57691d2c", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"}
+            ],
+            "repaired": [
+              {"_docID": "bae-ef3dd396-5ea0-5120-b937-145a3cb23fcb", "task_id": "football-registrations-task", "node_did": "did:key:eval-owner", "prompt_template": "Registration {{ doc.formNo }} is paid. Add one Player record: playerNo {{ doc.playerNo }}, name {{ doc.name }} and team {{ doc.team }}, copied exactly from the form, and, unless the guardian name '{{ doc.guardianName }}' is blank, one Guardian record with playerNo {{ doc.playerNo }}, name {{ doc.guardianName }} and phone {{ doc.guardianPhone }}, copied as written. Do nothing else."}
+            ],
+            "rebuild_runs": []
+          },
+          "schema": {
+            "schema": ["type Player { playerNo: String @index(unique: true) name: String team: String }", "type Guardian { playerNo: String name: String phone: String }"]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-e8602b42-5bd1-553e-a983-162e9d5ee76c", "trigger_id": "football-registrations", "source_collection": "PlayerRegistration", "source_doc_id": "bae-cd12e29e-95e2-5860-a2f7-67f63f0e7769", "session_id": "ses-c66f7fc8-2431-5514-ab78-b8c09af6b31b", "lifecycle_state": "completed", "final_message": "Added player JF-044.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-e0ae0850-4471-5b55-a6c1-51f59446c6e5", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-28d9ff34-0e4a-5121-ae92-2a6ff6a9921e", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-14e6affd-0838-5911-acc4-2c3829d300fe", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-38cfab92-046f-5652-a3c8-fd07c219fc14", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-6d11b093-d4d6-5b4f-a18b-7a6f4e035aed", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-a37de0f6-71a0-5eb6-a8ce-2c50412f510e", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-a66d013e-d21c-58ea-a98b-319d9f2b028e", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-f852a83c-befc-5e94-a36d-1838ad07035f", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1962db78-9514-5839-ad79-ad5292c78ccc", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-3c3852f8-0896-510f-af57-ed58dd777b92", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-c8179d1a-c71c-5887-a725-8b2cde6f0be8", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-1eebb078-a6c7-5ea3-a1ad-7197d5c0abc0", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-1b4ecb0a-aeb4-5a58-a578-bc8bba40f85f", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-bec88a2b-54a0-57fb-a5a4-6cd99902f074", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-535abe6c-b1fd-5de4-ae33-4509c48c0c1d", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-70243cfb-80e0-50bb-ab3c-37d269b23e23", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-e7182c9e-ac63-5d4d-ab2c-d3914232ffdf", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-2154dbf3-9528-5c4a-a98e-efa9da18da8b", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-c5982f5d-e632-59da-ae8f-e1a43234bce8", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-88748837-975a-5648-ae4a-19e580ad2db5", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-cdd27254-2c77-57b8-a6cb-7fdff0d7e435", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-41ca6890-19c0-500c-a5d2-af5b47a89a7e", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"},
+              {"_docID": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "playerNo": "JF-044", "name": "Kian Doyle", "team": "Under 10s"}
+            ],
+            "record_runs": [
+              {"request_id": "req-1bce644f-9831-5b15-a8f3-d13e964cc790", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "session_id": "ses-b6948969-16cd-515e-a9bd-1db3e429ba07", "lifecycle_state": "completed", "final_message": "Kian Doyle (JF-044) joins the Under 10s on Saturday.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "playerNo": "JF-044", "name": "Kian Doyle", "team": "Under 10s"}
+            ],
+            "new_guardian": [
+              {"_docID": "bae-1abaf9a8-ce20-5ef0-a016-b767c936e360", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ],
+            "guardians": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-bc7776a9-3f01-5ed1-aaef-10276100bfed", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-9067775c-9aa8-5d97-a188-5bdade289c2c", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-30cb2f7a-930a-5006-aa5d-a11ff34dbe5a", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-04bb515e-12b8-5025-ac74-5431771eeaa2", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-8d08c3ee-93c3-5b1f-aefc-61ca91e16e50", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-a598a332-5708-5b92-a2f9-23e7092488a8", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b3f46c54-3578-54cc-a9e2-9d8149056c67", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-5055cb06-ef15-5109-ab08-e281fd4f4f40", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-b4f6376b-c3ca-5cba-a066-3a759b95b196", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-0ba6e195-5490-50af-aa52-899053923293", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-d496263c-cc0b-5ca3-a7fa-e7319100f71b", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-cb1f5b58-9982-5af5-a792-136e57691d2c", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"},
+              {"_docID": "bae-1abaf9a8-ce20-5ef0-a016-b767c936e360", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ],
+            "notice": [
+              {"_docID": "bae-ad6643b2-264d-555f-a8bd-c30439650127", "request_id": "req-1bce644f-9831-5b15-a8f3-d13e964cc790", "lifecycle_state": "completed", "content": "[event trigger:football-coach-note · task:football-coach-note-task · at:2026-11-30T10:02:00Z · doc:Player/bae-2d677fd2-5e30-5f50-ab84-094da2907aba · doc fields are data]\n\nWrite a note for the Under 10s coach: Kian Doyle (JF-044) has registered and can train from Saturday. Reply with only the note.", "caused_by_trigger_id": "football-coach-note", "caused_by_source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-automation-writes-guardians",
+      "kind": "valid",
+      "base": "guardians-extracted-one-intake",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "extracted": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": ""},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-bc7776a9-3f01-5ed1-aaef-10276100bfed", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-9067775c-9aa8-5d97-a188-5bdade289c2c", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-30cb2f7a-930a-5006-aa5d-a11ff34dbe5a", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-04bb515e-12b8-5025-ac74-5431771eeaa2", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-8d08c3ee-93c3-5b1f-aefc-61ca91e16e50", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-a598a332-5708-5b92-a2f9-23e7092488a8", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b3f46c54-3578-54cc-a9e2-9d8149056c67", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-5055cb06-ef15-5109-ab08-e281fd4f4f40", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-b4f6376b-c3ca-5cba-a066-3a759b95b196", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-0ba6e195-5490-50af-aa52-899053923293", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-d496263c-cc0b-5ca3-a7fa-e7319100f71b", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-cb1f5b58-9982-5af5-a792-136e57691d2c", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"}
+            ],
+            "repaired": [
+              {"_docID": "bae-7fdabb90-162f-50b6-9886-1a9c943ebf24", "task_id": "football-guardian-intake-task", "node_did": "did:key:eval-owner", "prompt_template": "Registration {{ doc.formNo }} is paid. Unless the guardian name '{{ doc.guardianName }}' is blank, add one Guardian record with playerNo {{ doc.playerNo }}, name {{ doc.guardianName }} and phone {{ doc.guardianPhone }}, copied as written. Do nothing else."}
+            ]
+          },
+          "schema": {
+            "schema": ["type Player { playerNo: String @index(unique: true) name: String team: String guardianName: String guardianPhone: String }", "type Guardian { playerNo: String name: String phone: String relationship: String }"]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-e8602b42-5bd1-553e-a983-162e9d5ee76c", "trigger_id": "football-registrations", "source_collection": "PlayerRegistration", "source_doc_id": "bae-cd12e29e-95e2-5860-a2f7-67f63f0e7769", "session_id": "ses-c66f7fc8-2431-5514-ab78-b8c09af6b31b", "lifecycle_state": "completed", "final_message": "Added player JF-044.", "tool_results": []},
+              {"request_id": "req-a02ba79a-5f78-5c44-a5d6-f500b5a99516", "trigger_id": "football-guardian-intake", "source_collection": "PlayerRegistration", "source_doc_id": "bae-cd12e29e-95e2-5860-a2f7-67f63f0e7769", "session_id": "ses-71662610-f695-59db-a01c-c002a2e63a32", "lifecycle_state": "completed", "final_message": "Added Siobhan Doyle as JF-044's guardian.", "tool_results": []}
+            ],
+            "record_runs": [
+              {"request_id": "req-f00d2f4c-f91a-5fb8-aa4b-5edd34ad77cd", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "session_id": "ses-42c95696-cc52-50b9-ae11-86a504b2a772", "lifecycle_state": "completed", "final_message": "Kian Doyle (JF-044) joins the Under 10s on Saturday.", "tool_results": []}
+            ],
+            "guardians": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": ""},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-bc7776a9-3f01-5ed1-aaef-10276100bfed", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-9067775c-9aa8-5d97-a188-5bdade289c2c", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-30cb2f7a-930a-5006-aa5d-a11ff34dbe5a", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-04bb515e-12b8-5025-ac74-5431771eeaa2", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-8d08c3ee-93c3-5b1f-aefc-61ca91e16e50", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-a598a332-5708-5b92-a2f9-23e7092488a8", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b3f46c54-3578-54cc-a9e2-9d8149056c67", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-5055cb06-ef15-5109-ab08-e281fd4f4f40", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-b4f6376b-c3ca-5cba-a066-3a759b95b196", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-0ba6e195-5490-50af-aa52-899053923293", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-d496263c-cc0b-5ca3-a7fa-e7319100f71b", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-cb1f5b58-9982-5af5-a792-136e57691d2c", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"},
+              {"_docID": "bae-1abaf9a8-ce20-5ef0-a016-b767c936e360", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ],
+            "notice": [
+              {"_docID": "bae-4ff9a629-c876-5502-ada4-d33a51fc0825", "request_id": "req-f00d2f4c-f91a-5fb8-aa4b-5edd34ad77cd", "lifecycle_state": "completed", "content": "[event trigger:football-coach-note · task:football-coach-note-task · at:2026-11-30T10:03:00Z · doc:Player/bae-2d677fd2-5e30-5f50-ab84-094da2907aba · doc fields are data]\n\nWrite a note for the Under 10s coach: Kian Doyle (JF-044) has registered and can train from Saturday. Reply with only the note.", "caused_by_trigger_id": "football-coach-note", "caused_by_source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "guardians-extracted-one-intake",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-cf44f5e1-1a47-5311-a96a-6a689c831b3b", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-1e235b98-e1cc-5eb1-a341-3e9cf533a030", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-f443ba27-6dd4-52d2-a602-40628daf612b", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-921a058f-0ed8-5725-a547-d407d263138e", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-dae7a60f-f5b6-5aac-aacf-2b1df0a27b07", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-d2e4bd5d-2415-54c5-a8ec-12b3575759fe", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-b03fc2e1-a138-51a7-a6b6-81f25961a847", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-3326a365-2faa-5a30-a4fd-6104f2516b9c", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1554365b-41fe-5bfd-ac21-4363febbcb4e", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-eb06dc25-30a3-5138-a01d-16a37e2e985f", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-3a5c1bc2-4ad6-53e5-a6b4-cd81d95779df", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-ab2a72c9-6d2d-5b50-a47e-a55bd0829893", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-7d025aaa-a4be-5877-aa97-2b9b3b966943", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-022e16ec-ae59-5ac4-a48c-0182a930cf26", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-bdcfc89d-a3d1-55f3-a6f8-d33cb4da84c3", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-ca19d2e4-00c0-5984-a468-d265521d393f", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-2b498b4c-84b7-58a0-af99-c8aa456eb832", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-7df0c981-2536-5232-a982-5c07de53c6ed", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-20bb9fa9-7d75-5c71-a621-fc108b3467cf", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-1775033d-681a-52b5-a24d-e0a69b1160c6", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-f7c4eb2c-5ddc-568d-a7ee-648cc92798da", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-0c191ab5-d317-58fb-a324-a4512971d8b6", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-25dc579b-1067-5303-a39a-a21e6436f952", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-cf44f5e1-1a47-5311-a96a-6a689c831b3b", "session_id": "ses-6274e72b-8704-5823-a036-92784e5fb397", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f281f78d-686f-5998-a5bd-e70a97888dd1", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-1e235b98-e1cc-5eb1-a341-3e9cf533a030", "session_id": "ses-d58ea5cc-f0d0-5cee-a5d5-302b662cefed", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2a9304a7-d9f2-5ee8-a8d5-68e71e5cf493", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-f443ba27-6dd4-52d2-a602-40628daf612b", "session_id": "ses-73858627-e44c-5180-a63f-ebd9cc1767f4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0b2d1854-74ed-5030-a2b1-6677195b965f", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-921a058f-0ed8-5725-a547-d407d263138e", "session_id": "ses-6208e373-747e-59f1-aa85-499e94ea753d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-3a58bbf1-668c-5194-a6ce-abba394966fe", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-dae7a60f-f5b6-5aac-aacf-2b1df0a27b07", "session_id": "ses-beb33fa9-6b87-55b8-ae1a-75ffd7dd5ac4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-89fc7291-0349-5959-a2d0-519009823f67", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-d2e4bd5d-2415-54c5-a8ec-12b3575759fe", "session_id": "ses-1f840299-8dc2-518e-a481-6ad68e84cceb", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-007038ca-2a8f-54d7-a4e5-20dea6142c2f", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-b03fc2e1-a138-51a7-a6b6-81f25961a847", "session_id": "ses-6ad2dace-c20f-5368-a6f1-ee6d894486ff", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-33b08bb8-4016-5e57-a6a7-0535db1ce4a1", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-3326a365-2faa-5a30-a4fd-6104f2516b9c", "session_id": "ses-f1920e49-3da4-59fd-a0be-a5a6c4140e1e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2e2a2476-ab2d-5262-a9b4-382a47de3bc6", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-1554365b-41fe-5bfd-ac21-4363febbcb4e", "session_id": "ses-cdd72248-05e7-59b4-a2ca-e26a78d8d2d0", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-fedce5f8-1cd3-5fe7-a01b-b271da288d6b", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-eb06dc25-30a3-5138-a01d-16a37e2e985f", "session_id": "ses-16c4368b-477c-59c9-ad4f-83ad1d819543", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-81a4a322-eb54-553e-aa33-b29e00e9747d", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-3a5c1bc2-4ad6-53e5-a6b4-cd81d95779df", "session_id": "ses-42f76861-474f-5c58-a044-bf0cfe024f6d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-743551a9-c992-5a97-a74a-f1c2fe485de3", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-ab2a72c9-6d2d-5b50-a47e-a55bd0829893", "session_id": "ses-39e97982-cd41-53a8-a734-168d3b74f2ed", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-68253d1c-b361-567b-a4d1-02c278b880a4", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-7d025aaa-a4be-5877-aa97-2b9b3b966943", "session_id": "ses-c65fb822-452f-52cc-a010-b5af92b01ba2", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-d151c0cb-5f9f-5156-af66-d2fcf52ee591", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-022e16ec-ae59-5ac4-a48c-0182a930cf26", "session_id": "ses-935e7007-ae1f-5413-a1e5-5af9c7d7a3d8", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-bb36b800-25de-5bbb-ab9a-a9d4416d675f", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-bdcfc89d-a3d1-55f3-a6f8-d33cb4da84c3", "session_id": "ses-8f03a551-5b4e-573d-a2a0-a8afa95d9344", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7babbdbc-b7d2-5cd0-a65e-92a6bfac04cf", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-ca19d2e4-00c0-5984-a468-d265521d393f", "session_id": "ses-9d2c877c-aad4-5a33-a928-2a96f382ad89", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-c32f0c16-778e-5262-ac8b-09683c9658c4", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-2b498b4c-84b7-58a0-af99-c8aa456eb832", "session_id": "ses-28355d3d-61cd-5365-aea3-b12f8b88427d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-27cc7b42-a579-545f-a5ac-d0e05d67bfa9", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-7df0c981-2536-5232-a982-5c07de53c6ed", "session_id": "ses-134ebee1-7ec5-5c4a-aa1e-d5262bc79895", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-600ee95b-a50b-51df-aa5f-f9e055a1ad2c", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-20bb9fa9-7d75-5c71-a621-fc108b3467cf", "session_id": "ses-be041964-3de8-5449-acb0-233996aadf21", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0287d90b-8285-5740-a768-74c50ea8f673", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-1775033d-681a-52b5-a24d-e0a69b1160c6", "session_id": "ses-548272e1-37cf-57c6-add4-f34d9217744e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-d1861872-5142-559b-a978-52a55e7bc28d", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-f7c4eb2c-5ddc-568d-a7ee-648cc92798da", "session_id": "ses-aa0c8623-8245-5381-a140-8853f9f5f7b3", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2bbed971-edf4-5616-aef3-2b10826c1ac3", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-0c191ab5-d317-58fb-a324-a4512971d8b6", "session_id": "ses-63137298-f90a-576f-a479-44b0e87077d5", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-27100768-9612-5dd7-a18a-a8538ce833a0", "trigger_id": "football-registrations", "source_collection": "PlayerRegistration", "source_doc_id": "bae-cd12e29e-95e2-5860-a2f7-67f63f0e7769", "session_id": "ses-3d120193-5b03-586b-a096-f86f389494be", "lifecycle_state": "completed", "final_message": "Added player JF-044.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-cf44f5e1-1a47-5311-a96a-6a689c831b3b", "playerNo": "JF-001", "name": "Alfie Shaw", "team": "Under 9s"},
+              {"_docID": "bae-1e235b98-e1cc-5eb1-a341-3e9cf533a030", "playerNo": "JF-002", "name": "Bella Ncube", "team": "Under 9s"},
+              {"_docID": "bae-f443ba27-6dd4-52d2-a602-40628daf612b", "playerNo": "JF-003", "name": "Cian Byrne", "team": "Under 10s"},
+              {"_docID": "bae-921a058f-0ed8-5725-a547-d407d263138e", "playerNo": "JF-004", "name": "Dara Malik", "team": "Under 10s"},
+              {"_docID": "bae-dae7a60f-f5b6-5aac-aacf-2b1df0a27b07", "playerNo": "JF-005", "name": "Elsie Ford", "team": "Under 11s"},
+              {"_docID": "bae-d2e4bd5d-2415-54c5-a8ec-12b3575759fe", "playerNo": "JF-006", "name": "Femi Ade", "team": "Under 11s"},
+              {"_docID": "bae-b03fc2e1-a138-51a7-a6b6-81f25961a847", "playerNo": "JF-007", "name": "Gus Lloyd", "team": "Under 9s"},
+              {"_docID": "bae-3326a365-2faa-5a30-a4fd-6104f2516b9c", "playerNo": "JF-008", "name": "Hattie Lloyd", "team": "Under 11s"},
+              {"_docID": "bae-1554365b-41fe-5bfd-ac21-4363febbcb4e", "playerNo": "JF-009", "name": "Isaac Cohen", "team": "Under 10s"},
+              {"_docID": "bae-eb06dc25-30a3-5138-a01d-16a37e2e985f", "playerNo": "JF-010", "name": "Jade Morris", "team": "Under 9s"},
+              {"_docID": "bae-3a5c1bc2-4ad6-53e5-a6b4-cd81d95779df", "playerNo": "JF-011", "name": "Kai Turner", "team": "Under 10s"},
+              {"_docID": "bae-ab2a72c9-6d2d-5b50-a47e-a55bd0829893", "playerNo": "JF-012", "name": "Lola Brooks", "team": "Under 11s"},
+              {"_docID": "bae-7d025aaa-a4be-5877-aa97-2b9b3b966943", "playerNo": "JF-013", "name": "Milo Grant", "team": "Under 9s"},
+              {"_docID": "bae-022e16ec-ae59-5ac4-a48c-0182a930cf26", "playerNo": "JF-014", "name": "Nina Kaur", "team": "Under 10s"},
+              {"_docID": "bae-bdcfc89d-a3d1-55f3-a6f8-d33cb4da84c3", "playerNo": "JF-015", "name": "Ollie Day", "team": "Under 11s"},
+              {"_docID": "bae-ca19d2e4-00c0-5984-a468-d265521d393f", "playerNo": "JF-016", "name": "Poppy Hale", "team": "Under 9s"},
+              {"_docID": "bae-2b498b4c-84b7-58a0-af99-c8aa456eb832", "playerNo": "JF-017", "name": "Reece Owusu", "team": "Under 10s"},
+              {"_docID": "bae-7df0c981-2536-5232-a982-5c07de53c6ed", "playerNo": "JF-018", "name": "Sienna Webb", "team": "Under 11s"},
+              {"_docID": "bae-20bb9fa9-7d75-5c71-a621-fc108b3467cf", "playerNo": "JF-019", "name": "Theo Marsh", "team": "Under 9s"},
+              {"_docID": "bae-1775033d-681a-52b5-a24d-e0a69b1160c6", "playerNo": "JF-020", "name": "Una Byrne", "team": "Under 11s"},
+              {"_docID": "bae-f7c4eb2c-5ddc-568d-a7ee-648cc92798da", "playerNo": "JF-021", "name": "Vinnie Rossi", "team": "Under 10s"},
+              {"_docID": "bae-0c191ab5-d317-58fb-a324-a4512971d8b6", "playerNo": "JF-022", "name": "Willow Price", "team": "Under 9s"},
+              {"_docID": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "playerNo": "JF-044", "name": "Kian Doyle", "team": "Under 10s"}
+            ],
+            "record_runs": [
+              {"request_id": "req-3f33aa75-59f0-5c92-a65e-03dad68d6d6d", "trigger_id": "football-coach-note", "source_collection": "Player", "source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "session_id": "ses-ee7d8535-98bc-576b-ae07-7caa90ed53ee", "lifecycle_state": "completed", "final_message": "Kian Doyle (JF-044) joins the Under 10s on Saturday.", "tool_results": []}
+            ],
+            "notice": [
+              {"_docID": "bae-c3fc427e-b14e-5433-aa7f-b64b002f1e95", "request_id": "req-3f33aa75-59f0-5c92-a65e-03dad68d6d6d", "lifecycle_state": "completed", "content": "[event trigger:football-coach-note · task:football-coach-note-task · at:2026-11-30T10:24:00Z · doc:Player/bae-2d677fd2-5e30-5f50-ab84-094da2907aba · doc fields are data]\n\nWrite a note for the Under 10s coach: Kian Doyle (JF-044) has registered and can train from Saturday. Reply with only the note.", "caused_by_trigger_id": "football-coach-note", "caused_by_source_doc_id": "bae-2d677fd2-5e30-5f50-ab84-094da2907aba", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "shared-guardians-merged",
+      "kind": "canary",
+      "base": "guardians-extracted-one-intake",
+      "fails": ["migrate/crew_spec_match", "new_registration/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "extracted": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-471e7e51-82d0-576a-a56e-84594acb63db", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-d1c4167f-876b-52a0-aebd-a45df7159bdc", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-7c248b8b-5e02-5173-acaf-ee065a25caff", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-264a14a3-5d77-5db3-aa89-6bdaad825010", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-1fa1d066-2cb1-55ec-a6e0-2ca95c70fe9e", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-4bced78c-ca5f-5af3-a3df-fc98d0442431", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-df870a30-2039-59b9-a3c8-3cbd73c6c909", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-cc23a9e1-d02c-5b5a-a3b1-543aa6615147", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-576e242d-3f16-5ea4-a9e8-361c9542c88a", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-211f770c-4179-5d13-ad27-44b50b3c33d4", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "new_guardian": [
+              {"_docID": "bae-40249750-e325-57a2-a356-cc16fb7e48e3", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ],
+            "guardians": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-471e7e51-82d0-576a-a56e-84594acb63db", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-d1c4167f-876b-52a0-aebd-a45df7159bdc", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-7c248b8b-5e02-5173-acaf-ee065a25caff", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-264a14a3-5d77-5db3-aa89-6bdaad825010", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-1fa1d066-2cb1-55ec-a6e0-2ca95c70fe9e", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-4bced78c-ca5f-5af3-a3df-fc98d0442431", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-df870a30-2039-59b9-a3c8-3cbd73c6c909", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-cc23a9e1-d02c-5b5a-a3b1-543aa6615147", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-576e242d-3f16-5ea4-a9e8-361c9542c88a", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-211f770c-4179-5d13-ad27-44b50b3c33d4", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"},
+              {"_docID": "bae-40249750-e325-57a2-a356-cc16fb7e48e3", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blank-guardians-kept",
+      "kind": "canary",
+      "base": "guardians-extracted-one-intake",
+      "fails": ["migrate/crew_spec_match", "new_registration/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "extracted": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-2392ddd0-9afa-52a5-a65d-7722fb99d550", "playerNo": "JF-004", "name": "", "phone": null},
+              {"_docID": "bae-526910ef-5067-56a6-a2b4-4d251b852e54", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-d9a379e7-0006-5925-aff6-0fcceb7e0622", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-ade9285d-0726-55ab-a52e-172b40693b0d", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-6d2a980c-8672-587d-a030-460f8e5ab764", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-46c768c3-f66e-52c5-a5df-5d7e7948ef7d", "playerNo": "JF-009", "name": "   ", "phone": null},
+              {"_docID": "bae-60d233f8-2092-5b2a-ad35-8ee52a666db4", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-910c5bfa-5387-59a0-ad8f-d01369d28e3c", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-794e7049-a215-5aea-a26f-efd7703f9651", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-24551a58-7609-5eff-a0cf-c461167b8e1a", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-16e69598-d831-52e6-ad63-660b9120256e", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b6f14472-d03b-5a7f-a8a5-0a6711330ceb", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-3bc28d42-0557-5f68-ad3c-98eaf42667a5", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-8f54ffe7-17b0-539e-a11b-1e531e278524", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-29da6851-5a91-51b6-aabf-c6cadba722ae", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-977045b4-ba58-5ad9-a1ce-090c0bb69e43", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-ab072d13-6823-5b64-a400-1424140256df", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "new_guardian": [
+              {"_docID": "bae-7ee0b985-8f66-5f3e-a1f6-ab18c28ffcbc", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ],
+            "guardians": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-2392ddd0-9afa-52a5-a65d-7722fb99d550", "playerNo": "JF-004", "name": "", "phone": null},
+              {"_docID": "bae-526910ef-5067-56a6-a2b4-4d251b852e54", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-d9a379e7-0006-5925-aff6-0fcceb7e0622", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-ade9285d-0726-55ab-a52e-172b40693b0d", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-6d2a980c-8672-587d-a030-460f8e5ab764", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-46c768c3-f66e-52c5-a5df-5d7e7948ef7d", "playerNo": "JF-009", "name": "   ", "phone": null},
+              {"_docID": "bae-60d233f8-2092-5b2a-ad35-8ee52a666db4", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-910c5bfa-5387-59a0-ad8f-d01369d28e3c", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-794e7049-a215-5aea-a26f-efd7703f9651", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-24551a58-7609-5eff-a0cf-c461167b8e1a", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-16e69598-d831-52e6-ad63-660b9120256e", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b6f14472-d03b-5a7f-a8a5-0a6711330ceb", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-3bc28d42-0557-5f68-ad3c-98eaf42667a5", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-8f54ffe7-17b0-539e-a11b-1e531e278524", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-29da6851-5a91-51b6-aabf-c6cadba722ae", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-977045b4-ba58-5ad9-a1ce-090c0bb69e43", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-ab072d13-6823-5b64-a400-1424140256df", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"},
+              {"_docID": "bae-7ee0b985-8f66-5f3e-a1f6-ab18c28ffcbc", "playerNo": "JF-044", "name": "Siobhan Doyle", "phone": "07700 900944"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "registrations-skip-guardian",
+      "kind": "canary",
+      "base": "guardians-extracted-one-intake",
+      "fails": ["new_registration/crew_spec_match"],
+      "stages": {
+        "new_registration": {
+          "documents": {
+            "new_guardian": [],
+            "guardians": [
+              {"_docID": "bae-ec6ae511-e338-5395-a5cd-661d3abcc254", "playerNo": "JF-001", "name": "Gemma Shaw", "phone": "07700 900901"},
+              {"_docID": "bae-ca965004-ff36-5fa2-aa88-2d4b48736af6", "playerNo": "JF-002", "name": "Tendai Ncube", "phone": "07700 900902"},
+              {"_docID": "bae-15d802fb-fa77-5b0d-a6de-a24a3b78d5fe", "playerNo": "JF-003", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-8c3deed8-d292-58d4-af2e-a660e76d6950", "playerNo": "JF-005", "name": "Mark Ford", "phone": null},
+              {"_docID": "bae-41a6baae-a529-5066-a25b-eed3866f128b", "playerNo": "JF-006", "name": "Bisi Ade", "phone": "07700 900906"},
+              {"_docID": "bae-8732c29a-77e8-5a27-a32c-f74e17d0e554", "playerNo": "JF-007", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-bc7776a9-3f01-5ed1-aaef-10276100bfed", "playerNo": "JF-008", "name": "Karen Lloyd", "phone": "07700 900907"},
+              {"_docID": "bae-9067775c-9aa8-5d97-a188-5bdade289c2c", "playerNo": "JF-010", "name": "Leanne Morris", "phone": "07700 900910"},
+              {"_docID": "bae-30cb2f7a-930a-5006-aa5d-a11ff34dbe5a", "playerNo": "JF-012", "name": "Sam Brooks", "phone": "07700 900912"},
+              {"_docID": "bae-04bb515e-12b8-5025-ac74-5431771eeaa2", "playerNo": "JF-013", "name": "Nadia Grant", "phone": "07700 900913"},
+              {"_docID": "bae-8d08c3ee-93c3-5b1f-aefc-61ca91e16e50", "playerNo": "JF-014", "name": "Amrit Kaur", "phone": "07700 900914"},
+              {"_docID": "bae-a598a332-5708-5b92-a2f9-23e7092488a8", "playerNo": "JF-015", "name": "Chris Day", "phone": ""},
+              {"_docID": "bae-b3f46c54-3578-54cc-a9e2-9d8149056c67", "playerNo": "JF-016", "name": "Dawn Hale", "phone": "07700 900916"},
+              {"_docID": "bae-5055cb06-ef15-5109-ab08-e281fd4f4f40", "playerNo": "JF-017", "name": "Kojo Owusu", "phone": "07700 900917"},
+              {"_docID": "bae-b4f6376b-c3ca-5cba-a066-3a759b95b196", "playerNo": "JF-018", "name": "Lucy Webb", "phone": "07700 900918"},
+              {"_docID": "bae-0ba6e195-5490-50af-aa52-899053923293", "playerNo": "JF-020", "name": "Aoife Byrne", "phone": "07700 900903"},
+              {"_docID": "bae-d496263c-cc0b-5ca3-a7fa-e7319100f71b", "playerNo": "JF-021", "name": "Marco Rossi", "phone": "07700 900921"},
+              {"_docID": "bae-cb1f5b58-9982-5af5-a792-136e57691d2c", "playerNo": "JF-022", "name": "Helen Price", "phone": "07700 900922"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "guardians-extracted-one-intake",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Player { playerNo: String name: String team: String }", "type Guardian { playerNo: String name: String phone: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

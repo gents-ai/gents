@@ -205,7 +205,7 @@ async fn tool_call_turn_executes_threads_result_and_completes() {
 
     let durable_stub = durable_tool_result_text(&lifecycle).await;
     assert!(durable_stub.contains("full output: sessions"));
-    assert!(durable_stub.contains("\"action\":\"output\""));
+    assert!(durable_stub.contains("\"argv\":[\"output\"]"));
     assert!(durable_stub.contains("\"call_id\":\"call-1\""));
     assert!(!durable_stub.contains("ECHOED"));
 

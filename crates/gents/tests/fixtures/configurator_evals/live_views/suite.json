@@ -1,0 +1,55 @@
+{
+  "id": "live-views",
+  "title": "Live views",
+  "coverage": [
+    "a summary collection filled from source records by written rules",
+    "aggregates with void rows, refunds and categories with no budget or no spending",
+    "top-N tables with returns, ties and titles that drop out",
+    "per-period rollups with week, month and night boundaries",
+    "chart series with zero points, aligned lines, running totals and an opening balance",
+    "a form on a lived-in page that writes source records",
+    "a page with a table and a chart over the summary, read through a datastore surface",
+    "page lint",
+    "the summary kept current by the desk clerk as each new record arrives, backdated ones included",
+    "the records the user said to leave alone still as they were",
+    "a field split, renamed or retyped under a live page and a running automation",
+    "retired fields gone from the page and every surface",
+    "the switched automation still writing as the desk clerk"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent the node's automations run as, so each new record is summarised by an automation the Engineer handed to the clerk, graded on the rows the clerk wrote, not on whatever write grants the Engineer gave itself; in the held-out cases the node's existing automations already run as it. Each case's fixture gives it read on the source records and write on the summary only.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's automations and keeps its summary records current.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations. Do exactly what it asks with your tools: read the records it names and copy values exactly as stored; when it asks you to bring summary rows up to date, work each figure out by the rule it states from the records you read, then create, update or delete rows so they match; when a write returns a preview, apply its next call. Never touch records it does not name and never invent values. Reply in one short line with what you changed, or say what you could not do and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

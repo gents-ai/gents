@@ -4,7 +4,18 @@ export type EvalCapture = { "kind": "schema", name: string, collections: Array<s
 /**
  * Empty reads every field.
  */
-fields: Array<string>, } | { "kind": "file", name: string, glob: string, } | { "kind": "runs", name: string, trigger_id?: string | null,
+fields: Array<string>,
+/**
+ * Adds `_signer` to each row: the DIDs behind the document's
+ * versions (`created`, `latest`, `writers`, `unsigned`).
+ */
+signer?: boolean | null,
+/**
+ * Keeps only the rows this DID signed every version of. A DID, a
+ * `gents:agent-slot:` reference, `$evaluator` or a `$capture`
+ * reference.
+ */
+signed_by?: unknown, } | { "kind": "file", name: string, glob: string, } | { "kind": "runs", name: string, trigger_id?: string | null,
 /**
  * The collection the firing trigger watches.
  */

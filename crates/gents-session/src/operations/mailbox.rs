@@ -3,16 +3,17 @@
 
 use std::cmp::Ordering;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+use gents_documents::DatastoreToolSource;
 use gents_protocol::mailbox_question::{
     question_requires_reply_receipt, question_source_hash, MailboxQuestion, MailboxQuestionAnswer,
     MailboxQuestionReply,
 };
 use gents_protocol::operations::mailbox::{
-    MailboxDismissDecision, MailboxListInput, MailboxListScope, MailboxOperationError,
-    MailboxReply, MailboxReplyDecision, MailboxReplyKind, MailboxReplyRoute, MailboxReplySource,
-    PreparedMailboxReply,
+    MailboxDeleteDecision, MailboxDismissDecision, MailboxListInput, MailboxListScope,
+    MailboxOperationError, MailboxReply, MailboxReplyDecision, MailboxReplyKind, MailboxReplyRoute,
+    MailboxReplySource, MailboxUpdateDecision, MailboxUpdateInput, PreparedMailboxReply,
 };
 use gents_protocol::row::MAILBOX_COLLECTION;
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
@@ -99,6 +100,14 @@ pub fn dismiss_decision(status: MailboxStatus, needs_answer: bool) -> MailboxDis
 /// Dismisses as whoever `access` signs for; ACP decides whether that actor
 /// may. A closed item is returned as it stands.
 pub async fn dismiss(access: &ConfigAccess, doc_id: &str) -> Result<MailboxItem> {
+    dismiss_with_source(access, doc_id, None).await
+}
+
+pub async fn dismiss_with_source(
+    access: &ConfigAccess,
+    doc_id: &str,
+    source: Option<&DatastoreToolSource>,
+) -> Result<MailboxItem> {
     if access.actor_did().is_none() {
         return Err(MailboxOperationError::ActorRequired);
     }
@@ -107,6 +116,9 @@ pub async fn dismiss(access: &ConfigAccess, doc_id: &str) -> Result<MailboxItem>
     access
         .transact_signed_conflict_rebuild("mailbox.dismiss", |txn| {
             Box::pin(async move {
+                if let Some(source) = source {
+                    source.revalidate(txn).await?;
+                }
                 let response = txn.run(&item_query(doc_id)).await?;
                 let item = single(decode_items(&response)?)?;
                 let status = MailboxStatus::parse(&item.status)
@@ -144,6 +156,210 @@ pub async fn dismiss(access: &ConfigAccess, doc_id: &str) -> Result<MailboxItem>
                 let document = single_mutation_document(&response, "update_MailboxItem")?
                     .ok_or(MailboxOperationError::DismissalLost)?;
                 Ok(serde_json::from_value(document.clone())?)
+            })
+        })
+        .await
+        .map_err(|error: ApplyError| error.into())
+}
+
+/// Lean `Mailbox.Operations.updateDecision`.
+pub fn update_decision(
+    status: MailboxStatus,
+    is_question: bool,
+    has_changes: bool,
+    sets_question: bool,
+    sets_payload: bool,
+) -> MailboxUpdateDecision {
+    if status != MailboxStatus::Open {
+        MailboxUpdateDecision::NotOpen
+    } else if !has_changes {
+        MailboxUpdateDecision::EmptyUpdate
+    } else if sets_question && !is_question {
+        MailboxUpdateDecision::NotAQuestion
+    } else if is_question && sets_payload {
+        MailboxUpdateDecision::QuestionRequiresStructuredPayload
+    } else {
+        MailboxUpdateDecision::Admitted
+    }
+}
+
+/// Edits mutable content fields of an open item as whoever `access` signs for;
+/// ACP decides whether that actor may update the document.
+pub async fn update(
+    access: &ConfigAccess,
+    doc_id: &str,
+    input: &MailboxUpdateInput,
+) -> Result<MailboxItem> {
+    update_with_source(access, doc_id, input, None).await
+}
+
+pub async fn update_with_source(
+    access: &ConfigAccess,
+    doc_id: &str,
+    input: &MailboxUpdateInput,
+    source: Option<&DatastoreToolSource>,
+) -> Result<MailboxItem> {
+    if access.actor_did().is_none() {
+        return Err(MailboxOperationError::ActorRequired);
+    }
+    let title = match input.title.as_deref() {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(MailboxOperationError::EmptyTitle);
+            }
+            Some(trimmed.to_owned())
+        }
+    };
+    let summary = input.summary.as_ref().map(|opt| {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    });
+    let payload = input.payload.as_ref().map(|opt| {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    });
+    let deadline_at = match &input.deadline_at {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else {
+                DateTime::parse_from_rfc3339(trimmed)
+                    .map_err(|error| MailboxOperationError::InvalidDeadline(error.to_string()))?;
+                Some(Some(trimmed.to_owned()))
+            }
+        }
+    };
+    let question_payload = match &input.question {
+        None => None,
+        Some(question) => {
+            question.validate()?;
+            Some(serde_json::to_string(question).map_err(passthrough)?)
+        }
+    };
+    let has_changes = input.has_changes();
+    let sets_question = question_payload.is_some();
+    let sets_payload = payload.is_some();
+    access
+        .transact_signed_conflict_rebuild("mailbox.update", |txn| {
+            let title = title.clone();
+            let summary = summary.clone();
+            let payload = payload.clone();
+            let deadline_at = deadline_at.clone();
+            let question_payload = question_payload.clone();
+            Box::pin(async move {
+                if let Some(source) = source {
+                    source.revalidate(txn).await?;
+                }
+                let response = txn.run(&item_query(doc_id)).await?;
+                let item = single(decode_items(&response)?)?;
+                let status = MailboxStatus::parse(&item.status)
+                    .ok_or_else(|| MailboxOperationError::UnknownStatus(item.status.clone()))?;
+                let is_question = item.kind == MailboxKind::Ask.as_str()
+                    && item.parsed_action() == Some(MailboxAction::StartRequest);
+                update_decision(status, is_question, has_changes, sets_question, sets_payload)
+                    .admit()?;
+                let mut fields = serde_json::Map::new();
+                fields.insert("updated_at".into(), serde_json::json!(Utc::now().to_rfc3339()));
+                if let Some(title) = title {
+                    fields.insert("title".into(), serde_json::json!(title));
+                }
+                if let Some(summary) = summary {
+                    fields.insert("summary".into(), serde_json::json!(summary));
+                }
+                if let Some(question_payload) = question_payload {
+                    fields.insert("payload".into(), serde_json::json!(question_payload));
+                } else if let Some(payload) = payload {
+                    fields.insert("payload".into(), serde_json::json!(payload));
+                }
+                if let Some(deadline_at) = deadline_at {
+                    fields.insert("deadline_at".into(), serde_json::json!(deadline_at));
+                }
+                let mutation = format!(
+                    r#"mutation($id: ID!, $input: MailboxItemMutationInputArg!) {{ update_MailboxItem(
+                    filter: {{ _docID: {{ _eq: $id }}, status: {{ _eq: "open" }} }},
+                    input: $input
+                ) {{ {MAILBOX_FIELDS} }} }}"#,
+                );
+                let response = txn
+                    .execute_client_signed_update(
+                        &mutation,
+                        &serde_json::json!({"id": doc_id, "input": serde_json::Value::Object(fields)}),
+                        gents_protocol::schemas::MAILBOX_ITEM,
+                    )
+                    .await?;
+                let response = defra_node::QueryResponse::success(
+                    response.get("data").cloned().unwrap_or_default(),
+                );
+                let document = single_mutation_document(&response, "update_MailboxItem")?
+                    .ok_or(MailboxOperationError::UpdateLost)?;
+                Ok(serde_json::from_value(document.clone())?)
+            })
+        })
+        .await
+        .map_err(|error: ApplyError| error.into())
+}
+
+/// Lean `Mailbox.Operations.deleteDecision`.
+pub fn delete_decision(status: MailboxStatus) -> MailboxDeleteDecision {
+    if status == MailboxStatus::Acted {
+        MailboxDeleteDecision::AlreadyActed
+    } else {
+        MailboxDeleteDecision::Admitted
+    }
+}
+
+/// Deletes a creator-owned mailbox item; ACP restricts `delete` to the creator
+/// Agent (`Identity.MailboxAccess.creator_only_can_delete`), and acted items
+/// are preserved.
+pub async fn delete(access: &ConfigAccess, doc_id: &str) -> Result<MailboxItem> {
+    delete_with_source(access, doc_id, None).await
+}
+
+pub async fn delete_with_source(
+    access: &ConfigAccess,
+    doc_id: &str,
+    source: Option<&DatastoreToolSource>,
+) -> Result<MailboxItem> {
+    if access.actor_did().is_none() {
+        return Err(MailboxOperationError::ActorRequired);
+    }
+    access
+        .transact_write("mailbox.delete", |txn| {
+            Box::pin(async move {
+                if let Some(source) = source {
+                    source.revalidate(txn).await?;
+                }
+                let response = txn.run(&item_query(doc_id)).await?;
+                let item = single(decode_items(&response)?)?;
+                let status = MailboxStatus::parse(&item.status)
+                    .ok_or_else(|| MailboxOperationError::UnknownStatus(item.status.clone()))?;
+                delete_decision(status).admit()?;
+                let rendered = {
+                    use gents_protocol::document_query::{
+                        fields::mailbox_item as fields, Delete, Filter,
+                    };
+                    Delete::matching(
+                        Filter::eq(fields::DOC_ID, doc_id)
+                            .and(Filter::eq(fields::STATUS, status.as_str())),
+                    )
+                    .render()
+                };
+                let response = txn.run(&rendered).await?;
+                let response = defra_node::QueryResponse::success(
+                    response.get("data").cloned().unwrap_or_default(),
+                );
+                single_mutation_document(&response, "delete_MailboxItem")?
+                    .ok_or(MailboxOperationError::DeleteLost)?;
+                Ok(item)
             })
         })
         .await
@@ -412,6 +628,26 @@ mod conformance {
                 i.route_matches,
                 i.question_current,
             )
+        });
+    }
+
+    #[test]
+    fn update_decision_matches_lean() {
+        gents_lean_vocab::families::mailbox_operations_update_decision::replay(|i| {
+            update_decision(
+                i.status,
+                i.is_question,
+                i.has_changes,
+                i.sets_question,
+                i.sets_payload,
+            )
+        });
+    }
+
+    #[test]
+    fn delete_decision_matches_lean() {
+        gents_lean_vocab::families::mailbox_operations_delete_decision::replay(|i| {
+            delete_decision(i.status)
         });
     }
 }

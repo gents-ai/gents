@@ -80,10 +80,10 @@ async fn background_tool_with_args(
     skip_reason_json(
         accepted_call(
             hook,
-            "spawn_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &json!({"tool_name": tool_name, "args": args}).to_string(),
+            &json!({"argv": ["spawn", tool_name], "options": {"arguments": args}}).to_string(),
         )
         .await,
     )
@@ -93,23 +93,28 @@ async fn wait_tool(hook: &DefraSessionHook, internal_call_id: &str, tool_call_id
     skip_reason_json(
         accepted_call(
             hook,
-            "wait_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &json!({ "tool_call_id": tool_call_id }).to_string(),
+            &json!({ "argv": ["wait", tool_call_id] }).to_string(),
         )
         .await,
     )
 }
 
-async fn read_tool_output(hook: &DefraSessionHook, internal_call_id: &str, args: Value) -> Value {
+async fn read_tool_output(
+    hook: &DefraSessionHook,
+    internal_call_id: &str,
+    handle: &str,
+    options: Value,
+) -> Value {
     skip_reason_json(
         accepted_call(
             hook,
-            "read_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &args.to_string(),
+            &json!({ "argv": ["read", handle], "options": options }).to_string(),
         )
         .await,
     )
@@ -199,12 +204,7 @@ async fn read_tool_output_running_returns_live_stream_tail() {
         },
     )
     .await;
-    let result = read_tool_output(
-        &hook,
-        "read-running",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let result = read_tool_output(&hook, "read-running", tool_call_id, json!({})).await;
 
     assert_eq!(result["status"].as_str(), Some("running"));
     assert_eq!(result["tool_name"].as_str(), Some("bash_unrestricted"));
@@ -218,12 +218,7 @@ async fn read_tool_output_running_returns_live_stream_tail() {
     gate.close().expect("release the background process");
     let waited = wait_tool(&hook, "wait-running-terminal", tool_call_id).await;
     assert_eq!(waited["status"].as_str(), Some("completed"));
-    let terminal = read_tool_output(
-        &hook,
-        "read-running-terminal",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let terminal = read_tool_output(&hook, "read-running-terminal", tool_call_id, json!({})).await;
     assert_eq!(terminal["status"].as_str(), Some("completed"));
     assert_eq!(terminal["output"].as_str(), Some("livedone"));
     assert_eq!(terminal["next_offset"].as_u64(), Some(8));
@@ -247,12 +242,7 @@ async fn read_tool_output_terminal_reads_persisted_result() {
     let waited = wait_tool(&hook, "wait-terminal", tool_call_id).await;
     assert_eq!(waited["status"].as_str(), Some("completed"));
 
-    let result = read_tool_output(
-        &hook,
-        "read-terminal",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let result = read_tool_output(&hook, "read-terminal", tool_call_id, json!({})).await;
     assert_eq!(result["status"].as_str(), Some("completed"));
     assert_eq!(result["output"].as_str(), Some("done\n"));
     assert_eq!(result["total_bytes"].as_u64(), Some(5));
@@ -292,12 +282,7 @@ async fn read_tool_output_terminal_preserves_native_command_envelope() {
     let waited = wait_tool(&hook, "wait-native", tool_call_id).await;
     assert_eq!(waited["status"].as_str(), Some("completed"));
 
-    let result = read_tool_output(
-        &hook,
-        "read-native",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let result = read_tool_output(&hook, "read-native", tool_call_id, json!({})).await;
     let output = result["output"].as_str().unwrap();
     assert_eq!(
         output, persisted,
@@ -309,7 +294,7 @@ async fn read_tool_output_terminal_preserves_native_command_envelope() {
     assert_eq!(result["exited"].as_bool(), Some(true));
     assert!(
         result.get("exit_code").is_none(),
-        "read_process does not re-interpret the native result envelope; wait_process returns it"
+        "process read does not re-interpret the native result envelope; process wait returns it"
     );
 }
 
@@ -332,8 +317,8 @@ async fn read_tool_output_pages_gap_free_across_budget() {
     let first = read_tool_output(
         &hook,
         "read-page-0",
+        tool_call_id,
         json!({
-            "tool_call_id": tool_call_id,
             "offset": 0,
             "max_tokens": 64
         }),
@@ -364,8 +349,8 @@ async fn read_tool_output_pages_gap_free_across_budget() {
         let page = read_tool_output(
             &hook,
             &format!("read-page-{pages}"),
+            tool_call_id,
             json!({
-                "tool_call_id": tool_call_id,
                 "offset": cursor,
                 "max_tokens": 64
             }),
@@ -388,8 +373,8 @@ async fn read_tool_output_pages_gap_free_across_budget() {
     let past_end = read_tool_output(
         &hook,
         "read-past-end",
+        tool_call_id,
         json!({
-            "tool_call_id": tool_call_id,
             "offset": large.len() as u64
         }),
     )
@@ -429,8 +414,8 @@ async fn read_process_multibyte_utf8_page_boundary_slices_on_char_boundary() {
         let page = read_tool_output(
             &hook,
             &format!("read-utf8-page-{pages}"),
+            tool_call_id,
             json!({
-                "tool_call_id": tool_call_id,
                 "offset": cursor,
                 "max_tokens": 64
             }),
@@ -504,8 +489,8 @@ async fn read_process_stdout_and_stderr_paging_across_boundary_is_gap_free() {
     let first = read_tool_output(
         &hook,
         "read-dual-page-0",
+        tool_call_id,
         json!({
-            "tool_call_id": tool_call_id,
             "offset": 0,
             "max_tokens": 64
         }),
@@ -526,8 +511,8 @@ async fn read_process_stdout_and_stderr_paging_across_boundary_is_gap_free() {
         let page = read_tool_output(
             &hook,
             &format!("read-dual-page-{pages}"),
+            tool_call_id,
             json!({
-                "tool_call_id": tool_call_id,
                 "offset": cursor,
                 "max_tokens": 64
             }),
@@ -585,12 +570,7 @@ async fn read_tool_output_rejects_non_backgrounded() {
     .await;
     let foreground_call_id = create_foreground_tool_call(&hook).await;
 
-    let result = read_tool_output(
-        &hook,
-        "read-foreground",
-        json!({ "tool_call_id": foreground_call_id }),
-    )
-    .await;
+    let result = read_tool_output(&hook, "read-foreground", &foreground_call_id, json!({})).await;
     assert_eq!(result["ok"].as_bool(), Some(false));
     assert_eq!(result["failure_class"].as_str(), Some("argument_invalid"));
 }
@@ -619,12 +599,7 @@ async fn read_tool_output_rejects_unauthorized() {
     let handle = background_tool(&hook_2, "sibling-bg", "slow_tool").await;
     let tool_call_id = handle["tool_call_id"].as_str().unwrap();
 
-    let result = read_tool_output(
-        &hook_1,
-        "read-unauthorized",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let result = read_tool_output(&hook_1, "read-unauthorized", tool_call_id, json!({})).await;
     assert_eq!(result["ok"].as_bool(), Some(false));
     assert_eq!(result["failure_class"].as_str(), Some("tool_not_allowed"));
 }
@@ -638,12 +613,7 @@ async fn read_tool_output_has_exact_accepted_parent_tool_call_row() {
     .await;
     let handle = background_tool(&hook, "bg-no-row", "slow_tool").await;
     let tool_call_id = handle["tool_call_id"].as_str().unwrap();
-    let _ = read_tool_output(
-        &hook,
-        "read-no-row",
-        json!({ "tool_call_id": tool_call_id }),
-    )
-    .await;
+    let _ = read_tool_output(&hook, "read-no-row", tool_call_id, json!({})).await;
 
-    assert_accepted_control_rows(&hook, "read_process", 1).await;
+    assert_accepted_control_rows(&hook, "process", 2).await;
 }

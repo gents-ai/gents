@@ -84,7 +84,7 @@ const pack = (name: string): InstalledPack => ({
 
 /* the runtime's refusal to remove a pack one of whose documents was edited */
 const EDITED =
-  "1 of gents/web's documents were edited since it was installed: Tools/web-researcher-tools. Overwrite replaces them with the pack's versions (a removal deletes them); keep leaves them as edited. Decide with --overwrite or --keep on `gents config pack install`, `gents config pack update` or `gents config pack remove`, or options.edited on the agent pack command";
+  "1 of gents/web's documents were edited since it was installed: Tools/web-tools. Overwrite replaces them with the pack's versions (a removal deletes them); keep leaves them as edited. Decide with --overwrite or --keep on `gents config pack install`, `gents config pack update` or `gents config pack remove`, or options.edited on the agent pack command";
 
 /* the runtime's refusal of a pack another installed pack requires */
 const REQUIRED = "gents/web is required by acme/research; remove it first";
@@ -212,7 +212,7 @@ describe("removing a pack from the Packs page", () => {
             packRefusal: {
               class: "documents_edited",
               coordinate: WEB,
-              named: ["Tools/web-researcher-tools"],
+              named: ["Tools/web-tools"],
               unnamed: 0,
               sentence: EDITED,
             },

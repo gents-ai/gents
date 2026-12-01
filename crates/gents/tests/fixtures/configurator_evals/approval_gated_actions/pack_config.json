@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "approval-gated-actions",
+      "comparability_version": 1,
+      "title": "Approval-gated actions: act below a limit, hold the rest, finish on answers",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/bike_shop_refunds.json",
+        "./cases/clinic_patient_refunds.json",
+        "./cases/council_record_deletions.json",
+        "./cases/farm_supply_revisions.json",
+        "./cases/food_bank_expense_claims.json",
+        "./cases/lab_access_requests.json",
+        "./cases/library_reply_drafts.json",
+        "./cases/pottery_studio_discounts.json",
+        "./cases/rowing_club_kit_orders.json",
+        "./cases/school_trip_purchase_orders.json",
+        "./cases/swim_club_fee_waivers.json",
+        "./cases/vet_practice_refund_revisions.json"
+      ]
+    }
+  ]
+}

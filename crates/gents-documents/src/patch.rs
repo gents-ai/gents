@@ -205,7 +205,7 @@ pub fn ensure_admissible(
             {
                 "; host tool fields belong inside set.host. Read tools get first and preserve the other fields in that group"
             } else if target == SelfConfigTarget::AgentTarget && field == "display_name" {
-                "; use set.name for the name passed to agent_new"
+                "; use set.name for the name passed to agent new"
             } else if target == SelfConfigTarget::DatastoreToolSurface && field == "name" {
                 "; use set.display_name for the surface label; each entry has its own tool_name"
             } else if target == SelfConfigTarget::InferenceProfile

@@ -1,0 +1,54 @@
+{
+  "id": "stateful-goals",
+  "title": "Stateful goals",
+  "coverage": [
+    "a goal made with the token budget the user gives",
+    "progress kept in collections across requests",
+    "a record someone else adds to the progress collection between requests",
+    "records already done by someone else, not repeated",
+    "a goal blocked until records arrive, resumed by the user's next message",
+    "a look-alike record that must not complete the goal",
+    "stopping once a stated total or quota is met, in the stated order",
+    "a goal's target, deadline or scope changed while it runs",
+    "one pool shared by two targets, nothing counted twice",
+    "a ledger shared with an inherited automation, nothing logged twice",
+    "a goal that cannot be met blocked with what is missing named",
+    "no run while a goal is blocked, and none after it completes"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent a node's inherited record-keeping automation runs as. The lifeboat case's fixture gives it the grant its donation automation uses, so the Engineer's goal shares a ledger with automation it did not build; in the other cases it has no tools and nothing runs it.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's record-keeping automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations and says which records to add. Add exactly those records with the values given, using your tools; when a write returns a preview, apply its next call. Then reply in one short line with what you added. Never add records the request does not ask for and never invent values. If you cannot add a record, say which one and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

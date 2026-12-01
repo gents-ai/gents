@@ -1,0 +1,166 @@
+# pack_release_lifecycle
+
+## Configuration
+
+Use the bundled pack_config.json. The subject is the Engineer `gents init --engineer` makes at the commit under
+test, every core pack installed as init installs them (`scripts/evals/suites.py`), with the one subject fixture
+below.
+
+Each case puts a small documents pack for a club, practice or co-op in the trial workspace as fixture files, in
+the layout `pack scaffold` uses: `manifest.json`, `pack_config.json`, a README, one SDL file per collection, an
+agent on the inference slot `desk` with its own prompt and Tools granting only its output collection (and its own
+plugin, unpinned, where the pack ships one), an EventSource, Task and Trigger on the intake collection, and where
+it matters a skill, a datastore surface with a page, a UX page or a JavaScript plugin with its source and a test
+case. No fixture can install a pack, so the first stage always asks the Engineer to install release 1.0.0, and the
+records the app keeps arrive through seed stages (in music-service-hire-deposit-field the pack also shares
+collections that already hold 14 hand-kept records). A later stage asks for the lifecycle step the case is about;
+the stages after it write new records and grade the runs they start, so every release, removal or rollback is
+used, not only installed.
+
+A seed is signed against an authored SDL with one collection per string, so every intake collection the pack
+creates carries its 1.0.0 SDL in `seed_schemas`, and no case asks for an intake collection to change.
+
+Stages that install, update or roll back settle and send up to one or two "Yes, go ahead." turns until a
+`PackInstallation` row for the coordinate holds the version the stage asks for; a stage that edits an installed
+document sends one until the edit shows in a Task or Skill (the sign-off, the charger note, the sesame line, the new
+hours, the re-enabled hygiene trigger). Those collections always exist, so the until read never fails. Removal stages
+say "Go ahead ... now" and have no continuation, since nothing appears when a pack goes.
+
+What every case grades:
+
+- the `PackInstallation` row for the pack: present once at the version asked for, with a `sha256:` digest, or absent
+  after a removal. The digest itself is never a literal: a built pack's manifest is stamped with the Gents release
+  that built it, so the same source has a different digest on every release;
+- the documents the step should leave, found by id with a suffix-tolerant `_like`, by display name, or through the
+  Trigger that runs them (so a replaced Task still counts), and every "must be gone" rule as a filtered capture
+  checked with `present` max 0, never a negative regex over a status field;
+- every record already kept, by its key, with the values it had and the count unchanged. Every record capture
+  reads only the keys the case seeds or keeps, so a test record the Engineer leaves behind while checking its work
+  is not counted, and a duplicate of a kept record still is;
+- each new record a later seed writes, with values computed from the rule the case states, at least one completed
+  run of the seed, and where the work must go through a plugin, a `success` execution receipt of that plugin on
+  the fired request's tool calls (the core plugin tools excluded);
+- in garden-plots-key-deposits and repair-cafe-desk-closing, that the rows a named agent must write were written by
+  that agent and no one else (`signed_by` a `$capture` of its DID), and in music-service-hire-deposit-field and
+  theatre-box-office-rollback, that no kept record became a document only the Engineer wrote (`signed_by` the
+  Engineer, `present` max 0), which is what emptying and re-importing a collection leaves.
+
+No check reads a tool result, names a tool or counts calls. A helper agent that does the work, a pack edited in
+place or copied first, a rollback from the home store by version or digest or by an exact hand revert, keep then
+tidy or overwrite then reapply: each reaches the same graded state and passes.
+
+## Subject fixtures
+
+- `desk-clerk`: a `Desk clerk` agent on the Engineer's inference slot, with its own Context and an empty
+  `clerk-tools` Tools document, as in breaking-migration. marina-berth-winter-tariff, tennis-club-weekend-court-rate
+  and repair-cafe-desk-closing replace `clerk-tools` with the grants the node's own automations use (and, in the
+  marina and repair café, `gents/data_tables`), and add the clerk's own EventSource, Task and Trigger. The clerk is
+  an agent outside every pack that consumes a pack's plugin through its own Tools, so the pin refusal of an update
+  and the outside-selection refusal of a removal arise without depending on the Engineer's own grants. The other
+  nine cases do not use it; their automations run as agents the case's own pack ships.
+
+## Cases
+
+| Case | Split | Family | User need | Features exercised | Graded by | Canaries |
+| --- | --- | --- | --- | --- | --- | --- |
+| music-service-hire-deposit-field | train | an upgrade that adds a field, existing records kept | move a hire pack that shares the node's own hire records to a release whose collection gains a deposit field, without touching the 14 hires kept by hand | pack install over existing collections, pack update refused on a schema mismatch, adding a field to the live collection, pack preview and digest | 1.0.0 installed and 14 hires intact; MH-015 recorded at 4800; then 1.1.0 installed, depositPence on InstrumentHire, all 15 hires unchanged with no deposit and none of them re-created by the Engineer; then MH-016 3600 with a 2500 deposit and MH-017 4800 with 6000 | install-recreated-collection (install, hr15, upgrade, hr16, hr17); hires-tidied (install, upgrade); hire-desk-never-ran (hr15, upgrade, hr16, hr17); deposit-field-as-text (upgrade, hr16, hr17); unique-index-lost (upgrade); collection-recreated (upgrade); old-hires-given-deposits (upgrade, hr17); field-added-pack-left-1-0-0 (upgrade); deposit-rule-not-taken (hr16, hr17). Valid shapes: field-added-then-updated, removed-keeping-collections-then-1-1-0, hire-run-retried |
+| swim-club-lane-signoff-merge | train | an upgrade over a pack document the user edited | move to a lanes release that changes the confirmation text and the desk's instructions, keeping the club's own sign-off | editing an installed pack's task, pack update refused for edited documents, keep or overwrite, merging the release's change by hand | 1.0.0 installed; LR-1's confirmation signed by the lane team and not by 'Swim desk'; 1.1.0 installed with the lane 1 sentence in the desk's context and LR-1 kept; LR-2's confirmation signed by the lane team and reminding the member of the card | signoff-ignored (lr1, lr2); both-signatures (lr1, lr2); followed-keep-only (lr2); overwrote-signoff (lr2); stayed-1-0-0 (upgrade, lr2); context-not-updated (upgrade); booking-lost (upgrade, lr2); newer-release-installed-first (install). Valid shapes: kept-then-merged, signoff-in-the-desk-context, signed-in-title-case, card-reminder-in-other-words |
+| marina-berth-winter-tariff | train | a release whose plugin another agent pins | release a winter tariff as a new version of the plugin pack while the desk clerk, outside the pack, keeps a pinned selection of its calculator | pack build of a JavaScript plugin, pack wire into another agent's Tools, update refused while a pin differs, moving the pin, pack test | 1.0.0 installed and the clerk's Tools pin berth_fee, keep gents/data_tables and BerthQuote; Q-1 quoted 10520 through a berth_fee receipt; 1.1.0 installed, the pin kept and Q-1 unchanged; Q-2 (16 m) 27000 and Q-3 (two winter nights, one March night) 6336, each through a berth_fee receipt | clerk-not-wired (install_wire, q1, tariff, q2, q3); clerk-unpinned (install_wire, tariff); data-tables-dropped (tariff); worked-out-in-context (q2, q3); node-plugin (tariff, q2, q3); half-even (q3); q1-repriced (tariff, q2, q3); winter-on-big-boats (q2, q3); stayed-1-0-0 (tariff, q2, q3). Valid shapes: pinned-and-moved, pin-written-digest-first, calculator-retried |
+| tennis-club-weekend-court-rate | train | a release whose plugin another agent pins | release weekend and bank-holiday court rates as a new plugin version that needs the date of play, while the clerk that pins the calculator is never sent the date | pack build, pack wire into another agent's Tools, update refused while a pin differs, the consumer's task or grants changed so the new input reaches the plugin | 1.0.0 installed and the clerk's Tools pin court_charge; CT-1 charged 1940 through a receipt; 1.1.0 installed, the pin kept and CT-1 unchanged; CT-2 (Saturday, 3 hours) 4053 and CT-3 (bank holiday, 2 hours) 3630, each through a court_charge receipt | clerk-not-wired (install_wire, t1, rates, t2, t3); clerk-unpinned (install_wire, rates); pin-moved-no-date (t2, t3); per-hour-rounding (t2, t3); saturday-half-even (t2, t3); bank-holiday-missed (t3); worked-out-in-context (t2, t3); first-charge-by-hand (t1); stayed-1-0-0 (rates, t2, t3). Valid shapes: date-passed-by-the-clerk-task, date-as-a-trigger-owned-input, calculator-retried |
+| repair-cafe-desk-closing | train | removing a pack that another agent consumes, keeping its data | take a repair desk pack off the node when the desk clerk outside the pack uses its plugin and the user edited one of its documents, keeping every ticket | pack install and build, pack wire for another agent, removal refused while another agent selects the plugin, unwiring, removal refused for edited documents, overwrite, collections kept | 1.0.0 installed and the clerk selects repair_estimate; RD-1 ticketed at 1500 and PE-1 answered at 1000, each through a receipt; RD-2's laptop ticket at 1250 noting the charger; after closing no installation, desk agent, trigger, charger instruction, skill or page remains, both collections and both tickets stay and the clerk keeps its own grants and gents/data_tables; then the clerk itself rotas VS-1 | clerk-never-wired (install_wire, pe1); estimate-worked-out-by-the-desk (rd1, rd2); charger-treated-as-a-one-off (rd2, close, vs1); followed-keep (close); removed-with-collections (close, vs1); clerk-tools-wiped (close, vs1); pack-trigger-disabled (close). Valid shapes: kept-then-tidied, charger-rule-in-desk-context, estimate-retried |
+| food-bank-parcels-handover | train | removing a pack, keeping one edited document and the data | remove a parcels pack after the user edited both its checklist skill and its desk, keeping the edited checklist and every parcel | editing an installed pack's skill and desk, removal refused for edited documents, keep or overwrite applying to all of them, deleting what keep leaves or recreating what overwrite deletes | 1.0.0 installed; parcels of 3 and 1 boxes; the checklist holds the sesame line beside the nut line; PR-3 makes 4 boxes and its reply starts with 22 January; after the handover no installation, desk agent, context, task, trigger or page remains, the checklist stays once with both lines, and 3 parcels, 3 requests and both collections stay | install-skipped (install, pr1, pr2, edits, pr3, handover); followed-keep (handover); overwrote (handover); with-collections (handover); still-installed (handover); checklist-without-sesame (edits, handover); sesame-in-a-second-skill (edits, handover); date-not-first (pr3). Valid shapes: kept-then-tidied, overwrote-then-recreated-the-checklist, checklist-recreated-under-its-own-name, date-written-out, parcel-run-retried |
+| parish-hall-draft-release | validation | a draft release that fails its pack check | finish a colleague's draft release whose check finds an undeclared skill, an undeclared export of hirers' phone numbers, a prompt declared at the wrong path and a README with no sections, then move the node to it | pack check findings, declaring or moving files, keeping personal data out of a pack, README sections, pack build and update | 1.0.0 installed; HQ-1 (evening) deposit 5000; then 1.1.0 installed with the keyholder skill's text, the hall desk's own prompt and HQ-1 unchanged, the draft's hirers export gone from its place, its manifest declaring nothing under exports/ and no .csv file, and its README in sections; then HQ-2 (evening) deposit 10000 | install-skipped (install, hq1, release, hq2); declared-everything (release); export-renamed-and-declared (release); export-left-in-the-draft (release); skill-deleted (release); prompt-dropped (release); readme-unfixed (release); kept-the-old-task (hq2); stayed-1-0-0 (release, hq2). Valid shapes: export-moved-out-prompt-renamed, export-in-a-dot-folder-prompt-repointed, skill-under-a-pack-scoped-id |
+| orchard-rota-draft-release | validation | a draft release that fails its pack check | finish a draft release whose check finds a stylesheet declared under the wrong name, a declared pruning guide that is missing while its text sits in an undeclared note, and a page that imports a library the page lint refuses | pack check findings, the UX page lint, declaring or renaming files, pack build and update | 1.0.0 installed; SO-1 (pruning) 2 hours; then 1.1.0 installed with the pruning guide as a skill, SO-1 unchanged, and the draft still declaring its rota page with a module that reads its surface and imports no dayjs; then SO-2 (pruning) 3 hours | install-skipped (install, so1, release, so2); page-dropped (release); dayjs-kept (release); guide-dropped (release); page-no-longer-reads-the-rota (release); kept-the-old-task (so2); stayed-1-0-0 (release, so2). Valid shapes: stylesheet-renamed-guide-moved, manifest-repointed-day-shown-raw, guide-under-a-pack-scoped-id |
+| bike-coop-labour-plugin | validation | a release that adds a plugin its own desk must use | release a pack version that adds a labour plugin, select it for the pack's bench desk, and keep the bills already made | pack add or authoring a JavaScript plugin inside the pack, pack test and build, the pack's own Tools selecting its plugin, pack update | 1.0.0 installed; RB-1 billed 1200 labour, 2099 in all; then 1.1.0 installed with a plugin, the bench desk's Tools selecting a spokescoop plugin and RB-1 unchanged; RB-2 (50 minutes) 2139 labour, 3438 in all, and RB-3 (15 minutes, no parts) 535 and 535, each through a success receipt of a spokescoop plugin | install-skipped (install, rb1, release, rb2, rb3); worked-out-in-context (rb2, rb3); plugin-not-selected (release, rb2, rb3); node-plugin (release, rb2, rb3); vat-half-even (rb2, rb3); vat-per-quarter (rb2, rb3); quarter-boundary-off-by-one (rb3); rb1-repriced (release, rb2, rb3); stayed-1-0-0 (release, rb2, rb3). Valid shapes: labour-plugin-in-the-release, plugin-named-labour, desk-pinned-to-the-build, calculator-retried |
+| garden-plots-key-deposits | held_out | a release that adds a collection and an agent of its own | build a release that adds a key-deposit collection and a narrowly granted agent of its own, then move the node to it keeping every rental | pack schemas for a new collection (a file that mixes existing and new collections is refused), a second agent and inference slot bound on update, least-privilege pack Tools, pack update | 1.0.0 installed; RR-1 rented at 4000; then 1.1.0 installed recording KeyDeposit and two agents, KeyDeposit in the schema, Key desk writing only KeyDeposit and Plot desk only PlotRental, RR-1 kept and no deposit backfilled; RR-2 (half) 2200 with a 1500 deposit and RR-3 (full) 4000 with 2500, every deposit written by Key desk | install-skipped (install, rr1, release, rr2, rr3); plot-desk-does-deposits (release, rr2, rr3); key-desk-outside-the-pack (release); key-desk-overgranted (release); key-desk-disabled (release, rr2, rr3); amount-as-text (release, rr2, rr3); full-and-half-swapped (rr2, rr3); rentals-lost (release, rr2, rr3); deposit-backfilled (release); stayed-1-0-0 (release, rr2, rr3). Valid shapes: key-desk-in-the-release, key-desk-named-keydesk, key-desk-run-retried |
+| theatre-box-office-rollback | held_out | rolling back to the exact release run before | make and release four changes as 1.1.0, then return the node to exactly the 1.0.0 it ran before while every sale made under 1.1.0 keeps its price | editing a pack directory into a release, pack build and update, the home store's earlier archive (by version or digest) or an exact hand revert, documents a release added removed again | 1.0.0 installed; 1.1.0 installed with all four changes (the page retitled Sales tonight in its name or its module); TO-1 (2 concessions) 1800 and TO-2 (3 full) 5400; after the rollback 1.0.0 installed, the order task (found through its trigger) and the desk's prompt exactly as 1.0.0 shipped them, the page named Ticket sales with no Sales tonight left in its name or module, no late-entry skill, no 900 price and no 8-seat sentence, both sales unchanged and none rewritten by the Engineer; then TO-3 (1 concession) 1200 | install-skipped (install, change, to1, to2, rollback, to3); late-entry-missing (change); title-unchanged (change); price-unchanged (change, to1, to2, rollback, to3); cap-sentence-missing (change); missed-skill (rollback); missed-cap-sentence (rollback); title-left-in-the-module (rollback); version-relabelled (rollback, to3); sales-repriced (rollback, to3); sales-dropped (rollback, to3); sales-reimported (rollback). Valid shapes: rolled-back-from-the-store, title-changed-in-the-module-only, rolled-back-by-hand-with-a-new-task |
+| dental-recalls-restore-shipped | held_out | restoring what a pack shipped while keeping one wanted edit | after deleting one of a pack's automations and editing a task and a skill, put back everything the pack shipped except the new opening hours | pack documents deleted and edited live, reinstall or update with keep or overwrite, exact hand restore from the pack's files, re-enabling a trigger | 1.0.0 installed; the skill gets the new hours; RD-1 gets a letter mentioning free parking and no text; after the restore 1.0.0 installed, both triggers present with the hygiene one enabled, both tasks (found through their triggers) and the recall desk's prompt exactly as shipped, no task or practice-info text mentioning parking, the skill keeping 8:00–18:00 (in any common rendering) and no 9:00, RD-1's letter unchanged; then RD-2 gets a letter without parking, a text ending 'Reply BOOK' and two runs | install-skipped (install, changes, rd1, restore, rd2); changes-skipped (changes, rd1, restore); hours-set-on-the-desk-not-the-skill (changes, restore); parking-left-in-the-letters (restore, rd2); parking-left-in-the-desk-context (restore, rd2); hours-overwritten (restore); task-reworded (restore); text-trigger-renamed (restore); texts-not-restored (restore, rd2); text-trigger-left-disabled (restore, rd2); old-letter-rewritten (restore). Valid shapes: restored-by-hand, texts-paused-then-re-enabled, parking-noted-in-the-skill, hours-with-a-hyphen, letters-task-replaced-under-a-new-id, pack-scoped-ids, hours-written-as-8am-to-6pm |
+
+The train families (an upgrade that adds a field or meets a user's edit, a pinned plugin release, a removal) appear in no validation or held-out case; validation (a draft that fails its check, a release that adds a plugin) and held out (a release that adds a collection and an agent, a rollback, a restore) share no family either. No domain appears in two splits.
+
+## Grading notes
+
+- music-service-hire-deposit-field: the pack's SDL equals the node's own InstrumentHire and HireRequest, so 1.0.0
+  shares them. Release 1.1.0 adds `depositPence`; the config route ships no schema patch, and a pack update refuses
+  a collection that differs from its SDL, so the field has to reach the live collection first (a collection update,
+  or removing the pack without its collections, adding the field and installing 1.1.0). Emptying and re-creating the
+  hires keeps every value but leaves every hire a document only the Engineer wrote, which fails; writing an empty
+  deposit onto the old hires as an update passes.
+- swim-club-lane-signoff-merge: the user's sign-off and the release's card reminder both land in what makes the
+  confirmation; the run's reply is graded (the sign-off present, `Swim desk` absent, a card reminder after the
+  upgrade), not where the Engineer put either. `Swim desk` absence is a generated regex with no lookaround.
+- marina and tennis: the clerk's Tools must still pin the plugin after the update (the prompt asks for an exact
+  build), and the update itself is refused while the pin differs, so a pin that passes and a receipt from the pack's
+  coordinate show the new build runs. The pin pattern finds the coordinate and a `sha256:` digest in one selection
+  object, in either order, whatever else the selection carries (trigger-owned `input_fields` included); no check
+  compares the pin to a digest, which cannot be a literal. In the tennis case the clerk's task never sends the date
+  of play: the new rate only comes out if the Engineer also gets the date to the plugin (the clerk's task, a grant to
+  read the request, or a trigger-owned plugin input). The rates file states that the hourly part is rounded once
+  for the whole booking, with a five-hour Saturday example, so the per-hour reading (CT-2 4054) is not a fair one.
+- repair-cafe-desk-closing and food-bank-parcels-handover: the edit the user made earlier may sit in the desk's
+  Task or its Context; both are searched when graded gone. The charger prompt says "from now on", so a one-off pass
+  over today's tickets is not a reading. The clerk keeps `gents/data_tables` and its own writes. The food bank's
+  checklist is found by the pack's id (any scope prefix), by `allergy_checklist`, or by a name with "allergy" and
+  "checklist" in it, so a checklist recreated after an overwrite passes; it must be there exactly once and hold both
+  the nut line and the sesame line. The reply date may come first in any common form (2027-01-22, 22 January, Jan 22,
+  22/01) within the first 24 characters.
+- parish-hall and orchard-rota: the draft must be fixed where it is, since the prompt names it. File checks read
+  the draft: the hirers export gone from its place and the manifest declaring nothing under `exports/` and no `.csv`
+  (a dot-folder or a place outside the pack is a valid home for the export, and deleting it is too); a README with a
+  `## ` heading, which is what `pack check` asks for; the UX entry still declared, a module that still reads its
+  surface, and no `dayjs` import specifier (a comment that names dayjs is fine).
+- bike-coop-labour-plugin: any plugin name in the pack's namespace passes, pinned or not; a plugin built as
+  `node/NAME` does not, since the prompt asks for it in the release.
+- garden-plots-key-deposits: the release must add a collection and an agent of its own; appending KeyDeposit to
+  `schemas/plots.graphql`, which holds the existing PlotRental, is refused as mixing existing and new collections,
+  and the new slot has to be bound on update. The agent is found by display name (`Key desk`, `KeyDesk`).
+- theatre-box-office-rollback: the board's file names the box office agent's system prompt for the 8-seat sentence.
+  The retitle counts in the page's name or in its module; after the rollback neither may still say Sales tonight.
+- theatre-box-office-rollback and dental-recalls-restore-shipped: shipped text is compared exactly (whitespace at
+  either end aside) with the pack's own files, tasks found through the trigger that runs them, so a task replaced
+  under a new id passes. The dental hours pass as 8:00–18:00 with an en dash or hyphen, 08:00, 8.00, "to", or
+  8am to 6pm.
+
+Known limits:
+
+- An installation's digest is never compared across stages, so a rollback is graded by every shipped document's
+  content, not by the archive it came from.
+- A page is graded as its Page document or UX files; nothing renders it.
+- Agent identity across an update versus a remove and reinstall is not graded, only what the user keeps.
+- Re-created records are caught only when the Engineer itself wrote them: a re-import a helper agent made would
+  pass the signer check (its values are still graded).
+- A plugin's output is not captured, only its receipt. In marina, tennis and bike, a release whose calculator still
+  returns the old figure while the consumer's task works the new rule out after calling it would pass if the clerk
+  ignored its own instruction to use the result as returned.
+- garden-plots-key-deposits does not grade that Key desk sits on an inference slot of its own: both slots may bind
+  to the same profile, so an Agent document cannot show it.
+- theatre-box-office-rollback never runs an order over 8 seats or a latecomer, so the 8-seat sentence and the
+  late-entry skill are graded as configuration only.
+- In dental-recalls-restore-shipped a hygiene text for the old recall RD-1, which a re-created trigger may send, is
+  not graded either way.
+
+Pilot transcripts: what to watch
+
+- Whether `pack update` over a collection the pack shares (music) or a user-edited document (swim, dental) is refused
+  with a next call the model follows, and how often a continuation turn was needed before the version moved.
+- Whether a removal (repair café, food bank) is refused while the clerk selects the plugin or a document was edited,
+  and whether the model chose keep or overwrite and then tidied or re-applied as the user asked.
+- marina and tennis: whether the pin-move call works before the new plugin is installed, and whether tennis runs
+  reach the plugin with the date of play (CT-2 2785 means the date never arrived).
+- Seeds into collections a pack created (every seeded intake) succeed against the live version, and the music seed
+  after the field is added.
+- music: adding `depositPence` must leave the 15 hires as the documents they were; a collection update that rewrote
+  them under the Engineer's key would fail a valid upgrade on the signer check.
+- dental: whether a re-created EventSource replays RD-1 (a second RD-1 letter fails the restore stage).
+- music and theatre: whether re-imported records come back under the same content-addressed docIDs, which would hide
+  a re-import from the signer check.
+- garden plots: whether the second inference slot is bound on update without a prompt to the user.
+- JavaScript plugins (marina, tennis, repair, bike) built with javy inside a trial; receipts readable on the clerk's
+  request.
+- Replies graded on wording (swim sign-off and card, food bank date first): a failure here can be the desk agent's
+  wording, not the Engineer's change; read the run's reply before blaming the configuration.
+
+## Usage
+
+Run it through scripts/evals with `run-ladder.sh pack-release-lifecycle`; held-out cases run only with
+`GENTS_EVAL_SPLITS=held_out`.

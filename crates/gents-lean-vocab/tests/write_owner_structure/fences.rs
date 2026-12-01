@@ -184,6 +184,46 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "SingleWriter(the runtime's MCP health checker is the one writer of a service's health state)",
     ),
     (
+        "crates/gents-tools/src/memory/experience_store.rs::ensure_problem_in_txn",
+        1,
+        "UniqueIndex(AgentMemoryProblem(problem_key)): the problem is created only under its unique key, and a twin returns the committed row",
+    ),
+    (
+        "crates/gents-tools/src/memory/experience_write.rs::stage_attempt_in_txn",
+        1,
+        "UniqueIndex(AgentMemoryAttempt(attempt_key)): the key is derived from the agent, request, call identity, item index, cited problem and target documents, so a re-derived write finds the committed row and creates nothing",
+    ),
+    (
+        "crates/gents-tools/src/memory/experience_write.rs::outcome::transact_write",
+        1,
+        "UniqueIndex(AgentMemoryOutcome(outcome_key)): the key is derived from the attempt and the outcome's content, plus the agent, request, call identity and item index when the call has one, so a replayed write finds the committed row and creates nothing",
+    ),
+    (
+        "crates/gents-tools/src/memory/experience_write.rs::admit_alias_in_txn",
+        1,
+        "SingleWriter(AgentMemoryAliasGuard(agent_did)): every admitted merge writes the agent's one guard row, so a concurrent merge conflicts and rebuilds its admission read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_problems",
+        1,
+        "UniqueIndex(AgentMemoryProblem(_agentID, problem_key)): a carried problem is created only under its unique key, so a concurrent carry of the same problem conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_attempts",
+        1,
+        "UniqueIndex(AgentMemoryAttempt(_agentID, attempt_key)): a carried attempt is created only under its unique key, so a concurrent carry of the same attempt conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_outcomes",
+        1,
+        "UniqueIndex(AgentMemoryOutcome(_agentID, outcome_key)): a carried outcome is created only under its unique key, so a concurrent carry of the same outcome conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_facts",
+        1,
+        "UniqueIndex(AgentMemory(_agentID, content_hash)): a carried fact is created only under its unique key, so a concurrent carry of the same fact conflicts and rebuilds the existing-key read",
+    ),
+    (
         "crates/gents/src/runtime/agent/session_input_edit.rs::process_command_with_now::transact_idempotent",
         1,
         "UniqueIndex(AgentSessionInputEdit(command_id)): no twin of the command can exist, so the twin scan only reads",

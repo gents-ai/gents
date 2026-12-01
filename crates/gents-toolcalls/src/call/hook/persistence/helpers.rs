@@ -337,7 +337,7 @@ pub(super) fn json_envelope_with_bounded_result(
     {
         match canonical_tool_call_id {
             Some(tool_call_id) => format!(
-                "[{} bytes omitted from envelope; retrieve the full output with read_process using tool_call_id \"{}\"]",
+                "[{} bytes omitted from envelope; retrieve the full output with process (argv: [\"read\", \"{}\"])]",
                 result.len(),
                 tool_call_id
             ),
@@ -529,7 +529,7 @@ mod tests {
             serde_json::json!({"ok": true, "status": "completed", "result": null}),
             "result",
             &big,
-            "wait_process",
+            "process",
             &limits,
         );
         assert!(
@@ -554,7 +554,7 @@ mod tests {
             serde_json::json!({"ok": true, "result": null}),
             "result",
             &pathological,
-            "wait_process",
+            "process",
             &limits,
         );
         assert!(rendered.len() <= limits.max_bytes);
@@ -569,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn json_envelope_stub_names_read_process_only_in_process_context() {
+    fn json_envelope_stub_names_process_read_only_in_process_context() {
         let limits = gents_loop::truncation::TruncationLimits::default();
         // Control characters escape to 6 wire bytes each, so the raw payload
         // stays under the inner truncation bound while the rendered envelope
@@ -589,16 +589,14 @@ mod tests {
             }),
             "result",
             &oversized,
-            "wait_process",
+            "process",
             &limits,
         );
         let parsed: serde_json::Value =
             serde_json::from_str(&with_context).expect("envelope must remain valid JSON");
         assert_eq!(
             parsed["result"].as_str().expect("result string"),
-            expected(
-                "retrieve the full output with read_process using tool_call_id \"tool-row-2737\""
-            )
+            expected("retrieve the full output with process (argv: [\"read\", \"tool-row-2737\"])")
         );
         let without_context = json_envelope_with_bounded_result(
             serde_json::json!({
@@ -607,7 +605,7 @@ mod tests {
             }),
             "result",
             &oversized,
-            "wait_process",
+            "process",
             &limits,
         );
         let parsed: serde_json::Value =
@@ -625,12 +623,7 @@ mod tests {
             max_bytes: 80,
         };
         let raw = "one\r\ntwo\r\nthree\r\nfour";
-        for tool in [
-            "wait_process",
-            "bash",
-            "agent_session_list",
-            "agent_session_read",
-        ] {
+        for tool in ["process", "bash", "agent"] {
             let (bounded, presentation) = bounded_tool_result_with_presentation(tool, raw, &limits);
             let presentation = presentation.expect("CRLF input should truncate");
             assert_eq!(
@@ -648,7 +641,7 @@ mod tests {
         let limits = gents_loop::truncation::TruncationLimits::default();
         let payload = format!("{{\"items\":[{}]}}", vec!["\"v\""; 20_000].join(","));
         for (tool, raw) in [
-            ("wait_process", format!("Results:\n{payload}")),
+            ("process", format!("Results:\n{payload}")),
             ("bash", format!("{payload}\nexit status 1")),
         ] {
             let (bounded, presentation) =
@@ -687,7 +680,7 @@ mod tests {
         };
         let raw = "one\ntwo";
         let (bounded, presentation) =
-            bounded_tool_result_with_presentation("wait_process", raw, &limits);
+            bounded_tool_result_with_presentation("process", raw, &limits);
         let presentation = presentation.expect("zero budget should truncate");
         assert_eq!(
             gents_session::session::tool_presentation::render_presentation(raw, &presentation)

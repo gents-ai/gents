@@ -11,30 +11,11 @@ use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::ToolCallHookAction;
 use gents_loop::output_obligation::OutputObligationCheck;
 use gents_loop::tool_call_lifecycle::FailureClass;
-use gents_protocol::goal_names::{
-    CREATE_GOAL_TOOL_NAME, GET_GOAL_TOOL_NAME, UPDATE_GOAL_TOOL_NAME,
-};
+use gents_protocol::goal_names::GOAL_TOOL_NAME;
 use gents_store::config_client::ConfigAccess;
 
 use crate::call::hook::DefraSessionHook;
 use crate::call::lifecycle::ToolCallLifecycle;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GoalTool {
-    Get,
-    Update,
-    Create,
-}
-
-impl GoalTool {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Get => GET_GOAL_TOOL_NAME,
-            Self::Update => UPDATE_GOAL_TOOL_NAME,
-            Self::Create => CREATE_GOAL_TOOL_NAME,
-        }
-    }
-}
 
 /// One running Goal tool call, as the Goals plugin answers it.
 pub struct GoalToolCall<'a> {
@@ -101,11 +82,7 @@ pub enum GoalToolReply {
 
 #[async_trait]
 pub trait GoalTools: Send + Sync {
-    async fn answer(
-        &self,
-        tool: GoalTool,
-        call: &GoalToolCall<'_>,
-    ) -> anyhow::Result<GoalToolReply>;
+    async fn answer(&self, call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply>;
 }
 
 /// The Goal tools of a hook that has no Goals plugin attached: every call
@@ -115,11 +92,7 @@ pub struct NoGoalTools;
 
 #[async_trait]
 impl GoalTools for NoGoalTools {
-    async fn answer(
-        &self,
-        _tool: GoalTool,
-        _call: &GoalToolCall<'_>,
-    ) -> anyhow::Result<GoalToolReply> {
+    async fn answer(&self, _call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
         Err(anyhow!("no Goals plugin is attached"))
     }
 }
@@ -127,7 +100,6 @@ impl GoalTools for NoGoalTools {
 impl DefraSessionHook {
     pub(super) async fn persist_goal_tool_call(
         &self,
-        tool: GoalTool,
         tool_call_id: Option<String>,
         internal_call_id: &str,
         args: &str,
@@ -141,7 +113,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: tool.name(),
+                    tool_name: GOAL_TOOL_NAME,
                     args,
                     deadline_at,
                 },
@@ -151,27 +123,24 @@ impl DefraSessionHook {
         lifecycle.start_running().await?;
         let reply = self
             .goal_tools
-            .answer(
-                tool,
-                &GoalToolCall {
-                    node: &self.node,
-                    node_did: &self.node_did,
-                    session_id: &session_id,
-                    request_id: &request_id,
-                    args,
-                    can_create: self.tool_bindings().goal_creation_enabled,
-                    lifecycle: &lifecycle,
-                    output_obligation_gate: self.output_obligation_gate.as_deref(),
-                },
-            )
+            .answer(&GoalToolCall {
+                node: &self.node,
+                node_did: &self.node_did,
+                session_id: &session_id,
+                request_id: &request_id,
+                args,
+                can_create: self.tool_bindings().goal_creation_enabled,
+                lifecycle: &lifecycle,
+                output_obligation_gate: self.output_obligation_gate.as_deref(),
+            })
             .await?;
         match reply {
             GoalToolReply::Complete(result) => {
-                self.complete_control_tool_call(&mut lifecycle, tool.name(), result)
+                self.complete_control_tool_call(&mut lifecycle, GOAL_TOOL_NAME, result)
                     .await
             }
             GoalToolReply::Fail(result, failure) => {
-                self.fail_control_tool_call(&mut lifecycle, tool.name(), result, failure)
+                self.fail_control_tool_call(&mut lifecycle, GOAL_TOOL_NAME, result, failure)
                     .await
             }
         }

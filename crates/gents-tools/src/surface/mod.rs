@@ -25,7 +25,7 @@ pub use build::measured_mcp_services_for_access;
 pub use build::resolve_effective_tool_root;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
 };
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
@@ -141,6 +141,7 @@ pub struct ToolSurface {
     custom_tools: Vec<CustomToolFactory>,
     pub(crate) enable_context_budget_tool: bool,
     pub(crate) enable_session_history_tool: bool,
+    pub(crate) enable_memory_tool: bool,
     pub(crate) enable_schema_tool: bool,
     pub(crate) enable_p2p_tool: bool,
     pub(crate) enable_p2p_mutations: bool,
@@ -170,6 +171,9 @@ pub struct ToolSurface {
 pub struct SelfConfigToolConfig {
     pub enabled: bool,
     pub agent_did: String,
+    /// Whether the Agent's Tools enable the memory tool, which an experience
+    /// argument on a config write requires.
+    pub memory_enabled: bool,
     pub categories: std::collections::BTreeSet<String>,
     pub no_lockout: bool,
     pub preview: bool,
@@ -340,6 +344,13 @@ impl ToolSurface {
             .collect()
     }
 
+    /// The names currently hidden from direct tool calls and reachable through
+    /// `script` (Lean `ToolPresentation.effectiveHidden`).
+    pub fn effective_hidden_tool_names(&self) -> Vec<String> {
+        let names = self.tool_names();
+        gents_loop::tool_policy::presentation::hidden_names(&names, &self.hidden_tool_names)
+    }
+
     pub fn hidden_tool_names(&self) -> &[String] {
         &self.hidden_tool_names
     }
@@ -370,6 +381,9 @@ impl ToolSurface {
         if self.enable_session_history_tool {
             names.push(SESSION_HISTORY_TOOL_NAME.to_string());
         }
+        if self.enable_memory_tool {
+            names.push(MEMORY_TOOL_NAME.to_string());
+        }
         if self.enable_defra_query {
             names.push(DEFRA_QUERY_TOOL_NAME.to_string());
         }
@@ -380,11 +394,7 @@ impl ToolSurface {
             names.push(gents_protocol::tool_names::LSP_TOOL_NAME.to_string());
         }
         if self.include_goal_tools {
-            names.push(gents_protocol::goal_names::GET_GOAL_TOOL_NAME.to_string());
-            names.push(gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME.to_string());
-            if self.include_goal_creation {
-                names.push(gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME.to_string());
-            }
+            names.push(gents_protocol::goal_names::GOAL_TOOL_NAME.to_string());
         }
         names.extend(crate::builtin::self_config::self_config_tool_names(
             &self.self_config,
@@ -571,6 +581,23 @@ impl ToolSurface {
                 )?,
             ));
         }
+        if self.enable_memory_tool {
+            if let Some(agent) = runtime
+                .agent_identity
+                .as_ref()
+                .filter(|agent| agent.did() != runtime.node_did)
+            {
+                tools.push(
+                    crate::memory::build_memory_tool(
+                        runtime.node.clone(),
+                        runtime.node_did.clone(),
+                        agent.did().to_owned(),
+                        agent.as_ref(),
+                    )
+                    .await?,
+                );
+            }
+        }
         let datastore_actor = if self.enable_defra_query
             || !self.application_write_collections.is_empty()
             || !self.query_tools.is_empty()
@@ -692,7 +719,7 @@ impl ToolSurface {
                         .as_ref(),
                 )?;
                 tools.push(Box::new(
-                    gents_session::session::mailbox::MailboxCreateTool::new(
+                    gents_session::session::mailbox::MailboxTool::new(
                         runtime.node.clone(),
                         decl.notification
                             .clone()
@@ -835,6 +862,7 @@ impl std::fmt::Debug for ToolSurface {
                 "enable_session_history_tool",
                 &self.enable_session_history_tool,
             )
+            .field("enable_memory_tool", &self.enable_memory_tool)
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_scope", &self.defra_query_scope)
             .field("write_tools", &self.write_tools)

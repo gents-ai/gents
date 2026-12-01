@@ -24,7 +24,7 @@ async fn remote_signed_creation_survives_parent_evidence_arriving_after_claim() 
         name: "remote-delayed-creation".into(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
         start_running: false,
         composition: gents_session::test_support::no_lifecycle_plugins(),
         ..Default::default()
@@ -59,7 +59,7 @@ async fn session_list_names_the_starter_from_the_callers_own_receipt() {
         real_identity: true,
         await_mode: AwaitMode::Background,
         start_running: false,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
         composition: gents_session::test_support::no_lifecycle_plugins(),
         ..Default::default()
     })
@@ -477,7 +477,7 @@ async fn session_listing_discovers_unlinked_work_and_matches_send_authority() {
     .unwrap()
     .unwrap();
     let mut send_call =
-        gents_toolcalls::call::lifecycle::admission_fixture::publish_accepted_on_claimed_request(node.clone(), &mut caller_owner, &caller.node_did, gents_toolcalls::call::lifecycle::admission_fixture::AcceptedFixtureCall { turn: 1, tool_name: gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME, tool_call_id: "message-trigger-worker", arguments: serde_json::json!({"session_id": "correlated-worker", "message": "continue shard R3a"}), await_mode: AwaitMode::Background, start_running: false })
+        gents_toolcalls::call::lifecycle::admission_fixture::publish_accepted_on_claimed_request(node.clone(), &mut caller_owner, &caller.node_did, gents_toolcalls::call::lifecycle::admission_fixture::AcceptedFixtureCall { turn: 1, tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME, tool_call_id: "message-trigger-worker", arguments: serde_json::json!({"argv": ["message", "correlated-worker"], "options": {"message": "continue shard R3a"}}), await_mode: AwaitMode::Background, start_running: false })
         .await
         .unwrap();
     let cause = gents_protocol::request_lifecycle::SessionMessageCause {
@@ -676,7 +676,7 @@ async fn signed_creation_waits_for_its_canonical_parent_evidence() {
     )
     };
     access
-        .write("test.hide_creation_cause", &set_name("agent_message"))
+        .write("test.hide_creation_cause", &set_name("not_agent"))
         .await
         .unwrap();
     materialize_session(&owner(&message), &caused).await;
@@ -700,7 +700,7 @@ async fn signed_creation_waits_for_its_canonical_parent_evidence() {
     access
         .write(
             "test.restore_creation_cause",
-            &set_name(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME),
+            &set_name(gents_protocol::tool_names::AGENT_TOOL_NAME),
         )
         .await
         .unwrap();
@@ -1300,7 +1300,7 @@ async fn an_agent_without_a_relation_to_the_target_session_cannot_interrupt_it()
     );
     assert!(
         refusal.to_string().contains("may not interrupt session")
-            && refusal.to_string().contains("agent_message"),
+            && refusal.to_string().contains(r#"agent (argv: ["message""#),
         "{refusal}"
     );
     assert!(latch().await.is_none());

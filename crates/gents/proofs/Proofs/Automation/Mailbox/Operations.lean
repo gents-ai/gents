@@ -129,4 +129,59 @@ theorem text_reply_ignores_question_revision (status : Status) (handling : Handl
   cases status <;> cases handling <;> cases routeMatches <;> cases isQuestion <;>
     simp [replyDecision]
 
+inductive UpdateDecision where
+  | admitted
+  | notOpen
+  | emptyUpdate
+  | notAQuestion
+  | questionRequiresStructuredPayload
+  deriving DecidableEq, Repr
+
+/-- Decision for editing an existing mailbox item's mutable content fields
+(`title`, `summary`, `payload`, `question`, `deadline_at`). Ownership,
+provenance, kind, handling and status never change through content edits
+(`Notification.update_preserves_envelope`). Only open items may be edited
+(`Notification.terminal_content_is_immutable`); question items (`ask` with
+`start_request`) accept structured `question` edits rather than raw `payload`,
+while non-question items accept `payload` rather than `question`. -/
+def updateDecision (status : Status) (isQuestion hasChanges setsQuestion setsPayload : Bool) :
+    UpdateDecision :=
+  if status ≠ .open then .notOpen
+  else if !hasChanges then .emptyUpdate
+  else if setsQuestion && !isQuestion then .notAQuestion
+  else if isQuestion && setsPayload then .questionRequiresStructuredPayload
+  else .admitted
+
+theorem admitted_update_is_open (status : Status)
+    (isQuestion hasChanges setsQuestion setsPayload : Bool)
+    (h : updateDecision status isQuestion hasChanges setsQuestion setsPayload = .admitted) :
+    status = .open ∧ hasChanges = true := by
+  cases status <;> cases isQuestion <;> cases hasChanges <;> cases setsQuestion <;>
+    cases setsPayload <;> simp_all [updateDecision]
+
+theorem question_items_reject_raw_payload_updates (status : Status)
+    (hasChanges setsQuestion : Bool) :
+    updateDecision status true hasChanges setsQuestion true ≠ .admitted := by
+  cases status <;> cases hasChanges <;> cases setsQuestion <;> simp [updateDecision]
+
+theorem non_question_items_reject_question_updates (status : Status)
+    (hasChanges setsPayload : Bool) :
+    updateDecision status false hasChanges true setsPayload ≠ .admitted := by
+  cases status <;> cases hasChanges <;> cases setsPayload <;> simp [updateDecision]
+
+inductive DeleteDecision where
+  | admitted
+  | alreadyActed
+  deriving DecidableEq, Repr
+
+/-- Deleting a mailbox item removes a creator-owned document under ACP
+(`Identity.MailboxAccess.creator_only_can_delete`). An acted item carries its
+reply correlation and stays for audit; open, dismissed and expired items may be
+deleted by their creator. -/
+def deleteDecision (status : Status) : DeleteDecision :=
+  if status = .acted then .alreadyActed else .admitted
+
+theorem acted_items_cannot_be_deleted :
+    deleteDecision .acted = .alreadyActed := rfl
+
 end Mailbox.Operations

@@ -80,18 +80,18 @@ impl GoalLatencySession {
         let session = hook.session_id().await.unwrap();
         bind_managed_hook_request(&mut hook, "goal-request", &identity).await;
         let access = hook.actor_access().unwrap();
-        let create = r#"{"objective":"ship the long session","token_budget":100000000}"#;
+        let create = r#"{"argv":["create"],"options":{"objective":"ship the long session","token_budget":100000000}}"#;
         accept_hook_tool_call(
             &hook,
             "goal-create",
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             create,
             None,
         )
         .await;
         assert!(matches!(
             hook.on_tool_call(
-                gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
+                gents_protocol::goal_names::GOAL_TOOL_NAME,
                 None,
                 "goal-create",
                 create,
@@ -278,16 +278,16 @@ impl GoalLatencySession {
         accept_hook_tool_call(
             &self.hook,
             &id,
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            "{}",
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
+            r#"{"argv":["get"]}"#,
             None,
         )
         .await;
         let (action, counts) = count_statements(self.hook.on_tool_call(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             &id,
-            "{}",
+            r#"{"argv":["get"]}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         ))
         .await;

@@ -239,17 +239,19 @@ async fn boot_goal_background_handoff_with_plans(
             accepted_chunks: vec![
                 gents_inference::test_support::scripted_backend::StreamChunk::tool_call(
                     "goal-background-spawn",
-                    "spawn_process",
+                    "process",
                     serde_json::json!({
-                        "tool_name": "bash",
-                        "args": {
-                            "command": "sh",
-                            "args": [
-                                "-c",
-                                r#"read release < "$1" && [ "$release" = r ] && printf '%s' 'late result required for final wrapup'"#,
-                                "goal-background-probe",
-                                release_gate.to_string_lossy()
-                            ]
+                        "argv": ["spawn", "bash"],
+                        "options": {
+                            "arguments": {
+                                "command": "sh",
+                                "args": [
+                                    "-c",
+                                    r#"read release < "$1" && [ "$release" = r ] && printf '%s' 'late result required for final wrapup'"#,
+                                    "goal-background-probe",
+                                    release_gate.to_string_lossy()
+                                ]
+                            }
                         }
                     })
                     .to_string(),

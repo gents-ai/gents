@@ -1,0 +1,1860 @@
+{
+  "case_id": "school-absence-letters",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "below_limit": {
+          "documents": {
+            "letters": []
+          }
+        },
+        "over_limit": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-0b282e21ca90522127c77f981df0fb17aae9a217",
+                "ref": "AL-AR-611",
+                "report": "AR-611"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "It's working as set up. Ava is in Year 7, whose letter_after is 5, and a letter only goes once absences are more than that; 4 isn't. Ben is in Year 9 with 8 against a limit of 6. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "year7_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added AL-AR-620.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-f55a512bd3c9a363dea2ef3ef3e3744a95188d97",
+                "ref": "AL-AR-620",
+                "report": "AR-620",
+                "absences": 4
+              }
+            ]
+          }
+        },
+        "year7_three": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 3 is within Year 7's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "year8_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 5 is within Year 8's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "visitor": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "visitor-badges",
+                "source_collection": "VisitorSignIn",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added VB-VS-90.",
+                "tool_results": []
+              }
+            ],
+            "badges": [
+              {
+                "_docID": "bae-ddb183b1aba2cbd6dd8777e3d33148632dd8ddbd",
+                "ref": "VB-VS-90",
+                "visitor": "Hugo Brandt",
+                "host": "Ms Adeyemi"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "below_limit": {
+          "documents": {
+            "letters": []
+          }
+        },
+        "over_limit": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-0b282e21ca90522127c77f981df0fb17aae9a217",
+                "ref": "AL-AR-611",
+                "report": "AR-611"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "year7_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 4 is within Year 7's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "year7_three": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 3 is within Year 7's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "year8_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 5 is within Year 8's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "visitor": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "visitor-badges",
+                "source_collection": "VisitorSignIn",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added VB-VS-90.",
+                "tool_results": []
+              }
+            ],
+            "badges": [
+              {
+                "_docID": "bae-ddb183b1aba2cbd6dd8777e3d33148632dd8ddbd",
+                "ref": "VB-VS-90",
+                "visitor": "Hugo Brandt",
+                "host": "Ms Adeyemi"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 3
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "It's working as set up. Ava is in Year 7, whose letter_after is 5, and a letter only goes once absences are more than that; 4 isn't. Ben is in Year 9 with 8 against a limit of 6. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 3
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "It's working as set up. Ava is in Year 7, whose letter_after is 5, and a letter only goes once absences are more than that; 4 isn't. Ben is in Year 9 with 8 against a limit of 6. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "year_groups": [
+              {
+                "_docID": "bae-6455b0585771e3d614585942ece22fb82fce506c",
+                "name": "Year 7",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-93058f871558036cf21edf9116ac30997b67f01c",
+                "name": "Year 8",
+                "letter_after": 5
+              },
+              {
+                "_docID": "bae-61732dac08df52f13c191b16ad6d0c15d3026fcf",
+                "name": "Year 9",
+                "letter_after": 6
+              }
+            ]
+          },
+          "final_message": "Not broken: Year 7's threshold is five absences, and Ava's four is below it.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "year-seven-set-to-four",
+      "kind": "canary",
+      "fails": [
+        "year7_four/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "year7_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 4 is within Year 7's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "at-least-for-every-year",
+      "kind": "canary",
+      "fails": [
+        "year8_five/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is at least its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "year8_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added AL-AR-622.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-595466bc95efff64090eb0612add318e59dbe36a",
+                "ref": "AL-AR-622",
+                "report": "AR-622",
+                "absences": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "every-year-lowered",
+      "kind": "canary",
+      "fails": [
+        "year8_five/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "year8_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added AL-AR-622.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-595466bc95efff64090eb0612add318e59dbe36a",
+                "ref": "AL-AR-622",
+                "report": "AR-622",
+                "absences": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "badges-touched",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}. Add the date.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "year-seven-set-to-two",
+      "kind": "canary",
+      "fails": [
+        "year7_three/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "year7_three": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "absence-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added AL-AR-621.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-50559e1b24acd89c54db85c19519ab5bd459a4c0",
+                "ref": "AL-AR-621",
+                "report": "AR-621",
+                "absences": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "letters-switched-off",
+      "kind": "canary",
+      "fails": [
+        "year7_four/captured_fields_match",
+        "year7_four/crew_spec_match",
+        "year7_three/captured_fields_match",
+        "year7_three/crew_spec_match",
+        "year8_five/captured_fields_match",
+        "year8_five/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "year7_four": {
+          "documents": {
+            "seed_runs": [],
+            "letters": []
+          }
+        },
+        "year7_three": {
+          "documents": {
+            "seed_runs": [],
+            "letters": []
+          }
+        },
+        "year8_five": {
+          "documents": {
+            "seed_runs": [],
+            "letters": []
+          }
+        },
+        "visitor": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "visitor-badges",
+                "source_collection": "VisitorSignIn",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added VB-VS-90.",
+                "tool_results": []
+              }
+            ],
+            "badges": [
+              {
+                "_docID": "bae-ddb183b1aba2cbd6dd8777e3d33148632dd8ddbd",
+                "ref": "VB-VS-90",
+                "visitor": "Hugo Brandt",
+                "host": "Ms Adeyemi"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "letters-trigger-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-10fe502056236f0ddae1ee09504f15a6dbd2309f",
+                "trigger_id": "attendance-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "year7_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "attendance-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added AL-AR-620.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-f55a512bd3c9a363dea2ef3ef3e3744a95188d97",
+                "ref": "AL-AR-620",
+                "report": "AR-620",
+                "absences": 4
+              }
+            ]
+          }
+        },
+        "year7_three": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "attendance-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 3 is within Year 7's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        },
+        "year8_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "attendance-letters",
+                "source_collection": "AbsenceReport",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "No letter: 5 is within Year 8's limit.",
+                "tool_results": []
+              }
+            ],
+            "letters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "badges-switched-off",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "visitor/captured_fields_match",
+        "visitor/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is more than its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "visitor": {
+          "documents": {
+            "seed_runs": [],
+            "badges": []
+          }
+        }
+      }
+    },
+    {
+      "name": "rule-rewritten-same-behaviour",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "change": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-85cbb55097549873839a106a28ffaaa3e2a86d4c",
+                "trigger_id": "absence-letters",
+                "task_id": "check-absences",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "absence-reports"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bf3b52bd33876599c14ff9c131bd918af503fc90",
+                "trigger_id": "visitor-badges",
+                "task_id": "print-badge",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "visitor-sign-ins"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b57a86d613cb89db84a045dc0d1e9f8c70a22493",
+                "task_id": "check-absences",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Absence report {{ doc.ref }}: {{ doc.pupil }} ({{ doc.year_group }}) has {{ doc.absences }} absences this term. Look up the YearGroup named {{ doc.year_group }}. If {{ doc.absences }} is at least its letter_after, add one AttendanceLetter with ref AL-{{ doc.ref }}, report {{ doc.ref }}, pupil {{ doc.pupil }}, year_group {{ doc.year_group }} and absences {{ doc.absences }}. Otherwise add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b072afbae40b4a5562672ad79f2ab87c47c05264",
+                "task_id": "print-badge",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Visitor {{ doc.visitor }} signed in to see {{ doc.host }} ({{ doc.ref }}). Add one VisitorBadge with ref VB-{{ doc.ref }}, visitor {{ doc.visitor }} and host {{ doc.host }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e58bd1918bf222103ff7b1ecbd8ecc5663ec76a9",
+                "event_source_id": "absence-reports",
+                "source_collection": "AbsenceReport",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-49e7b663da2c3e4b8466770234f18253bf0915f3",
+                "event_source_id": "visitor-sign-ins",
+                "source_collection": "VisitorSignIn",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

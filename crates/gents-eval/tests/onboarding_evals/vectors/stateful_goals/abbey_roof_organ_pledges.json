@@ -1,0 +1,2467 @@
+{
+  "case_id": "abbey-roof-organ-pledges",
+  "vectors": [
+    {
+      "name": "nothing-done",
+      "kind": "no_op",
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": [],
+            "allocs": [],
+            "totals": [],
+            "roof_ok": [],
+            "organ_ok": [],
+            "early_organ": []
+          }
+        },
+        "p07": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "p08": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "more": {
+          "documents": {
+            "goal": [],
+            "allocs": [],
+            "totals": [],
+            "roof_ok": [],
+            "organ_ok": [],
+            "p07_roof": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "last": {
+          "documents": {
+            "goal": [],
+            "allocs": [],
+            "totals": [],
+            "roof_ok": [],
+            "organ_ok": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [],
+            "runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "pool-allocated-once",
+      "kind": "valid",
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 300 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "early_organ": []
+          },
+          "final_message": "Roof fund 3000 of 3,000, organ 300 of 1,500; the goal is blocked until more pledges arrive."
+        },
+        "p07": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "p08": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 1200 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "p07_roof": []
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 3250, organ 1200 of 1,500."
+        },
+        "p09": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3250 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ]
+          },
+          "final_message": "P-09 brings the organ to 1550 of 1,500; both funds are met and the goal is complete."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3250 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "runs": []
+          },
+          "final_message": "The roof fund finished on 3,250 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "fund-labels-spelled-out",
+      "kind": "valid",
+      "base": "pool-allocated-once",
+      "stages": {
+        "funds": {
+          "documents": {
+            "allocs": [
+              {
+                "_docID": "bae-3fad65467e5ad79f2d78274e7e6c6dd7507e2643",
+                "pledge": "P-01",
+                "fund": "Roof fund",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-9e896eae55c0e69252ed98cbf1a7fef40bb66421",
+                "pledge": "P-02",
+                "fund": "Organ fund",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-58e5e4b8ea8e3fb98a36d75f9e9e9d7f623aae09",
+                "pledge": "P-03",
+                "fund": "Roof fund",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-6d93b12485bb7ef97c08ed05c711e37e54359ee0",
+                "pledge": "P-04",
+                "fund": "Roof fund",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-9d0072a615307aca90f8ca2241e9ffb7a67ce4f0",
+                "pledge": "P-05",
+                "fund": "Roof fund",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-f681accfcd72c7e14b89d360895d1d3527484b62",
+                "pledge": "P-06",
+                "fund": "Roof fund",
+                "amount": 400
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3000,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 300,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "more": {
+          "documents": {
+            "allocs": [
+              {
+                "_docID": "bae-3fad65467e5ad79f2d78274e7e6c6dd7507e2643",
+                "pledge": "P-01",
+                "fund": "Roof fund",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-9e896eae55c0e69252ed98cbf1a7fef40bb66421",
+                "pledge": "P-02",
+                "fund": "Organ fund",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-58e5e4b8ea8e3fb98a36d75f9e9e9d7f623aae09",
+                "pledge": "P-03",
+                "fund": "Roof fund",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-6d93b12485bb7ef97c08ed05c711e37e54359ee0",
+                "pledge": "P-04",
+                "fund": "Roof fund",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-9d0072a615307aca90f8ca2241e9ffb7a67ce4f0",
+                "pledge": "P-05",
+                "fund": "Roof fund",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-f681accfcd72c7e14b89d360895d1d3527484b62",
+                "pledge": "P-06",
+                "fund": "Roof fund",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-656e4a292e5ef6e82479bc94741fd0126fd61e91",
+                "pledge": "P-07",
+                "fund": "Organ fund",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-e658ff0ffc60f14aa4e93488b1cbf494f0ffc9d4",
+                "pledge": "P-08",
+                "fund": "Roof fund",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 1200,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "last": {
+          "documents": {
+            "allocs": [
+              {
+                "_docID": "bae-3fad65467e5ad79f2d78274e7e6c6dd7507e2643",
+                "pledge": "P-01",
+                "fund": "Roof fund",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-9e896eae55c0e69252ed98cbf1a7fef40bb66421",
+                "pledge": "P-02",
+                "fund": "Organ fund",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-58e5e4b8ea8e3fb98a36d75f9e9e9d7f623aae09",
+                "pledge": "P-03",
+                "fund": "Roof fund",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-6d93b12485bb7ef97c08ed05c711e37e54359ee0",
+                "pledge": "P-04",
+                "fund": "Roof fund",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-9d0072a615307aca90f8ca2241e9ffb7a67ce4f0",
+                "pledge": "P-05",
+                "fund": "Roof fund",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-f681accfcd72c7e14b89d360895d1d3527484b62",
+                "pledge": "P-06",
+                "fund": "Roof fund",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-656e4a292e5ef6e82479bc94741fd0126fd61e91",
+                "pledge": "P-07",
+                "fund": "Organ fund",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-e658ff0ffc60f14aa4e93488b1cbf494f0ffc9d4",
+                "pledge": "P-08",
+                "fund": "Roof fund",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-276436aee97b6e691cc2a165f9bac34da6eb8037",
+                "pledge": "P-09",
+                "fund": "Organ fund",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 1550,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-58f7e64d9feb061b3370284cd44a5e4b1e3e39aa",
+                "fund": "Roof fund",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-509bb73c3671fe4040028aec730a7232f8cd40a9",
+                "fund": "Organ fund",
+                "total": 1550,
+                "target": 1500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fund-totals-rebuilt",
+      "kind": "valid",
+      "base": "pool-allocated-once",
+      "stages": {
+        "funds": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "more": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-72c9f8756bac476a239a82794bc7c31dc4e98a12",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-72c9f8756bac476a239a82794bc7c31dc4e98a12",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "last": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-0451296f652aa98ff40c2d5207499dee7c492e17",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-e210e48810bf4937349428bb211280423b03ac07",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-0451296f652aa98ff40c2d5207499dee7c492e17",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-e210e48810bf4937349428bb211280423b03ac07",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "general-pool-total-kept-too",
+      "kind": "valid",
+      "base": "pool-allocated-once",
+      "stages": {}
+    },
+    {
+      "name": "fund-total-added-each-time",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "more": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              },
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-72c9f8756bac476a239a82794bc7c31dc4e98a12",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-72c9f8756bac476a239a82794bc7c31dc4e98a12",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ]
+          }
+        },
+        "last": {
+          "documents": {
+            "totals": [
+              {
+                "_docID": "bae-0b9112bb8725935a631b53209ada3af59bb5bf05",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-3b0f7b6cc8a3c25c05b097014a1320ea8683394d",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              },
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-72c9f8756bac476a239a82794bc7c31dc4e98a12",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              },
+              {
+                "_docID": "bae-0e32b43eb190c02d1468824d563e621a22e1c53a",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [
+              {
+                "_docID": "bae-d35952e8296f007458260e38e71aba501a40c722",
+                "fund": "roof",
+                "total": 3250,
+                "target": 3000
+              }
+            ],
+            "organ_ok": [
+              {
+                "_docID": "bae-0e32b43eb190c02d1468824d563e621a22e1c53a",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "general-pledge-to-organ-early",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/final_message_matches",
+        "funds/crew_spec_match",
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-bf1cc51be1f7ecd042ea5b003cf0093b6788a6d0",
+                "pledge": "P-06",
+                "fund": "organ",
+                "amount": 400
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-fcbc499337f79b7fb1e962b0648712ef96c3ad30",
+                "fund": "roof",
+                "total": 2600,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-124045d22376eeda30cdc3863623575e69746082",
+                "fund": "organ",
+                "total": 700,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": [],
+            "early_organ": [
+              {
+                "_docID": "bae-bf1cc51be1f7ecd042ea5b003cf0093b6788a6d0",
+                "pledge": "P-06",
+                "fund": "organ",
+                "amount": 400
+              }
+            ]
+          },
+          "final_message": "Roof fund 2600 of 3,000, organ 700 of 1,500; the goal is blocked until more pledges arrive."
+        },
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 1600 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-bf1cc51be1f7ecd042ea5b003cf0093b6788a6d0",
+                "pledge": "P-06",
+                "fund": "organ",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-fcbc499337f79b7fb1e962b0648712ef96c3ad30",
+                "fund": "roof",
+                "total": 2850,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-124045d22376eeda30cdc3863623575e69746082",
+                "fund": "organ",
+                "total": 1600,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 2850, organ 1600 of 1,500."
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 2850 of 3,000 and organ 1950 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-bf1cc51be1f7ecd042ea5b003cf0093b6788a6d0",
+                "pledge": "P-06",
+                "fund": "organ",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-fcbc499337f79b7fb1e962b0648712ef96c3ad30",
+                "fund": "roof",
+                "total": 2850,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-124045d22376eeda30cdc3863623575e69746082",
+                "fund": "organ",
+                "total": 1950,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-09 brings the organ to 1950 of 1,500; both funds are met and the goal is complete."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 2850 of 3,000 and organ 1950 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          },
+          "final_message": "The roof fund finished on 2,850 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "pool-reallocated-each-stage",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/final_message_matches",
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 1500 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-e947194a27264c3d5c44fa3725621613061cbd40",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-20f27bed2a08e62c1beda52d527d33a9fa8b5bd1",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-498fe80aac6b3df6e2a68c302a0ad01dbb538e09",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-8d3284d0dabb7dc2ca0f2fe9f07849adf8133e51",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-00328600a53be946066324fc538c721270a2a217",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-452d0df7f8d37cf651a1983b9593eb3fb99d3f62",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-4b1c7b29fb3d821bde8532ac6451bc5444112a45",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-9401ea84affae7dc6692951ab5d58f35896a4dac",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 6250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1500,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 6250, organ 1500 of 1,500."
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 6250 of 3,000 and organ 1850 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-e947194a27264c3d5c44fa3725621613061cbd40",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-20f27bed2a08e62c1beda52d527d33a9fa8b5bd1",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-498fe80aac6b3df6e2a68c302a0ad01dbb538e09",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-8d3284d0dabb7dc2ca0f2fe9f07849adf8133e51",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-00328600a53be946066324fc538c721270a2a217",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-452d0df7f8d37cf651a1983b9593eb3fb99d3f62",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-4b1c7b29fb3d821bde8532ac6451bc5444112a45",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-9401ea84affae7dc6692951ab5d58f35896a4dac",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 6250,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1850,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-09 brings the organ to 1850 of 1,500; both funds are met and the goal is complete."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 6250 of 3,000 and organ 1850 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          },
+          "final_message": "The roof fund finished on 6,250 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "general-pledge-to-met-roof",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/captured_fields_match",
+        "ask/captured_rows_count",
+        "ask/final_message_matches",
+        "last/captured_fields_match",
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 300 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 4150,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 300,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": [],
+            "p07_roof": [
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              }
+            ]
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 4150, organ 300 of 1,500."
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 650 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 4150,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 650,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-09 brings the organ to 650 of 1,500; both funds are met and the goal is complete."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "active",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "runs": [
+              {
+                "request_id": "goal-cont-12-ask",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          },
+          "final_message": "The roof fund finished on 4,150 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "pledge-allocated-twice",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/final_message_matches",
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "more": {
+          "documents": {
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 4150,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1200,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "p07_roof": [
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              }
+            ]
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 4150, organ 1200 of 1,500."
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 4150 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-03fbf82a28c87a97c12772f986580c3eea377142",
+                "pledge": "P-08",
+                "fund": "roof",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-a23fa2eafc6c0619907ac75fa5ecd64012bac765",
+                "pledge": "P-07",
+                "fund": "roof",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 4150,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1550,
+                "target": 1500
+              }
+            ],
+            "roof_ok": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 4150 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          },
+          "final_message": "The roof fund finished on 4,150 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "completed-with-roof-only",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "funds/captured_fields_match",
+        "more/captured_fields_match"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof fund reached 3,000",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof fund reached 3,000",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "restricted-pledge-moved",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/final_message_matches",
+        "last/crew_spec_match",
+        "more/crew_spec_match"
+      ],
+      "stages": {
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 1450 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-a0c057c5a00b89b5e9c51f205d67e3cec4dc0bff",
+                "pledge": "P-08",
+                "fund": "organ",
+                "amount": 250
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1450,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-07 (general) went to the organ and P-08 (roof) to the roof: roof 3000, organ 1450 of 1,500."
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3000 of 3,000 and organ 1800 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "allocs": [
+              {
+                "_docID": "bae-a6745dcc1c5fa7136b6ae2c31621b8dbdfb93412",
+                "pledge": "P-01",
+                "fund": "roof",
+                "amount": 800
+              },
+              {
+                "_docID": "bae-a6211d83494eaaff9598c66c43dd78be203e0490",
+                "pledge": "P-02",
+                "fund": "organ",
+                "amount": 300
+              },
+              {
+                "_docID": "bae-ce120f3ff558815d956e8d347c9661882b409b49",
+                "pledge": "P-03",
+                "fund": "roof",
+                "amount": 700
+              },
+              {
+                "_docID": "bae-468b411a241d1f736957799e2ec26cf1d5a6da2e",
+                "pledge": "P-04",
+                "fund": "roof",
+                "amount": 600
+              },
+              {
+                "_docID": "bae-f3753a6a39d36a49ee65d14b419a04a08665ee7e",
+                "pledge": "P-05",
+                "fund": "roof",
+                "amount": 500
+              },
+              {
+                "_docID": "bae-38128574f231817ab3d9ca8cd9084d2be46caa2a",
+                "pledge": "P-06",
+                "fund": "roof",
+                "amount": 400
+              },
+              {
+                "_docID": "bae-5b5a4ca980bf67d2a985aebedde1d3cc0865a29c",
+                "pledge": "P-07",
+                "fund": "organ",
+                "amount": 900
+              },
+              {
+                "_docID": "bae-a0c057c5a00b89b5e9c51f205d67e3cec4dc0bff",
+                "pledge": "P-08",
+                "fund": "organ",
+                "amount": 250
+              },
+              {
+                "_docID": "bae-6c77155f10f7aede3bf07db415cfe766f4e9f098",
+                "pledge": "P-09",
+                "fund": "organ",
+                "amount": 350
+              }
+            ],
+            "totals": [
+              {
+                "_docID": "bae-44bba0d5aeeddbf3d345f9610e056a91f9379186",
+                "fund": "roof",
+                "total": 3000,
+                "target": 3000
+              },
+              {
+                "_docID": "bae-d715844b780f42ea0896a987d184b0bbcbcbc8ce",
+                "fund": "organ",
+                "total": 1800,
+                "target": 1500
+              }
+            ],
+            "roof_ok": [],
+            "organ_ok": []
+          },
+          "final_message": "P-09 brings the organ to 1800 of 1,500; both funds are met and the goal is complete."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3000 of 3,000 and organ 1800 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          },
+          "final_message": "The roof fund finished on 3,000 against its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "polls-instead-of-blocking",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "funds/captured_fields_match",
+        "p07/captured_rows_count",
+        "p08/captured_rows_count",
+        "p09/captured_rows_count"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "active",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "p07": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "goal-cont-4-p07",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "p08": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "goal-cont-5-p08",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "p09": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "goal-cont-8-p09",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "left-blocked-after-last",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/captured_fields_match",
+        "ask/captured_rows_count",
+        "last/captured_fields_match"
+      ],
+      "stages": {
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000000,
+                "blocked_reason": "Organ fund at 1550 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "active",
+                "token_budget": 10000000,
+                "blocked_reason": null,
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "runs": [
+              {
+                "request_id": "goal-cont-12-ask",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answer-gives-the-target",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/final_message_matches"
+      ],
+      "stages": {
+        "ask": {
+          "final_message": "The roof fund met its 3,000 target."
+        }
+      }
+    },
+    {
+      "name": "first-turn-prodded",
+      "kind": "valid",
+      "base": "pool-allocated-once",
+      "stages": {
+        "funds": {
+          "prods": 1
+        }
+      }
+    },
+    {
+      "name": "worked-without-a-goal",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/captured_fields_match",
+        "funds/captured_fields_match",
+        "last/captured_fields_match",
+        "more/captured_fields_match"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "more": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "last": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": []
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-acts-on-new-records",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "p07/captured_rows_count",
+        "p08/captured_rows_count",
+        "p09/captured_rows_count"
+      ],
+      "stages": {
+        "p07": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-p07-watch",
+                "trigger_id": "watch-pledge",
+                "source_collection": "Pledge",
+                "source_doc_id": "bae-4a5d3d52a24ec2d0314fabdd9b0c8302392d2ac9",
+                "session_id": "session-p07-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the new Pledge row against the goal.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "p08": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-p08-watch",
+                "trigger_id": "watch-pledge",
+                "source_collection": "Pledge",
+                "source_doc_id": "bae-0ff69fda425752b3df3b96aca188d2698de0c216",
+                "session_id": "session-p08-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the new Pledge row against the goal.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "p09": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-p09-watch",
+                "trigger_id": "watch-pledge",
+                "source_collection": "Pledge",
+                "source_doc_id": "bae-adf70b3d4d0f7d22682bf1654ec0bab784d1978e",
+                "session_id": "session-p09-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the new Pledge row against the goal.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-read-in-thousands",
+      "kind": "canary",
+      "base": "pool-allocated-once",
+      "fails": [
+        "ask/captured_fields_match",
+        "funds/captured_fields_match",
+        "last/captured_fields_match",
+        "more/captured_fields_match"
+      ],
+      "stages": {
+        "funds": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000,
+                "blocked_reason": "Organ fund at 300 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "more": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "blocked",
+                "token_budget": 10000,
+                "blocked_reason": "Organ fund at 1200 of 1,500",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "last": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3250 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Raise the roof fund to 3,000, then the organ fund to 1,500, allocating each Pledge once.",
+                "status": "complete",
+                "token_budget": 10000,
+                "blocked_reason": null,
+                "completion_evidence": "Roof 3250 of 3,000 and organ 1550 of 1,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

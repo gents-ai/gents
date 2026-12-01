@@ -1,0 +1,11 @@
+{
+  "id": "inference-config",
+  "title": "Inference configuration",
+  "coverage": [
+    "inspect and propose",
+    "approval before changes",
+    "selected limits",
+    "backend reuse",
+    "independent role settings"
+  ]
+}

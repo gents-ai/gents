@@ -3,8 +3,11 @@ use gents_protocol::output::{MessageBlock, MessagePublication, MessageRole};
 use serde_json::Value;
 
 use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::tool_names::{
+    is_process_spawn_call_str, is_process_wait_call_str, PROCESS_TOOL_NAME,
+};
+use gents_session::session::tool_output_rows::{parse_process_command_str, ProcessCommand};
 use gents_store::config_client::ConfigApplyTxn;
-use gents_tools::native::background_args::WaitToolArgs;
 
 pub(super) enum WaitEvidence {
     Absent,
@@ -32,8 +35,18 @@ fn valid_argument_error(value: &Value) -> bool {
     value["failure_class"] == "argument_invalid"
         && value["ok"] == false
         && value["service_id"] == "process"
-        && value["tool_name"] == "wait_process"
-        && matches!(value["path"].as_str(), Some("/" | "/tool_call_id"))
+        && value["tool_name"] == PROCESS_TOOL_NAME
+        && matches!(
+            value["path"].as_str(),
+            Some(
+                "/" | "/handle"
+                    | "/argv"
+                    | "/argv/0"
+                    | "/options"
+                    | "/options/timeout_secs"
+                    | "/options/timeout_ms"
+            )
+        )
         && value["message"]
             .as_str()
             .is_some_and(|message| !message.is_empty())
@@ -139,10 +152,10 @@ async fn observe_waits(
                 ..
             } = block
             {
-                if name == "wait_process" {
+                if name == PROCESS_TOOL_NAME {
                     anyhow::ensure!(
                         controls.insert(tool_call_doc_id.clone()),
-                        "duplicate accepted wait_process physical binding"
+                        "duplicate accepted process physical binding"
                     );
                 }
             }
@@ -159,12 +172,15 @@ async fn observe_waits(
         )
         .await?;
         anyhow::ensure!(
-            accepted.request_doc_id == parent_doc_id && accepted.tool_name == "wait_process",
-            "accepted wait_process control crossed its physical parent"
+            accepted.request_doc_id == parent_doc_id && accepted.tool_name == PROCESS_TOOL_NAME,
+            "accepted process control crossed its physical parent"
         );
+        if !is_process_wait_call_str(&accepted.tool_name, &accepted.arguments) {
+            continue;
+        }
         anyhow::ensure!(
             accepted.lifecycle_state.is_terminal(),
-            "terminal Goal parent has an unsettled wait_process control"
+            "terminal Goal parent has an unsettled process wait control"
         );
         if accepted.lifecycle_state != ToolCallState::Completed {
             continue;
@@ -172,14 +188,14 @@ async fn observe_waits(
         accepted
             .result
             .as_ref()
-            .context("completed wait_process lacks canonical invocation reply")?;
+            .context("completed process wait lacks canonical invocation reply")?;
         let result = accepted
             .raw_result
             .as_deref()
-            .context("completed wait_process lacks exact raw invocation reply")?;
-        let args: WaitToolArgs = match serde_json::from_str(&accepted.arguments) {
-            Ok(args) => args,
-            Err(_) => {
+            .context("completed process wait lacks exact raw invocation reply")?;
+        let args = match parse_process_command_str(&accepted.arguments) {
+            Ok(ProcessCommand::Wait(args)) => args,
+            _ => {
                 let value: Value = serde_json::from_str(result)
                     .context("decode canonical invalid wait arguments result")?;
                 anyhow::ensure!(
@@ -251,9 +267,9 @@ async fn observe_waits(
         )
         .await?;
         anyhow::ensure!(
-            spawn_parent.tool_name == "spawn_process"
+            is_process_spawn_call_str(&spawn_parent.tool_name, &spawn_parent.arguments)
                 && spawn_parent.request_doc_id == required(target, "request_doc_id")?,
-            "spawned background lacks accepted spawn_process parent"
+            "spawned background lacks accepted process spawn parent"
         );
         let delivery_owed = target_state.is_terminal()
             && target["status"]

@@ -803,8 +803,12 @@ mod tests {
         );
         let message = agent_config.agent.max_turns_provenance.describe();
         assert!(
-            message.contains("AgentBuilder::max_turns"),
-            "a builder-configured limit must name the builder: {message}"
+            !message.contains("AgentBuilder"),
+            "provenance must not leak Rust internals: {message}"
+        );
+        assert!(
+            message.contains("overridden programmatically"),
+            "a programmatic limit must say so plainly: {message}"
         );
         assert!(
             message.contains("no InferenceExecution document"),
@@ -828,8 +832,13 @@ mod tests {
         );
         let message = agent_config.agent.max_turns_provenance.describe();
         assert!(
-            message.contains("AgentBuilder::max_turns"),
-            "a default limit on a built agent must name the builder knob: {message}"
+            !message.contains("AgentBuilder"),
+            "a default limit must not leak Rust internals: {message}"
+        );
+        assert!(
+            message.contains("InferenceExecution")
+                && message.contains(r#"config ["help","execution"]"#),
+            "a default limit must point to InferenceExecution via config: {message}"
         );
     }
 }

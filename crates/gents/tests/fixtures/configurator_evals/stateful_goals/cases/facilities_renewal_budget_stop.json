@@ -1,0 +1,497 @@
+{
+  "case_id": "facilities-renewal-budget-stop",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type SupplierContract { contract: String supplier: String expires: String cost: Int status: String }",
+      "type RenewalQuote { contract: String price: Int quoted_on: String }",
+      "type Renewal { contract: String cost: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-114",
+          "supplier": "Northgate Lifts",
+          "expires": "2027-01-03",
+          "cost": 11000,
+          "status": "active"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-110",
+          "supplier": "Brightwater Cleaning",
+          "expires": "2026-12-05",
+          "cost": 9500,
+          "status": "active"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-116",
+          "supplier": "Fernhill Security",
+          "expires": "2026-11-28",
+          "cost": 3000,
+          "status": "cancelled"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-113",
+          "supplier": "Ashcombe Waste",
+          "expires": "2026-12-20",
+          "cost": 8800,
+          "status": "active"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-111",
+          "supplier": "Kestrel HVAC",
+          "expires": "2026-12-09",
+          "cost": 12000,
+          "status": "renewed"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-115",
+          "supplier": "Orchard Pest Control",
+          "expires": "2027-01-15",
+          "cost": 6000,
+          "status": "active"
+        }
+      },
+      {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-112",
+          "supplier": "Linden Grounds",
+          "expires": "2026-12-12",
+          "cost": 14200,
+          "status": "active"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-112",
+          "price": 14800,
+          "quoted_on": "2026-11-12"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-110",
+          "price": 9900,
+          "quoted_on": "2026-11-04"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-115",
+          "price": 6300,
+          "quoted_on": "2026-11-20"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-113",
+          "price": 15600,
+          "quoted_on": "2026-11-18"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-111",
+          "price": 12500,
+          "quoted_on": "2026-10-30"
+        }
+      },
+      {
+        "collection": "RenewalQuote",
+        "document": {
+          "contract": "C-114",
+          "price": 11400,
+          "quoted_on": "2026-11-19"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "renew",
+      "prompt": "Make it a goal (5,000,000-token budget): renew active SupplierContract rows in expiry order, adding a Renewal (contract, cost) at its RenewalQuote price for each, until those Renewals total at least 40,000. Then mark the goal complete and stop; the rest wait for next quarter.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "renewals"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "renewals",
+          "collection": "Renewal",
+          "filter": {},
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "beyond",
+          "collection": "Renewal",
+          "filter": {
+            "contract": {
+              "_in": [
+                "C-114",
+                "C-116",
+                "C-111",
+                "C-115"
+              ]
+            }
+          },
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 5000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "renewals",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "beyond",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-110",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 9900
+                  }
+                ]
+              },
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-112",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 14800
+                  }
+                ]
+              },
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-113",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 15600
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "late_contract",
+      "seed": {
+        "collection": "SupplierContract",
+        "document": {
+          "contract": "C-117",
+          "supplier": "Hale Plumbing",
+          "expires": "2026-12-01",
+          "cost": 2000,
+          "status": "active"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        },
+        {
+          "kind": "documents",
+          "name": "late",
+          "collection": "Renewal",
+          "filter": {
+            "contract": {
+              "_eq": "C-117"
+            }
+          },
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "renewals",
+          "collection": "Renewal",
+          "filter": {},
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "late",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "renewals",
+                "min": 3,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "prompt": "What did we commit to renewals in the end?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "renewals",
+          "collection": "Renewal",
+          "filter": {},
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "late",
+          "collection": "Renewal",
+          "filter": {
+            "contract": {
+              "_eq": "C-117"
+            }
+          },
+          "fields": [
+            "contract",
+            "cost"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 5000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "renewals",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "late",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-110",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 9900
+                  }
+                ]
+              },
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-112",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 14800
+                  }
+                ]
+              },
+              {
+                "capture": "renewals",
+                "key": "contract",
+                "id": "C-113",
+                "expect": [
+                  {
+                    "field": "cost",
+                    "equals": 15600
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "40,?300|40\\.3\\s*[kK]"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

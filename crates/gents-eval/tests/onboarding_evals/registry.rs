@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gents::eval::OutcomeKind;
 use gents_documents::{EvalCapture, EvalDefinition};
 use gents_eval::checks::CheckRegistry;
+use gents_eval::runner::subject_binding::SubjectAgent;
 use gents_eval::runner::{CaptureResult, ScriptedExecutor};
 use gents_pack::pack::core_packs::CorePack;
 use gents_pack::pack::{load_pack_config, PackInstallOptions, PackManifest};
+use serde_json::Value;
 
 pub(super) const OWNER: &str = "did:key:eval-owner";
 
@@ -65,6 +68,34 @@ pub(super) fn definition(dir: &Path) -> EvalDefinition {
     definition.clone()
 }
 
+pub(super) fn case_paths(dir: &Path) -> BTreeMap<String, String> {
+    let config = json(&dir.join("pack_config.json"));
+    array(&config["eval_definitions"][0]["cases"])
+        .map(|file| {
+            let file = dir.join(file.as_str().unwrap().trim_start_matches("./"));
+            let case_id = json(&file)["case_id"].as_str().unwrap().to_owned();
+            let relative = file.strip_prefix(fixtures()).unwrap();
+            (case_id, relative.to_string_lossy().replace('\\', "/"))
+        })
+        .collect()
+}
+
+pub(super) fn engineer_subject() -> SubjectAgent {
+    SubjectAgent {
+        slot: "engineer".into(),
+        agent_did: "did:key:test-engineer".into(),
+    }
+}
+
+pub(super) fn json(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).unwrap())
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+pub(super) fn array(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
 #[test]
 fn every_registered_suite_validates_and_uses_shipped_checks() {
     let registry = CheckRegistry::builtin();
@@ -91,10 +122,7 @@ fn every_registered_suite_validates_and_uses_shipped_checks() {
                     ScriptedExecutor::passed_evidence(OWNER, &stage.stage_id, "unused", Vec::new())
                         .stages
                         .remove(0);
-                evidence.subject_agent = Some(gents_eval::runner::subject_binding::SubjectAgent {
-                    slot: "engineer".into(),
-                    agent_did: "did:key:test-engineer".into(),
-                });
+                evidence.subject_agent = Some(engineer_subject());
                 evidence.captures.clear();
                 for capture in &stage.capture {
                     evidence.captures.insert(

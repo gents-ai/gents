@@ -79,13 +79,13 @@ async fn run_recovery_crash_worker(ready_path: &std::path::Path) {
     .with_background_process_records(db.path().join("background-processes"));
     let executions = agent.background_execution_registry();
     let _runtime = spawn_runtime(&db, agent).await;
-    let arguments = serde_json::json!({"tool_name":"bash", "args":{"command":"sh", "args":["-c", "exec 3< \"$1\"; printf READY; IFS= read -r release <&3", "gents-live-crash", root.join("release").display().to_string()]}});
+    let arguments = serde_json::json!({"argv":["spawn","bash"], "options":{"arguments":{"command":"sh", "args":["-c", "exec 3< \"$1\"; printf READY; IFS= read -r release <&3", "gents-live-crash", root.join("release").display().to_string()]}}});
     submit_user_request(&node_did, &actors.fixture, session_id, "r6-recovery-parent",
-        &format!("Call spawn_process with exactly these arguments: {arguments}. Then call wait_process using the returned tool_call_id and timeout_secs 120. Wait for that result before answering."), Default::default()).await;
+        &format!("Call process with exactly these arguments: {arguments}. Then call process with argv [\"wait\", \"<returned tool_call_id>\"] and options {{\"timeout_secs\": 120}}. Wait for that result before answering."), Default::default()).await;
     let running = rows_when(&actors.fixture.access, "AgentToolCall",
         r#"{ AgentToolCall(filter: {request_id: {_eq: "r6-recovery-parent"}, lifecycle_state: {_eq: "running"}}) {tool_call_id tool_name} }"#, |rows| {
             let calls = rows["AgentToolCall"].as_array().unwrap();
-            calls.iter().any(|row| row["tool_name"] == "bash") && calls.iter().any(|row| row["tool_name"] == "wait_process")
+            calls.iter().any(|row| row["tool_name"] == "bash") && calls.iter().any(|row| row["tool_name"] == "process")
         }).await;
     let tool_call_id = running["AgentToolCall"]
         .as_array()

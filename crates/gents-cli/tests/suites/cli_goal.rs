@@ -25,7 +25,7 @@ async fn start_paused_goal(
         "command": format!("IFS= read -r line < '{}'; printf 'goal fixture released'", fifo.display()),
         "args": [],
     });
-    let hold = format!("Call bash_unrestricted directly, exactly once, with these arguments: {args}. Do not call spawn_process or any other tool. Wait for the result, then acknowledge briefly.");
+    let hold = format!("Call bash_unrestricted directly, exactly once, with these arguments: {args}. Do not call process or any other tool. Wait for the result, then acknowledge briefly.");
     let started = live
         .json(&[
             "automation",
@@ -184,7 +184,7 @@ async fn goal_resume_request_reuses_signed_predecessor_and_returns_same_child() 
         let session = uuid::Uuid::new_v4().to_string();
         live.request(&session, "Acknowledge this session briefly; do not call tools.").await?;
         let (_, predecessor) = start_paused_goal(&live, &session,
-            "Call update_goal with status complete, then acknowledge briefly.", None).await?;
+            r#"Call goal {"argv":["update"],"options":{"status":"complete"}}, then acknowledge briefly."#, None).await?;
         let args = ["automation", "goal", "resume-request", "--graphql", &live.graphql, "--session", &session, "--from", &predecessor];
         let first = live.json(&args).await?;
         let second = live.json(&args).await?;

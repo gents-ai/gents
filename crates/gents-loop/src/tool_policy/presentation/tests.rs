@@ -56,11 +56,7 @@ fn admission_conforms_to_lean() {
 #[test]
 fn effective_hiding_conforms_to_lean() {
     gents_lean_vocab::families::tool_presentation_effective_hidden::replay(|case| {
-        let target = if case.gateway {
-            "spawn_process"
-        } else {
-            "query"
-        };
+        let target = if case.gateway { "process" } else { "query" };
         let mut names = vec![target];
         if case.script_present {
             names.push("script");

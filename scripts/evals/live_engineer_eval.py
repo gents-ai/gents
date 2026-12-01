@@ -59,7 +59,7 @@ import urllib.request
 import suites
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SUITE = "engineer-mailbox"
+SUITE = "hygiene-smoke"
 CASE = "kiln-flag-and-question"
 SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"

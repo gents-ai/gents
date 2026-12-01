@@ -315,10 +315,10 @@ fn session_message_calls_keep_one_view_each() {
         ),
     ];
     let calls = [
-        call("call_start", "tc_start", "agent_new"),
-        call("call_message", "tc_message", "agent_message"),
-        call("call_existing", "tc_existing", "agent_message"),
-        call("call_dup", "tc_dup", "agent_new"),
+        call("call_start", "tc_start", "agent"),
+        call("call_message", "tc_message", "agent"),
+        call("call_existing", "tc_existing", "agent"),
+        call("call_dup", "tc_dup", "agent"),
     ];
     let view = project_caused_calls(&states, &calls).unwrap();
     for call in ["tc_start", "tc_message", "tc_existing"] {

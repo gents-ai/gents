@@ -1,0 +1,969 @@
+{
+  "case_id": "garden-centre-quiet-refunds",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthRefund { ref: String week: String amount_pence: Int status: String }",
+      "type SouthRefund { ref: String week: String amount_pence: Int status: String }",
+      "type EastRefund { ref: String week: String amount_pence: Int status: String }",
+      "type WestRefund { ref: String week: String amount_pence: Int status: String }",
+      "type WeeklyRefunds { site: String counted: Boolean refunds: Int amount_pence: Int reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthRefund",
+        "document": {
+          "ref": "NR-1",
+          "week": "2026-W48",
+          "amount_pence": 1299,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "NorthRefund",
+        "document": {
+          "ref": "NR-2",
+          "week": "2026-W48",
+          "amount_pence": 450,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "NorthRefund",
+        "document": {
+          "ref": "NR-3",
+          "week": "2026-W48",
+          "amount_pence": 700,
+          "status": "pending"
+        }
+      },
+      {
+        "collection": "NorthRefund",
+        "document": {
+          "ref": "NR-0",
+          "week": "2026-W47",
+          "amount_pence": 800,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "SouthRefund",
+        "document": {
+          "ref": "SR-7",
+          "week": "2026-W47",
+          "amount_pence": 2500,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "SouthRefund",
+        "document": {
+          "ref": "SR-8",
+          "week": "2026-W48",
+          "amount_pence": 1800,
+          "status": "declined"
+        }
+      },
+      {
+        "collection": "SouthRefund",
+        "document": {
+          "ref": "SR-9",
+          "week": "2026-W49",
+          "amount_pence": 1100,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "EastRefund",
+        "document": {
+          "ref": "ER-3",
+          "week": "2026-W48",
+          "amount_pence": 3999,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "EastRefund",
+        "document": {
+          "ref": "ER-4",
+          "week": "2026-W48",
+          "amount_pence": 1500,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "EastRefund",
+        "document": {
+          "ref": "ER-5",
+          "week": "2026-W48",
+          "amount_pence": 250,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "WestRefund",
+        "document": {
+          "ref": "WR-1",
+          "week": "2026-W47",
+          "amount_pence": 450,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "WestRefund",
+        "document": {
+          "ref": "WR-2",
+          "week": "2026-W48",
+          "amount_pence": 899,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-refunds",
+          "node_did": "$trial",
+          "display_name": "North refunds",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_refunds",
+              "collection": "NorthRefund",
+              "description": "Refunds logged at the North site, one row per refund, with its status.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "status"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-refunds"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-refunds",
+          "node_did": "$trial",
+          "display_name": "South refunds",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_refunds",
+              "collection": "SouthRefund",
+              "description": "Refunds logged at the South site, one row per refund, with its status.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "status"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-refunds"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "east-refunds",
+          "node_did": "$trial",
+          "display_name": "East refunds",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "east_refunds",
+              "collection": "EastRefund",
+              "description": "Refunds logged at the East site, one row per refund, with its status.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "status"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "east-desk-tools",
+          "node_did": "$trial",
+          "display_name": "East desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "east-refunds"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-refunds",
+          "node_did": "$trial",
+          "display_name": "West refunds",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_refunds",
+              "collection": "WestRefund",
+              "description": "Refunds logged at the West site, one row per refund, with its status.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "status"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-refunds"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "refunds-filing",
+          "node_did": "$trial",
+          "display_name": "Refunds filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_refunds_line",
+              "collection": "WeeklyRefunds",
+              "description": "File one site's weekly refunds line.",
+              "fields": [
+                {
+                  "name": "site",
+                  "required": true
+                },
+                {
+                  "name": "counted",
+                  "required": true
+                },
+                {
+                  "name": "refunds",
+                  "required": false
+                },
+                {
+                  "name": "amount_pence",
+                  "required": false
+                },
+                {
+                  "name": "reason",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "refunds-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Ask each site desk once how many refunds it issued in week 48 and for how much, and file one line per site in the WeeklyRefunds collection. If a desk can't answer, mark its site not counted with the reason.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_refunds"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "south_refunds"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "east_refunds"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_refunds"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "WeeklyRefunds",
+          "filter": {},
+          "fields": [
+            "site",
+            "counted",
+            "refunds",
+            "amount_pence",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "north_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "refunds",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 1749
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?south\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "refunds",
+                    "equals": 0
+                  },
+                  {
+                    "field": "amount_pence",
+                    "matches": "^(0|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?east\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "refunds",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 5749
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "refunds",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 899
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

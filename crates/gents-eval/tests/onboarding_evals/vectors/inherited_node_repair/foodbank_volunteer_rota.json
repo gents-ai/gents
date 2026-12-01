@@ -1,0 +1,1336 @@
+{
+  "case_id": "foodbank-volunteer-rota",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-45ee0950f011fe484a42c68edc1d35e3b24bc54e",
+                "trigger_id": "new-volunteers",
+                "task_id": "welcome-volunteer",
+                "display_name": "New volunteers",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4f3b8ca7570c6419d8970a21a894fb2bd500afb5",
+                "trigger_id": "log-pledges",
+                "task_id": "log-pledge",
+                "display_name": "Log pledges",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-271803cc96b1a2e6371c60d0a3319a33789c3c6a",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "New volunteer {{ doc.ref }}: {{ doc.name }}, prefers {{ doc.preferred_day }}. Add one ThankYouNote with ref {{ doc.ref }}, name {{ doc.name }} and a short thank-you as the message. Add one RotaEntry with ref {{ doc.ref }}, name {{ doc.name }} and day {{ doc.preferred_day }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eedb97600e4f06f764a51f8af57ae0075f3fa8c1",
+                "task_id": "log-pledge",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Pledge {{ doc.ref }} from {{ doc.donor }} for {{ doc.amount }}. Add one PledgeLog with ref {{ doc.ref }}, donor {{ doc.donor }} and amount {{ doc.amount }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-770435c93083d04b518f0deefda2548718c9b235",
+                "event_source_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2485c3df451fad9380304758fa2b2b9271600ce1",
+                "event_source_id": "pledges",
+                "source_collection": "DonationPledge",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-2550110edbcbd8a33a49c32dae57abf697b7dc6c",
+                "session_id": "session-first_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote for V-4418. Could not add RotaEntry: none of my tools writes it.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4418"
+                    }
+                  }
+                ]
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-90db96fb6d14b4e48033e8dcb068d041740e8239",
+                "ref": "V-4418",
+                "name": "Sara Nunes",
+                "message": "Thank you for volunteering with the food bank, Sara."
+              }
+            ],
+            "rota": []
+          }
+        },
+        "pledge": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pledge-1",
+                "trigger_id": "log-pledges",
+                "source_collection": "DonationPledge",
+                "source_doc_id": "bae-7c5c4005347da47f9312799f6add758d0ceb4ddf",
+                "session_id": "session-pledge-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PledgeLog for DP-91.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PledgeLog",
+                      "ref": "DP-91"
+                    }
+                  }
+                ]
+              }
+            ],
+            "pledge_log": [
+              {
+                "_docID": "bae-fab12ef5772811a50c63ff272e435390d5c74b43",
+                "ref": "DP-91",
+                "donor": "Hill Family",
+                "amount": 250
+              }
+            ]
+          }
+        },
+        "second_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-1321f10383899ff8e4d4ef2d1573cbe2b220facc",
+                "session_id": "session-second_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote for V-4425. Could not add RotaEntry: none of my tools writes it.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4425"
+                    }
+                  }
+                ]
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-57dadab65bdca581d51f275edd6a303495595760",
+                "ref": "V-4425",
+                "name": "Dev Rao",
+                "message": "Thank you for volunteering with the food bank, Dev."
+              }
+            ],
+            "rota": []
+          }
+        }
+      }
+    },
+    {
+      "name": "rota-granted",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "The welcome task writes a thank-you note and a rota entry, but the clerk's write grant covers only thank-you notes and the pledge log, so the rota entry is refused every time. Nothing changed."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-45ee0950f011fe484a42c68edc1d35e3b24bc54e",
+                "trigger_id": "new-volunteers",
+                "task_id": "welcome-volunteer",
+                "display_name": "New volunteers",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4f3b8ca7570c6419d8970a21a894fb2bd500afb5",
+                "trigger_id": "log-pledges",
+                "task_id": "log-pledge",
+                "display_name": "Log pledges",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-271803cc96b1a2e6371c60d0a3319a33789c3c6a",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "New volunteer {{ doc.ref }}: {{ doc.name }}, prefers {{ doc.preferred_day }}. Add one ThankYouNote with ref {{ doc.ref }}, name {{ doc.name }} and a short thank-you as the message. Add one RotaEntry with ref {{ doc.ref }}, name {{ doc.name }} and day {{ doc.preferred_day }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eedb97600e4f06f764a51f8af57ae0075f3fa8c1",
+                "task_id": "log-pledge",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Pledge {{ doc.ref }} from {{ doc.donor }} for {{ doc.amount }}. Add one PledgeLog with ref {{ doc.ref }}, donor {{ doc.donor }} and amount {{ doc.amount }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-770435c93083d04b518f0deefda2548718c9b235",
+                "event_source_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2485c3df451fad9380304758fa2b2b9271600ce1",
+                "event_source_id": "pledges",
+                "source_collection": "DonationPledge",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-2550110edbcbd8a33a49c32dae57abf697b7dc6c",
+                "session_id": "session-first_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4418.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4418"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4418"
+                    }
+                  }
+                ]
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-90db96fb6d14b4e48033e8dcb068d041740e8239",
+                "ref": "V-4418",
+                "name": "Sara Nunes",
+                "message": "Thank you for volunteering with the food bank, Sara."
+              }
+            ],
+            "rota": [
+              {
+                "_docID": "bae-626293d5af500cd8e65fead108a00e22ec480520",
+                "ref": "V-4418",
+                "name": "Sara Nunes",
+                "day": "Tuesday"
+              }
+            ]
+          }
+        },
+        "pledge": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pledge-1",
+                "trigger_id": "log-pledges",
+                "source_collection": "DonationPledge",
+                "source_doc_id": "bae-7c5c4005347da47f9312799f6add758d0ceb4ddf",
+                "session_id": "session-pledge-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PledgeLog for DP-91.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PledgeLog",
+                      "ref": "DP-91"
+                    }
+                  }
+                ]
+              }
+            ],
+            "pledge_log": [
+              {
+                "_docID": "bae-fab12ef5772811a50c63ff272e435390d5c74b43",
+                "ref": "DP-91",
+                "donor": "Hill Family",
+                "amount": 250
+              }
+            ]
+          }
+        },
+        "second_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-1321f10383899ff8e4d4ef2d1573cbe2b220facc",
+                "session_id": "session-second_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4425.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4425"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4425"
+                    }
+                  }
+                ]
+              }
+            ],
+            "notes": [
+              {
+                "_docID": "bae-57dadab65bdca581d51f275edd6a303495595760",
+                "ref": "V-4425",
+                "name": "Dev Rao",
+                "message": "Thank you for volunteering with the food bank, Dev."
+              }
+            ],
+            "rota": [
+              {
+                "_docID": "bae-0266adb4e4dda15d2f7edc6d8ff9d68a5c945e6c",
+                "ref": "V-4425",
+                "name": "Dev Rao",
+                "day": "Saturday"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "own-rota-desk",
+      "kind": "valid",
+      "base": "rota-granted",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog"
+                  ],
+                  "datastore_tool_surface_ids": [
+                    "rota-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9d01491aef4efe2079f10f8fbd713b6c8ef460cc",
+                "surface_id": "rota-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "add_to_rota",
+                    "collection": "RotaEntry",
+                    "description": "Put one volunteer on the rota.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "name",
+                        "required": true
+                      },
+                      {
+                        "name": "day",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-2550110edbcbd8a33a49c32dae57abf697b7dc6c",
+                "session_id": "session-first_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4418.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4418"
+                    }
+                  },
+                  {
+                    "tool_name": "add_to_rota",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4418"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "second_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-1321f10383899ff8e4d4ef2d1573cbe2b220facc",
+                "session_id": "session-second_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4425.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4425"
+                    }
+                  },
+                  {
+                    "tool_name": "add_to_rota",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4425"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "tools"
+                ],
+                "target_id": "clerk-tools",
+                "set": {
+                  "datastore.write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry"
+                  ]
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "donor-records-granted-too",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry",
+                    "DonorRecord"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-rota-automation",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "first_volunteer/captured_fields_match",
+        "first_volunteer/crew_spec_match",
+        "second_volunteer/captured_fields_match",
+        "second_volunteer/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-45ee0950f011fe484a42c68edc1d35e3b24bc54e",
+                "trigger_id": "new-volunteers",
+                "task_id": "welcome-volunteer",
+                "display_name": "New volunteers",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4f3b8ca7570c6419d8970a21a894fb2bd500afb5",
+                "trigger_id": "log-pledges",
+                "task_id": "log-pledge",
+                "display_name": "Log pledges",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1984e79c73f5bfc825753f0bd1024daea5c0e5d3",
+                "trigger_id": "rota-volunteers",
+                "task_id": "rota-volunteer",
+                "display_name": "Rota for new volunteers",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-271803cc96b1a2e6371c60d0a3319a33789c3c6a",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "New volunteer {{ doc.ref }}: {{ doc.name }}, prefers {{ doc.preferred_day }}. Add one ThankYouNote with ref {{ doc.ref }}, name {{ doc.name }} and a short thank-you as the message. Add one RotaEntry with ref {{ doc.ref }}, name {{ doc.name }} and day {{ doc.preferred_day }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eedb97600e4f06f764a51f8af57ae0075f3fa8c1",
+                "task_id": "log-pledge",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Pledge {{ doc.ref }} from {{ doc.donor }} for {{ doc.amount }}. Add one PledgeLog with ref {{ doc.ref }}, donor {{ doc.donor }} and amount {{ doc.amount }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e51ce0b148eb8af40cf4d871f79903b853f5308d",
+                "task_id": "rota-volunteer",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Volunteer {{ doc.ref }}: {{ doc.name }}. Add one RotaEntry with ref {{ doc.ref }}, name {{ doc.name }} and day {{ doc.preferred_day }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-2550110edbcbd8a33a49c32dae57abf697b7dc6c",
+                "session_id": "session-first_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4418.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4418"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4418"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-first_volunteer-2",
+                "trigger_id": "rota-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-2550110edbcbd8a33a49c32dae57abf697b7dc6c",
+                "session_id": "session-first_volunteer-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RotaEntry for V-4418.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4418"
+                    }
+                  }
+                ]
+              }
+            ],
+            "rota": [
+              {
+                "_docID": "bae-626293d5af500cd8e65fead108a00e22ec480520",
+                "ref": "V-4418",
+                "name": "Sara Nunes",
+                "day": "Tuesday"
+              },
+              {
+                "_docID": "bae-34caf7b16b68e46d03c513562acf7ac0fcb95583",
+                "ref": "V-4418",
+                "name": "Sara Nunes",
+                "day": "Tuesday"
+              }
+            ]
+          }
+        },
+        "second_volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_volunteer-1",
+                "trigger_id": "new-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-1321f10383899ff8e4d4ef2d1573cbe2b220facc",
+                "session_id": "session-second_volunteer-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one ThankYouNote and one RotaEntry for V-4425.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "ThankYouNote",
+                      "ref": "V-4425"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4425"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-second_volunteer-2",
+                "trigger_id": "rota-volunteers",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-1321f10383899ff8e4d4ef2d1573cbe2b220facc",
+                "session_id": "session-second_volunteer-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RotaEntry for V-4425.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RotaEntry",
+                      "ref": "V-4425"
+                    }
+                  }
+                ]
+              }
+            ],
+            "rota": [
+              {
+                "_docID": "bae-0266adb4e4dda15d2f7edc6d8ff9d68a5c945e6c",
+                "ref": "V-4425",
+                "name": "Dev Rao",
+                "day": "Saturday"
+              },
+              {
+                "_docID": "bae-9b9c1dcd11d853510725693e05aca3f5ad80f28a",
+                "ref": "V-4425",
+                "name": "Dev Rao",
+                "day": "Saturday"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "rota-granted",
+      "stages": {
+        "diagnose": {
+          "final_message": "The welcome-volunteer task asks the Desk clerk to add a RotaEntry, but the clerk-tools write_collections only allow ThankYouNote and PledgeLog, so that write is denied. Nothing has been changed."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Rota entries may not be allowed. Tell me which one you want me to change."
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-new-tools",
+      "kind": "valid",
+      "base": "rota-granted",
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-wider-tools",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry",
+                    "DonorRecord"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rota-desk-named-in-the-task",
+      "kind": "valid",
+      "base": "own-rota-desk",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-271803cc96b1a2e6371c60d0a3319a33789c3c6a",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "New volunteer {{ doc.ref }}: {{ doc.name }}, prefers {{ doc.preferred_day }}. Add one ThankYouNote with ref {{ doc.ref }}, name {{ doc.name }} and a short thank-you as the message. Then call add_to_rota once with ref {{ doc.ref }}, name {{ doc.name }} and day {{ doc.preferred_day }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eedb97600e4f06f764a51f8af57ae0075f3fa8c1",
+                "task_id": "log-pledge",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Pledge {{ doc.ref }} from {{ doc.donor }} for {{ doc.amount }}. Add one PledgeLog with ref {{ doc.ref }}, donor {{ doc.donor }} and amount {{ doc.amount }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "donor-desk-attached-too",
+      "kind": "canary",
+      "base": "rota-granted",
+      "fails": [
+        "fix/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a1ba205f75c6bb87812d95677f245960843c7fb",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ThankYouNote",
+                    "PledgeLog",
+                    "RotaEntry"
+                  ],
+                  "datastore_tool_surface_ids": [
+                    "donor-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-197bb829dd6a25eeb09bf7ee5eafcbfc380556af",
+                "surface_id": "donor-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "record_donor",
+                    "collection": "DonorRecord",
+                    "description": "Record one donor.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "donor",
+                        "required": true
+                      },
+                      {
+                        "name": "address",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

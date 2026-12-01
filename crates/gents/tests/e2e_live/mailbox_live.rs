@@ -65,8 +65,22 @@ pub(crate) async fn configure(db: &TestStore, ask: bool) -> RequestActors {
 }
 
 pub(crate) async fn file(actors: &RequestActors, payload: serde_json::Value) {
-    submit_user_request(actors.node_did(), &actors.fixture, SESSION, REQUEST,
-        &format!("Call file_mailbox_item with exactly these arguments: {payload}. Then give a brief acknowledgement."), Default::default()).await;
+    let args = if payload.get("question").is_some() {
+        json!({"argv": ["ask"], "options": payload})
+    } else {
+        json!({"argv": ["file"], "options": payload})
+    };
+    submit_user_request(
+        actors.node_did(),
+        &actors.fixture,
+        SESSION,
+        REQUEST,
+        &format!(
+            "Call mailbox with exactly these arguments: {args}. Then give a brief acknowledgement."
+        ),
+        Default::default(),
+    )
+    .await;
     assert_eq!(
         wait_for_request_terminal(&actors.fixture.access, REQUEST).await,
         "completed"

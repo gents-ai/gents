@@ -486,21 +486,22 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
         name: "accepted-arguments-exact".into(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
         composition: gents_automation::lifecycle_hooks::composition(),
         ..Default::default()
     })
     .await
     .expect("publish first accepted spawn");
     let node = admitted.node.clone();
-    let second_arguments = serde_json::json!({"agent": "child", "prompt": "second"});
+    let second_arguments =
+        serde_json::json!({"argv": ["new", "child"], "options": {"prompt": "second"}});
     let second = publish_accepted_on_claimed_request(
         node.clone(),
         &mut owner,
         &admitted.node_did,
         AcceptedFixtureCall {
             turn: 1,
-            tool_name: gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+            tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME,
             tool_call_id: "bridge-second",
             arguments: second_arguments.clone(),
             await_mode: AwaitMode::Background,
@@ -613,7 +614,7 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         serde_json::from_str::<Value>(&accepted[&first_doc]).unwrap(),
-        serde_json::json!({"agent": owner.request().agent_did, "prompt": "work"})
+        serde_json::json!({"argv": ["new", owner.request().agent_did], "options": {"prompt": "work"}})
     );
     assert_eq!(
         serde_json::from_str::<Value>(&accepted[&second_doc]).unwrap(),
@@ -648,14 +649,14 @@ async fn list_processes_skip_publishes_canonical_tool_result() {
         .await;
     let session_id = hook.session_id().await.unwrap();
     bind_interruptible_request(&hook, "request-control-result", &session_id).await;
-    accept_hook_tool_call(&hook, "list-call", "list_processes", "{}", None).await;
+    accept_hook_tool_call(&hook, "list-call", "process", r#"{"argv":["list"]}"#, None).await;
 
     assert!(matches!(
         hook.on_tool_call(
-            "list_processes",
+            "process",
             None,
             "list-call",
-            "{}",
+            r#"{"argv":["list"]}"#,
             &gents_loop::tool::ToolCallEnvelope::default()
         )
         .await,
@@ -703,23 +704,24 @@ async fn wait_and_cancel_process_skip_publish_canonical_tool_results() {
     let cases = [
         (
             "wait-call",
-            "wait_process",
-            r#"{"tool_call_id":"missing-background-handle"}"#.to_string(),
+            "process",
+            r#"{"argv":["wait","missing-background-handle"]}"#.to_string(),
         ),
         (
             "cancel-call",
-            "cancel_process",
-            r#"{"tool_call_id":"missing-background-handle"}"#.to_string(),
+            "process",
+            r#"{"argv":["cancel","missing-background-handle"]}"#.to_string(),
         ),
         (
             "wait-long-call",
-            "wait_process",
-            serde_json::json!({ "tool_call_id": long_handle }).to_string(),
+            "process",
+            serde_json::json!({ "argv": ["wait", long_handle] }).to_string(),
         ),
         (
             "spawn-long-call",
-            "spawn_process",
-            serde_json::json!({ "tool_name": long_disallowed_tool, "args": {} }).to_string(),
+            "process",
+            serde_json::json!({ "argv": ["spawn", long_disallowed_tool], "options": { "arguments": {} } })
+                .to_string(),
         ),
     ];
     let mut skipped = Vec::new();

@@ -145,7 +145,9 @@ pub async fn refuse_other_version_schema(
     let validated = crate::schema::catalog::validate_existing_schema(&node, ids).await;
     let shutdown = node.shutdown().await;
     drop(node);
-    super::home::wait_for_engine_release(data_path).await;
+    if let Err(error) = super::home::wait_for_engine_release(data_path).await {
+        tracing::warn!(%error, data_dir = %data_path.display(), "waiting for the storage engine to release the data directory failed");
+    }
     shutdown.map_err(opened)?;
     validated.map_err(|source| match incompatible_store(&source, data_path) {
         Some(store) => StorageBackendError::Incompatible(store),

@@ -523,6 +523,15 @@ pub(super) mod tests {
             reason.contains("built-in default"),
             "must name the default provenance: {reason}"
         );
+        assert!(
+            !reason.contains("AgentBuilder"),
+            "must not leak Rust internals: {reason}"
+        );
+        assert!(
+            reason.contains("InferenceExecution")
+                && reason.contains(r#"config ["help","execution"]"#),
+            "must point to InferenceExecution via config: {reason}"
+        );
     }
 
     #[derive(Clone)]

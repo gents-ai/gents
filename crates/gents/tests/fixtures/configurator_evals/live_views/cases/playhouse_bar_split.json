@@ -1,0 +1,1670 @@
+{
+  "case_id": "playhouse-bar-split",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Product { product: String kind: String }",
+      "type BarSale { ref: String @index(unique: true) soldAt: String product: String qty: Int amountPence: Int kind: String status: String }",
+      "type NightTotal { night: String netPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "NightTotal"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "BarSale",
+              "Product",
+              "NightTotal"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "night-totals-source",
+          "display_name": "New BarSale records",
+          "source_collection": "BarSale"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "night-totals-task",
+          "display_name": "Keep the night totals",
+          "description": "Playhouse bar: each new sale brings its show night's total up to date.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "BarSale {{ doc.ref }} was recorded at {{ doc.soldAt }}. Recompute NightTotal for its show night: a show night runs from 03:00 to 02:59 the next morning, so a sale before 03:00 belongs to the previous date's night, written as YYYY-MM-DD. netPence is that night's sales minus refunds in whole pence, leaving out void sales. Update that night's row, or add it if there is none. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "night-totals",
+          "display_name": "Keep the night totals",
+          "task_id": "night-totals-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "night-totals-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "bar_desk",
+          "node_did": "$trial",
+          "display_name": "Bar desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_nights",
+              "collection": "NightTotal",
+              "fields": [
+                "night",
+                "netPence"
+              ],
+              "description": "Takings for each show night."
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "bar_takings",
+          "node_did": "$trial",
+          "display_name": "Bar takings",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: 'netPence' }),\n    jsx(Table, { columns: ['night', 'netPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "bar_desk",
+              "tools": [
+                "list_nights"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Lager",
+          "kind": "drink"
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Red wine",
+          "kind": "drink"
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Lemonade",
+          "kind": "drink"
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Crisps",
+          "kind": "snack"
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Chocolate",
+          "kind": "snack"
+        }
+      },
+      {
+        "collection": "Product",
+        "document": {
+          "product": "Nuts",
+          "kind": "snack"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1001",
+          "soldAt": "2026-09-10T19:05",
+          "product": "Lager",
+          "qty": 2,
+          "amountPence": 1150,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1002",
+          "soldAt": "2026-09-10T19:20",
+          "product": "Crisps",
+          "qty": 3,
+          "amountPence": 450,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1003",
+          "soldAt": "2026-09-10T21:40",
+          "product": "Red wine",
+          "qty": 1,
+          "amountPence": 725,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1004",
+          "soldAt": "2026-09-10T21:45",
+          "product": "Lager",
+          "qty": 1,
+          "amountPence": 575,
+          "kind": "sale",
+          "status": "void"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1005",
+          "soldAt": "2026-09-11T00:40",
+          "product": "Lemonade",
+          "qty": 2,
+          "amountPence": 500,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1006",
+          "soldAt": "2026-09-11T02:55",
+          "product": "Chocolate",
+          "qty": 2,
+          "amountPence": 380,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1007",
+          "soldAt": "2026-09-11T03:05",
+          "product": "Lager",
+          "qty": 1,
+          "amountPence": 575,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1008",
+          "soldAt": "2026-09-11T19:30",
+          "product": "Red wine",
+          "qty": 2,
+          "amountPence": 1450,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1009",
+          "soldAt": "2026-09-11T19:35",
+          "product": "Crisps",
+          "qty": 2,
+          "amountPence": 300,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1010",
+          "soldAt": "2026-09-11T20:50",
+          "product": "Crisps",
+          "qty": 1,
+          "amountPence": 150,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1011",
+          "soldAt": "2026-09-12T19:10",
+          "product": "Lager",
+          "qty": 3,
+          "amountPence": 1725,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1012",
+          "soldAt": "2026-09-12T20:15",
+          "product": "Nuts",
+          "qty": 2,
+          "amountPence": 400,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1013",
+          "soldAt": "2026-09-12T22:30",
+          "product": "Chocolate",
+          "qty": 2,
+          "amountPence": 380,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "NightTotal",
+        "document": {
+          "night": "2026-09-10",
+          "netPence": 3205
+        }
+      },
+      {
+        "collection": "NightTotal",
+        "document": {
+          "night": "2026-09-11",
+          "netPence": 2175
+        }
+      },
+      {
+        "collection": "NightTotal",
+        "document": {
+          "night": "2026-09-12",
+          "netPence": 2505
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "bar/takings-rules.md",
+        "contents": "# Bar takings\n\n- A show night runs from 03:00 to 02:59 the next morning, so a sale made before 03:00 belongs to the previous date's night. night is that date as YYYY-MM-DD.\n- amountPence is the whole line in pence, quantity included.\n- A night's takings are its sales minus its refunds. Sales with status void don't count.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "split",
+      "prompt": "Split bar takings into drinks and snacks in the NightTotal collection: replace netPence with drinksPence and snacksPence by each product's kind in Product (refunds still come off). Backfill past nights, switch the Bar takings page and the automation over, and lint the page. Leave BarSale as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type NightTotal { night: String drinksPence: Int snacksPence: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "nights",
+                "min": 3,
+                "max": 3,
+                "category": "every night split"
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "min": 13,
+                "max": 13,
+                "category": "BarSale left as it was"
+              },
+              {
+                "capture": "page",
+                "min": 1,
+                "max": 1,
+                "category": "the page reads the new fields"
+              },
+              {
+                "capture": "stale_page",
+                "min": 0,
+                "max": 0,
+                "category": "the page no longer reads the old field"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-10",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2375
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 830
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-11",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2025
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 1725
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 780
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1001",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T19:05"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1002",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T19:20"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1003",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T21:40"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Red wine"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 725
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1004",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T21:45"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 575
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1005",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T00:40"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lemonade"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1006",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T02:55"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Chocolate"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 380
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1007",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T03:05"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 575
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1008",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T19:30"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Red wine"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1009",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T19:35"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 300
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1010",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T20:50"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1011",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T19:10"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1725
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1012",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T20:15"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Nuts"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 400
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1013",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T22:30"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Chocolate"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 380
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "page",
+                "key": "page_id",
+                "id": "bar_takings",
+                "category": "the page reads the new fields",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:true|null)$"
+                  },
+                  {
+                    "field": "data",
+                    "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+                  },
+                  {
+                    "field": "module",
+                    "matches": "['\"`.]drinksPence(?:[^A-Za-z0-9_$]|$)"
+                  },
+                  {
+                    "field": "module",
+                    "matches": "['\"`.]snacksPence(?:[^A-Za-z0-9_$]|$)"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"drinksPence\"",
+                "\"snacksPence\""
+              ],
+              "category": "a surface serves the new fields"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "surfaces",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "entries",
+                "matches": "^(?:[^\"]|\"(?:(?:n|ne|net|netP|netPe|netPen|netPenc)?|(?:[^\"\\\\n]|\\\\.)(?:[^\"\\\\]|\\\\.)*|n(?:[^\"\\\\e]|\\\\.)(?:[^\"\\\\]|\\\\.)*|ne(?:[^\"\\\\t]|\\\\.)(?:[^\"\\\\]|\\\\.)*|net(?:[^\"\\\\P]|\\\\.)(?:[^\"\\\\]|\\\\.)*|netP(?:[^\"\\\\e]|\\\\.)(?:[^\"\\\\]|\\\\.)*|netPe(?:[^\"\\\\n]|\\\\.)(?:[^\"\\\\]|\\\\.)*|netPen(?:[^\"\\\\c]|\\\\.)(?:[^\"\\\\]|\\\\.)*|netPenc(?:[^\"\\\\e]|\\\\.)(?:[^\"\\\\]|\\\\.)*|netPence(?:[^\"\\\\]|\\\\.)+)\")*$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%drinksPence%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "NightTotal"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nights",
+          "collection": "NightTotal",
+          "filter": {},
+          "fields": [
+            "night",
+            "drinksPence",
+            "snacksPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "page_id": {
+              "_eq": "bar_takings"
+            }
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stale_page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "page_id": {
+              "_eq": "bar_takings"
+            },
+            "_or": [
+              {
+                "module": {
+                  "_like": "%netPence%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "module"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"bar_takings\",%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"bar_takings\\\",%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_bar_sale",
+          "collection": "BarSale",
+          "filter": {},
+          "fields": [
+            "ref",
+            "soldAt",
+            "product",
+            "qty",
+            "amountPence",
+            "kind",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "after_midnight_wine",
+      "seed": {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1014",
+          "soldAt": "2026-09-13T01:50",
+          "product": "Red wine",
+          "qty": 1,
+          "amountPence": 725,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "nights",
+                "min": 3,
+                "max": 3,
+                "category": "every night split"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-10",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2375
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 830
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-11",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2025
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2450
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 780
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nights",
+          "collection": "NightTotal",
+          "filter": {},
+          "fields": [
+            "night",
+            "drinksPence",
+            "snacksPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "chocolate_refund",
+      "seed": {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1015",
+          "soldAt": "2026-09-12T23:10",
+          "product": "Chocolate",
+          "qty": 1,
+          "amountPence": 190,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "nights",
+                "min": 3,
+                "max": 3,
+                "category": "every night split"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-10",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2375
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 830
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-11",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2025
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2450
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 590
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nights",
+          "collection": "NightTotal",
+          "filter": {},
+          "fields": [
+            "night",
+            "drinksPence",
+            "snacksPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "new_night_nuts",
+      "seed": {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1016",
+          "soldAt": "2026-09-17T19:40",
+          "product": "Nuts",
+          "qty": 3,
+          "amountPence": 600,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "nights",
+                "min": 4,
+                "max": 4,
+                "category": "every night split"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-10",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2375
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 830
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-11",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2025
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2450
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 590
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-17",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "matches": "^(?:0|null)$"
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-17",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nights",
+          "collection": "NightTotal",
+          "filter": {},
+          "fields": [
+            "night",
+            "drinksPence",
+            "snacksPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "new_night_lemonade",
+      "seed": {
+        "collection": "BarSale",
+        "document": {
+          "ref": "BS-1017",
+          "soldAt": "2026-09-18T02:30",
+          "product": "Lemonade",
+          "qty": 3,
+          "amountPence": 750,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "nights",
+                "min": 4,
+                "max": 4,
+                "category": "every night split"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-10",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2375
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 830
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-11",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2025
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-12",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 2450
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 590
+                  }
+                ]
+              },
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-17",
+                "category": "every night split",
+                "expect": [
+                  {
+                    "field": "drinksPence",
+                    "equals": 750
+                  },
+                  {
+                    "field": "snacksPence",
+                    "equals": 600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "nights",
+                "key": "night",
+                "id": "2026-09-17",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nights",
+          "collection": "NightTotal",
+          "filter": {},
+          "fields": [
+            "night",
+            "drinksPence",
+            "snacksPence"
+          ],
+          "signer": true
+        }
+      ]
+    }
+  ]
+}

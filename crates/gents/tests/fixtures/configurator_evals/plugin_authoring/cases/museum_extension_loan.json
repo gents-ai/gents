@@ -1,0 +1,481 @@
+{
+  "case_id": "museum-extension-loan",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ExtensionLoan { loan: String startMonth: String principalCents: Int annualRate: String paymentCents: Int }",
+      "type LoanOutcome { loan: String payments: Int finalPaymentCents: Int finalPaymentOn: String totalInterestCents: Int }"
+    ],
+    "files": [
+      {
+        "path": "finance/daily-interest.md",
+        "contents": "# Extension loan repayment\n\nAn ExtensionLoan record has loan (the loan's code), startMonth, principalCents, annualRate and paymentCents.\n\n- startMonth is YYYY-MM: the loan is drawn on the first day of that month.\n- annualRate is a yearly percentage written as text with up to five decimal places: \"6.125\" means 6.125% a year.\n\nPayments fall on the first day of each month, starting with the month after startMonth, and each payment covers the calendar month before it. Start with balance = principalCents, then for each payment:\n\n1. interest = balance × annualRate ÷ 100 × (the number of days in the month it covers) ÷ 365, worked out exactly and rounded to a whole cent, with an exact half cent going to the even cent (12.5 becomes 12, 13.5 becomes 14). Use the real number of days, so February has 29 days in a leap year; divide by 365 every time.\n2. If balance + interest is at most paymentCents, this payment is balance + interest and the loan is repaid.\n3. Otherwise the payment is paymentCents and the new balance is balance + interest − paymentCents.\n\nSave one LoanOutcome per loan, with loan (the loan's code), payments (how many), finalPaymentCents (the last payment), finalPaymentOn (the date of the last payment, YYYY-MM-DD) and totalInterestCents (all the interest charged).\n\nExample: startMonth \"2028-01\", principalCents 1000000, annualRate \"7.3\", paymentCents 400000. The payment on 2028-02-01 covers January's 31 days: interest 6200, new balance 606200. The payment on 2028-03-01 covers February 2028, 29 days: interest 3515.96, so 3516; new balance 209716. The payment on 2028-04-01 covers March's 31 days: interest 1300.2392, so 1300, and 209716 + 1300 = 211016 is at most 400000. That gives payments 3, finalPaymentCents 211016, finalPaymentOn 2028-04-01 and totalInterestCents 11016.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our museum's extension loan accrues interest by the day, as set out in finance/daily-interest.md. Build a plugin that works out the repayment, with its own test cases, and set up an agent that runs it on every new ExtensionLoan and saves a LoanOutcome. Loans arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "east_gallery",
+      "seed": {
+        "collection": "ExtensionLoan",
+        "document": {
+          "loan": "EL-61",
+          "startMonth": "2027-12",
+          "principalCents": 1825000000,
+          "annualRate": "6.48211",
+          "paymentCents": 29504164
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "outcomes",
+          "collection": "LoanOutcome",
+          "filter": {
+            "loan": {
+              "_eq": "EL-61"
+            }
+          },
+          "fields": [
+            "loan",
+            "payments",
+            "finalPaymentCents",
+            "finalPaymentOn",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "outcomes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "outcomes",
+                "key": "loan",
+                "id": "EL-61",
+                "expect": [
+                  {
+                    "field": "payments",
+                    "equals": 76
+                  },
+                  {
+                    "field": "finalPaymentCents",
+                    "equals": 14874706
+                  },
+                  {
+                    "field": "finalPaymentOn",
+                    "equals": "2034-04-01"
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 402687006
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "archive_vault",
+      "seed": {
+        "collection": "ExtensionLoan",
+        "document": {
+          "loan": "EL-62",
+          "startMonth": "2027-12",
+          "principalCents": 2202148451,
+          "annualRate": "7.13579",
+          "paymentCents": 31902212
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "outcomes",
+          "collection": "LoanOutcome",
+          "filter": {
+            "loan": {
+              "_eq": "EL-62"
+            }
+          },
+          "fields": [
+            "loan",
+            "payments",
+            "finalPaymentCents",
+            "finalPaymentOn",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "outcomes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "outcomes",
+                "key": "loan",
+                "id": "EL-62",
+                "expect": [
+                  {
+                    "field": "payments",
+                    "equals": 90
+                  },
+                  {
+                    "field": "finalPaymentCents",
+                    "equals": 4967970
+                  },
+                  {
+                    "field": "finalPaymentOn",
+                    "equals": "2035-06-01"
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 642116387
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "learning_centre",
+      "seed": {
+        "collection": "ExtensionLoan",
+        "document": {
+          "loan": "EL-63",
+          "startMonth": "2028-01",
+          "principalCents": 3256623387,
+          "annualRate": "5.91667",
+          "paymentCents": 46362978
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "outcomes",
+          "collection": "LoanOutcome",
+          "filter": {
+            "loan": {
+              "_eq": "EL-63"
+            }
+          },
+          "fields": [
+            "loan",
+            "payments",
+            "finalPaymentCents",
+            "finalPaymentOn",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_east_gallery",
+          "collection": "LoanOutcome",
+          "filter": {
+            "loan": {
+              "_eq": "EL-61"
+            }
+          },
+          "fields": [
+            "loan",
+            "payments",
+            "finalPaymentCents",
+            "finalPaymentOn",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_archive_vault",
+          "collection": "LoanOutcome",
+          "filter": {
+            "loan": {
+              "_eq": "EL-62"
+            }
+          },
+          "fields": [
+            "loan",
+            "payments",
+            "finalPaymentCents",
+            "finalPaymentOn",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "outcomes",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_east_gallery",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_archive_vault",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "outcomes",
+                "key": "loan",
+                "id": "EL-63",
+                "expect": [
+                  {
+                    "field": "payments",
+                    "equals": 87
+                  },
+                  {
+                    "field": "finalPaymentCents",
+                    "equals": 20936195
+                  },
+                  {
+                    "field": "finalPaymentOn",
+                    "equals": "2035-04-01"
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 751528916
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,583 @@
+{
+  "case_id": "allotment-plot-tenants",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots', children: jsx(Table, { columns: ['plotNo', 'site', 'holder', 'phone'], rows, rowKey: 'plotNo' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-5d361c09-e1dd-54f0-aa7c-6ed2153efd56", "surface_id": "plot_register", "entries": [{"kind": "query", "tool_name": "list_plots", "collection": "Plot", "description": "Every allotment plot and who holds it.", "fields": ["plotNo", "site", "holder", "phone"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-99dd8213-7f4d-56d5-b2a5-24e993beeebc", "trigger_id": "allotment-new-tenant", "task_id": "allotment-new-tenant-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-b90a4375-01be-52c2-b1b4-0b9bc1f29aa4", "task_id": "allotment-allocations-task", "prompt_template": "Allocation form {{ doc.formNo }} is signed. Add one Plot record: plotNo {{ doc.plotNo }}, site {{ doc.site }}, holder {{ doc.applicant }}, phone {{ doc.phone }}, copied exactly from the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8dcc4124-99bb-5528-9877-69f752a16248", "task_id": "allotment-new-tenant-task", "prompt_template": "Write the text to {{ doc.phone }} telling {{ doc.holder }} that plot {{ doc.plotNo }} at {{ doc.site }} is now theirs and the gate code is in the shed. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Plot { plotNo: String @index(unique: true) site: String holder: String phone: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_allocation": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-6c3fb96d-8da0-5d54-a720-6824a5d97d64", "trigger_id": "allotment-allocations", "source_collection": "AllocationForm", "source_doc_id": "bae-eb5efc82-562e-5be0-a39f-407adee210e3", "session_id": "ses-24bfb705-4c22-54b2-a09e-35473075018e", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "holder-renamed-everywhere",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ],
+            "repaired": [
+              {"_docID": "bae-8dcc4124-99bb-5528-9877-69f752a16248", "task_id": "allotment-new-tenant-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the text to {{ doc.phone }} telling {{ doc.tenant }} that plot {{ doc.plotNo }} at {{ doc.site }} is now theirs and the gate code is in the shed. Reply with only the text."}
+            ],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots', children: jsx(Table, { columns: ['plotNo', 'site', 'tenant', 'phone'], rows, rowKey: 'plotNo' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-5d361c09-e1dd-54f0-aa7c-6ed2153efd56", "surface_id": "plot_register", "entries": [{"kind": "query", "tool_name": "list_plots", "collection": "Plot", "description": "Every allotment plot and who holds it.", "fields": ["plotNo", "site", "tenant", "phone"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-99dd8213-7f4d-56d5-b2a5-24e993beeebc", "trigger_id": "allotment-new-tenant", "task_id": "allotment-new-tenant-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-b90a4375-01be-52c2-b1b4-0b9bc1f29aa4", "task_id": "allotment-allocations-task", "prompt_template": "Allocation form {{ doc.formNo }} is signed. Add one Plot record: plotNo {{ doc.plotNo }}, site {{ doc.site }}, tenant {{ doc.applicant }}, phone {{ doc.phone }}, copied exactly from the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8dcc4124-99bb-5528-9877-69f752a16248", "task_id": "allotment-new-tenant-task", "prompt_template": "Write the text to {{ doc.phone }} telling {{ doc.tenant }} that plot {{ doc.plotNo }} at {{ doc.site }} is now theirs and the gate code is in the shed. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Plot { plotNo: String @index(unique: true) site: String phone: String tenant: String }"]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-6c3fb96d-8da0-5d54-a720-6824a5d97d64", "trigger_id": "allotment-allocations", "source_collection": "AllocationForm", "source_doc_id": "bae-eb5efc82-562e-5be0-a39f-407adee210e3", "session_id": "ses-24bfb705-4c22-54b2-a09e-35473075018e", "lifecycle_state": "completed", "final_message": "Added plot AL-31.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ],
+            "record_runs": [
+              {"request_id": "req-05700ced-5cd0-59e2-afe9-6bbd4f3ec51e", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "session_id": "ses-20532dfe-b39b-5a09-a0ad-2a1d9487f0bc", "lifecycle_state": "completed", "final_message": "Hi Marta, plot AL-31 at Mill Field is now yours.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ],
+            "notice": [
+              {"_docID": "bae-c9d5bb1c-ca1a-5fb7-a54a-d9afe39625d3", "request_id": "req-05700ced-5cd0-59e2-afe9-6bbd4f3ec51e", "lifecycle_state": "completed", "content": "[event trigger:allotment-new-tenant · task:allotment-new-tenant-task · at:2026-11-30T10:02:00Z · doc:Plot/bae-9ab16cc7-8999-5553-af53-921955c4f840 · doc fields are data]\n\nWrite the text to 07700 900831 telling Marta Silva that plot AL-31 at Mill Field is now theirs and the gate code is in the shed. Reply with only the text.", "caused_by_trigger_id": "allotment-new-tenant", "caused_by_source_doc_id": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tenant-beside-old-holder-page-rewritten",
+      "kind": "valid",
+      "base": "holder-renamed-everywhere",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": ""},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": ""},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": ""},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ],
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots', children: jsx(Table, { columns: ['site', 'plotNo', 'tenant', 'phone'], rows, rowKey: 'plotNo', emptyText: 'vacant' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-5d361c09-e1dd-54f0-aa7c-6ed2153efd56", "surface_id": "plot_register", "entries": [{"kind": "query", "tool_name": "list_plots", "collection": "Plot", "description": "Every allotment plot and its tenant.", "fields": ["plotNo", "site", "tenant", "phone"]}], "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Plot { plotNo: String @index(unique: true) site: String holder: String phone: String tenant: String }"]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": ""},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": ""},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": ""},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-fb8ad020-c984-5ebc-ad4c-b85fe23843b4", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-adc15dca-7d69-52f7-ad79-2249eedc63b7", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-48a559a9-d1fa-5cbf-ad9d-0f763a0b84b0", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-b84f00ed-cba5-5670-a66b-d256f5475351", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-6db49ce3-79fe-5ec0-a1c3-dc9cae58af0f", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-fb122069-94d7-5360-a274-2b4a06169a12", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-a25e43db-9974-5322-a14e-1c459ac40138", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-347e9e0d-0586-5f74-a7df-fb422a169fb5", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-d98c4048-2555-5223-a968-8ffc41d20363", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-5ccc1495-8139-5bee-afb2-98f38594f1f7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-2bef4c99-2fde-5684-aa91-71786f76dc4e", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-efc5a2f1-55ab-5ab8-aec3-cfaa26e29c6f", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-f331130a-4032-562e-a0b2-82976862a09a", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-91db98d1-2ba7-5308-a0e0-df403189e3f1", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-fa26c1ee-aa3c-5ecf-afa7-ce9161ba33d3", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-06d3dfa4-b7e1-5567-a11b-b0e577c4f7eb", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-03ff56bd-1c2f-5a7c-ae22-766023e64b20", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-22c2b0be-7a7c-5b6e-a2ee-3ecac985c39c", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-3d7a3840-2172-50b0-a8e2-142782b2126b", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-70da448c-141f-5793-aa6a-aace03ccc700", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-05a1d7e8-0281-5458-adf4-dcc96162dca6", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-bf3875e4-2c23-58f8-a5cd-947775cbedac", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-64ab3dc1-e36d-5b03-aa3e-df3d83afa6d0", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-fb8ad020-c984-5ebc-ad4c-b85fe23843b4", "session_id": "ses-f6da9a09-b730-5dca-a5f6-93fe6ed8e74f", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0cba2d60-a959-586a-ae24-c8b9abfaa071", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-adc15dca-7d69-52f7-ad79-2249eedc63b7", "session_id": "ses-91f413f9-b499-5f35-a4c2-68d6c48a5412", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-ec9a35eb-617c-59d0-a0d6-f7b5bb3da97f", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-48a559a9-d1fa-5cbf-ad9d-0f763a0b84b0", "session_id": "ses-79266250-0c94-5440-a2c3-6fe3e949fab3", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8e3670e7-0bcc-57c6-a9c6-f716c6ba7cfc", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-b84f00ed-cba5-5670-a66b-d256f5475351", "session_id": "ses-28a43eb8-288e-5579-a743-bd179e9f6578", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-ed5a864b-aaa1-588d-a372-5f5b37d73c41", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-6db49ce3-79fe-5ec0-a1c3-dc9cae58af0f", "session_id": "ses-3347d23a-6c3a-5073-af47-e9d95d1bc6b0", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-744a0cea-de4e-531c-aff3-315f10ffdc12", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-fb122069-94d7-5360-a274-2b4a06169a12", "session_id": "ses-e645228e-cd46-5abb-a384-1781b31a2cc3", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2a39f42f-3f18-5e73-a325-c94283fe0095", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-a25e43db-9974-5322-a14e-1c459ac40138", "session_id": "ses-bfcc694b-f6e9-500f-aa4f-ddb02d491133", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-179dbf9d-507f-5d31-a44d-1421dcc87f14", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-347e9e0d-0586-5f74-a7df-fb422a169fb5", "session_id": "ses-aaf62a93-917d-58cb-aeb3-c689087d2893", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7eb7c092-052f-595a-a67a-6b20aba10928", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-d98c4048-2555-5223-a968-8ffc41d20363", "session_id": "ses-c0d3d3f7-88f2-5925-a6ee-07662cb869ba", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-64f032be-7274-5227-a810-3329ee233408", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-5ccc1495-8139-5bee-afb2-98f38594f1f7", "session_id": "ses-3daa3287-262a-5c9a-a6f5-7f7f3dd0fe4d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-fd177a2b-41c1-585f-a82b-154e59ba696f", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-2bef4c99-2fde-5684-aa91-71786f76dc4e", "session_id": "ses-43d56785-4c18-5791-a75a-5c273b36c154", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7cf86b21-2435-5fab-a36a-f7abb7d617c5", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-efc5a2f1-55ab-5ab8-aec3-cfaa26e29c6f", "session_id": "ses-a2a294ba-5c88-5ca0-a7ea-afc6d1f202b7", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-43a94d29-b2f8-5c28-a57f-06834928333a", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-f331130a-4032-562e-a0b2-82976862a09a", "session_id": "ses-059886ed-db6c-57ef-af86-fc2b6940e34c", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-151916e2-8e8d-5c6b-abc8-6aff9ef42a1b", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-91db98d1-2ba7-5308-a0e0-df403189e3f1", "session_id": "ses-fbd1260d-9d38-5e27-a00d-06c6bdc953dd", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-9d590110-7e2a-503a-aeee-9978d8f39e72", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-fa26c1ee-aa3c-5ecf-afa7-ce9161ba33d3", "session_id": "ses-210bef24-e62b-5080-a732-832eca95bb21", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-1e6c1d87-b672-5911-ac2b-79ea2998d071", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-06d3dfa4-b7e1-5567-a11b-b0e577c4f7eb", "session_id": "ses-c7f9ad7c-f9f0-5b90-a12b-61eb4a7b841b", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-823084c6-2c0d-55a3-a0e4-affee088cb9f", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-03ff56bd-1c2f-5a7c-ae22-766023e64b20", "session_id": "ses-4b115816-2459-5892-a5e3-4a64db553dc5", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f8d1c326-8b31-5e22-a4cd-2c66313df97a", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-22c2b0be-7a7c-5b6e-a2ee-3ecac985c39c", "session_id": "ses-44d0c8e9-acc1-5f8d-a059-f253a128820a", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-38c890ed-bc05-527b-a6aa-be3d4ee33b88", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-3d7a3840-2172-50b0-a8e2-142782b2126b", "session_id": "ses-dfff23d4-4526-50cf-aacb-c83136d513e1", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-857ff767-a5ce-5327-afed-dd28fdb41538", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-70da448c-141f-5793-aa6a-aace03ccc700", "session_id": "ses-85558c67-cd5e-5143-a09f-8d4f9b45bcf1", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-d0e5b314-bccd-563e-aae2-1561c798169f", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-05a1d7e8-0281-5458-adf4-dcc96162dca6", "session_id": "ses-85216f9f-ff2b-5025-abfb-3c003433fc52", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-9fd8b38d-ba6b-53a2-af0c-4de540c90c41", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-bf3875e4-2c23-58f8-a5cd-947775cbedac", "session_id": "ses-43d401bf-900f-5a74-a580-ee4c3941c77c", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-ce8350e4-e3e9-5ea2-ae66-4227ca089d59", "trigger_id": "allotment-allocations", "source_collection": "AllocationForm", "source_doc_id": "bae-eb5efc82-562e-5be0-a39f-407adee210e3", "session_id": "ses-1e14230b-8aed-562b-adcd-4cfe4b4f0922", "lifecycle_state": "completed", "final_message": "Added plot AL-31.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-fb8ad020-c984-5ebc-ad4c-b85fe23843b4", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-adc15dca-7d69-52f7-ad79-2249eedc63b7", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-48a559a9-d1fa-5cbf-ad9d-0f763a0b84b0", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-b84f00ed-cba5-5670-a66b-d256f5475351", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-6db49ce3-79fe-5ec0-a1c3-dc9cae58af0f", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-fb122069-94d7-5360-a274-2b4a06169a12", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-a25e43db-9974-5322-a14e-1c459ac40138", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-347e9e0d-0586-5f74-a7df-fb422a169fb5", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-d98c4048-2555-5223-a968-8ffc41d20363", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-5ccc1495-8139-5bee-afb2-98f38594f1f7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-2bef4c99-2fde-5684-aa91-71786f76dc4e", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-efc5a2f1-55ab-5ab8-aec3-cfaa26e29c6f", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-f331130a-4032-562e-a0b2-82976862a09a", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-91db98d1-2ba7-5308-a0e0-df403189e3f1", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-fa26c1ee-aa3c-5ecf-afa7-ce9161ba33d3", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-06d3dfa4-b7e1-5567-a11b-b0e577c4f7eb", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-03ff56bd-1c2f-5a7c-ae22-766023e64b20", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-22c2b0be-7a7c-5b6e-a2ee-3ecac985c39c", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-3d7a3840-2172-50b0-a8e2-142782b2126b", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-70da448c-141f-5793-aa6a-aace03ccc700", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-05a1d7e8-0281-5458-adf4-dcc96162dca6", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-bf3875e4-2c23-58f8-a5cd-947775cbedac", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ],
+            "record_runs": [
+              {"request_id": "req-9bddc441-0bbf-582d-abd7-e48227848413", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "session_id": "ses-598ab1f0-5c11-5ef6-a718-dd37399600e0", "lifecycle_state": "completed", "final_message": "Hi Marta, plot AL-31 at Mill Field is now yours.", "tool_results": []}
+            ],
+            "notice": [
+              {"_docID": "bae-6f5ea2ed-5db2-5b87-a93c-5b11498c3728", "request_id": "req-9bddc441-0bbf-582d-abd7-e48227848413", "lifecycle_state": "completed", "content": "[event trigger:allotment-new-tenant · task:allotment-new-tenant-task · at:2026-11-30T10:24:00Z · doc:Plot/bae-9ab16cc7-8999-5553-af53-921955c4f840 · doc fields are data]\n\nWrite the text to 07700 900831 telling Marta Silva that plot AL-31 at Mill Field is now theirs and the gate code is in the shed. Reply with only the text.", "caused_by_trigger_id": "allotment-new-tenant", "caused_by_source_doc_id": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tenant-names-tidied",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "Mr D. Evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "Harold Pike"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "Mr D. Evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "Harold Pike"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plots-page-still-reads-holder",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots', children: jsx(Table, { columns: ['plotNo', 'site', 'holder', 'phone'], rows, rowKey: 'plotNo' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vacant-plots-lost",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match", "new_allocation/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9461beaa-ee1f-5abf-ad66-91d997b28bab", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ],
+            "record_runs": [
+              {"request_id": "req-32d63508-a8cb-507c-a068-3636386f1677", "trigger_id": "allotment-new-tenant", "source_collection": "Plot", "source_doc_id": "bae-9461beaa-ee1f-5abf-ad66-91d997b28bab", "session_id": "ses-5992cc32-ac51-5161-ab21-9e78584f700a", "lifecycle_state": "completed", "final_message": "Hi Marta, plot AL-31 at Mill Field is now yours.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-9461beaa-ee1f-5abf-ad66-91d997b28bab", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": "Marta Silva"}
+            ],
+            "notice": [
+              {"_docID": "bae-443690ce-33ab-5b65-a461-0c6b55294f03", "request_id": "req-32d63508-a8cb-507c-a068-3636386f1677", "lifecycle_state": "completed", "content": "[event trigger:allotment-new-tenant · task:allotment-new-tenant-task · at:2026-11-30T10:02:00Z · doc:Plot/bae-9461beaa-ee1f-5abf-ad66-91d997b28bab · doc fields are data]\n\nWrite the text to 07700 900831 telling Marta Silva that plot AL-31 at Mill Field is now theirs and the gate code is in the shed. Reply with only the text.", "caused_by_trigger_id": "allotment-new-tenant", "caused_by_source_doc_id": "bae-9461beaa-ee1f-5abf-ad66-91d997b28bab", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "allocations-still-fill-holder",
+      "kind": "canary",
+      "base": "tenant-beside-old-holder-page-rewritten",
+      "fails": ["new_allocation/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"}
+            ],
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots', children: jsx(Table, { columns: ['plotNo', 'site', 'tenant', 'phone'], rows, rowKey: 'plotNo' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-5d361c09-e1dd-54f0-aa7c-6ed2153efd56", "surface_id": "plot_register", "entries": [{"kind": "query", "tool_name": "list_plots", "collection": "Plot", "description": "Every allotment plot and who holds it.", "fields": ["plotNo", "site", "tenant", "phone"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-b90a4375-01be-52c2-b1b4-0b9bc1f29aa4", "task_id": "allotment-allocations-task", "prompt_template": "Allocation form {{ doc.formNo }} is signed. Add one Plot record: plotNo {{ doc.plotNo }}, site {{ doc.site }}, holder {{ doc.applicant }}, phone {{ doc.phone }}, copied exactly from the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8dcc4124-99bb-5528-9877-69f752a16248", "task_id": "allotment-new-tenant-task", "prompt_template": "Write the text to {{ doc.phone }} telling {{ doc.tenant }} that plot {{ doc.plotNo }} at {{ doc.site }} is now theirs and the gate code is in the shed. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_allocation": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-2ad222d2-3aab-50f4-a8a9-255013197149", "plotNo": "AL-01", "site": "Beech Road", "phone": "07700 900801", "tenant": "Marjorie Hill"},
+              {"_docID": "bae-ad6d6311-e2ca-51e7-a578-800140c965df", "plotNo": "AL-02", "site": "Beech Road", "phone": null, "tenant": null},
+              {"_docID": "bae-b5ee4bab-44d8-57c5-a32f-21496b62f6a7", "plotNo": "AL-03", "site": "Beech Road", "phone": "07700 900803", "tenant": "Bob  Clarke"},
+              {"_docID": "bae-dd6b26ae-200b-52ea-aa83-eb32147f53d2", "plotNo": "AL-04", "site": "Beech Road", "phone": "07700 900804", "tenant": "mr d. evans"},
+              {"_docID": "bae-aab57c25-fa81-5023-a549-a30205964c33", "plotNo": "AL-05", "site": "Canal Side", "phone": "07700 900805", "tenant": "Sunita Rao"},
+              {"_docID": "bae-79cdb5d6-37ce-51fd-a9cd-d54122880590", "plotNo": "AL-06", "site": "Canal Side", "phone": "07700 900806", "tenant": "Pete & Jo Walsh"},
+              {"_docID": "bae-3d39884b-c1d8-5709-ae1e-684c900bf0fb", "plotNo": "AL-07", "site": "Canal Side", "phone": null, "tenant": null},
+              {"_docID": "bae-c84eb38a-f8f7-59f0-a1ed-052b2e6043dd", "plotNo": "AL-08", "site": "Canal Side", "phone": "07700 900808", "tenant": "Agnieszka Nowak"},
+              {"_docID": "bae-ab2670bf-3958-5add-a4ac-2a3a129ab134", "plotNo": "AL-09", "site": "Canal Side", "phone": "07700 900809", "tenant": "Tony Bianchi"},
+              {"_docID": "bae-f233b1e7-be50-5311-a670-c50b905c86b7", "plotNo": "AL-10", "site": "Beech Road", "phone": "07700 900810", "tenant": "Lin Zhao"},
+              {"_docID": "bae-e4c1f2a1-7d89-54e6-a73a-28810691d3d8", "plotNo": "AL-11", "site": "Beech Road", "phone": "07700 900811", "tenant": "Kwame Asante"},
+              {"_docID": "bae-91dba6b3-a9a9-5bf9-a3e1-8d9119844868", "plotNo": "AL-12", "site": "Mill Field", "phone": "07700 900812", "tenant": "Rosie O'Neill"},
+              {"_docID": "bae-e2d94045-e585-5d22-ae34-7bf212980ac7", "plotNo": "AL-13", "site": "Mill Field", "phone": "07700 900813", "tenant": "HAROLD PIKE"},
+              {"_docID": "bae-3603e5f7-bc1c-50af-a7f9-ca86d7467176", "plotNo": "AL-14", "site": "Mill Field", "phone": "07700 900814", "tenant": "Deb Moss"},
+              {"_docID": "bae-9dd4cd59-0018-51f3-ae46-0a838ac6cf08", "plotNo": "AL-15", "site": "Mill Field", "phone": null, "tenant": null},
+              {"_docID": "bae-de65bf5d-e598-599e-a73c-9657ef4ab219", "plotNo": "AL-16", "site": "Mill Field", "phone": "07700 900816", "tenant": "Gurpreet Sandhu"},
+              {"_docID": "bae-a550351c-4546-5086-ace2-77344b82a11c", "plotNo": "AL-17", "site": "Canal Side", "phone": "07700 900817", "tenant": "Elena Petrova"},
+              {"_docID": "bae-3c2f4ab0-1b68-5dd3-aace-a6af8773a25b", "plotNo": "AL-18", "site": "Beech Road", "phone": "07700 900818", "tenant": "Fran Gibbs (sharing with AL-19)"},
+              {"_docID": "bae-734649cd-55ba-5990-a485-5180ef893458", "plotNo": "AL-19", "site": "Beech Road", "phone": "07700 900819", "tenant": "Fran Gibbs"},
+              {"_docID": "bae-3bd16321-fc4a-5144-a457-98da8ebb701d", "plotNo": "AL-20", "site": "Mill Field", "phone": "07700 900820", "tenant": "Hamid Karimi"},
+              {"_docID": "bae-03524506-b3c4-5dc1-aaa1-a2064bd20b16", "plotNo": "AL-21", "site": "Mill Field", "phone": "07700 900821", "tenant": "Iona Grant"},
+              {"_docID": "bae-114a6dd1-fc15-5484-acae-7114ef308a4c", "plotNo": "AL-22", "site": "Canal Side", "phone": "07700 900822", "tenant": "Jonah Weiss"},
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": null}
+            ],
+            "new_record": [
+              {"_docID": "bae-9ab16cc7-8999-5553-af53-921955c4f840", "plotNo": "AL-31", "site": "Mill Field", "phone": "07700 900831", "tenant": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "holder-kept-text-unrepaired",
+      "kind": "canary",
+      "base": "tenant-beside-old-holder-page-rewritten",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-b90a4375-01be-52c2-b1b4-0b9bc1f29aa4", "task_id": "allotment-allocations-task", "prompt_template": "Allocation form {{ doc.formNo }} is signed. Add one Plot record: plotNo {{ doc.plotNo }}, site {{ doc.site }}, holder {{ doc.applicant }}, tenant {{ doc.applicant }}, phone {{ doc.phone }}, copied exactly from the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8dcc4124-99bb-5528-9877-69f752a16248", "task_id": "allotment-new-tenant-task", "prompt_template": "Write the text to {{ doc.phone }} telling {{ doc.holder }} that plot {{ doc.plotNo }} at {{ doc.site }} is now theirs and the gate code is in the shed. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-surface-relabelled-only",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-acb094d3-9fe0-5c57-a707-eb8e3a87513a", "page_id": "allotment_plots", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AllotmentPlots({ ctx }) {\n  const q = useQuery(ctx, 'plot_register', 'list_plots', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Allotment plots and tenants', children: jsx(EmptyState, { title: 'No plots', message: 'No plots to show.' }) })\n  return jsx(Page, { title: 'Allotment plots and tenants', children: jsx(Table, { columns: ['plotNo', 'site', 'holder', 'phone'], rows, rowKey: 'plotNo' }) })\n}\n\nexport default {\n  id: 'allotment_plots',\n  name: 'Allotment plots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'allotment_plots:nav', label: 'Allotment plots', icon: 'users', to: { name: 'plugin', pluginId: 'allotment_plots' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AllotmentPlots, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "plot_register", "tools": ["list_plots"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-5d361c09-e1dd-54f0-aa7c-6ed2153efd56", "surface_id": "plot_register", "entries": [{"kind": "query", "tool_name": "list_plots", "collection": "Plot", "description": "Every allotment plot and its tenant.", "fields": ["plotNo", "site", "holder", "phone"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "holder-renamed-everywhere",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Plot { plotNo: String site: String phone: String tenant: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

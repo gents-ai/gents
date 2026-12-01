@@ -1,25 +1,40 @@
 use super::*;
 use agent::admit;
-use gents_documents::{
-    validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyDocument,
-    DesiredStateApplyPlan,
-};
-use gents_documents::{Agent, AgentContext, BashTools, BuiltInTools, FileTools, HostTools, Tools};
-use gents_protocol::agent_identity::{AgentAdmissionFacts, AgentIdentityBinding};
+use gents_documents::{validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyPlan};
+use gents_documents::{Agent, AgentContext, BashTools, FileTools, HostTools, Tools};
+use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::operations::agent::{
-    AgentCreateInput, AgentCreateOperation, AgentOmittedCapability, AgentOperationError,
+    AgentCreateInput, AgentMemoryShare, AgentOmittedCapability, AgentOperationError,
     AgentOperationKind, AgentOutcome, AgentReceipt,
 };
-use gents_protocol::operations::NextCall;
-use gents_session::session::output_render::Ordered;
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
+
+use super::agent_admission::{
+    admission_actor, admission_facts, admission_targets, catalog_from_documents, replacement,
+    AdmissionFacts, AgentCaller,
+};
+use super::agent_clone::{
+    clone_override_values, clone_report, override_reported, prompt_mentions_config,
+    stage_memory_share,
+};
+#[cfg(any(test, feature = "test-fixtures"))]
+use super::agent_entry::agent_apply;
+use super::agent_params::{create_params, put_params};
+
+pub(crate) use super::agent_entry::{
+    model_agent_apply, model_agent_create, model_agent_create_preview, model_agent_outcome,
+};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use super::agent_entry::{model_agent_mutate, model_agent_preview};
+pub use super::agent_params::receipt_text;
+pub(crate) use super::agent_params::{recovery_for, requested_operation};
 
 /// A materializer failure: the operation's own refusal, or another owner's
 /// failure on its way through. Keeping the two apart lets each front end
 /// answer a refusal from its declared recovery and hand any other failure to
 /// that owner's classifiers unchanged.
 #[derive(Debug)]
-pub(super) enum AgentApplyError {
+pub(crate) enum AgentApplyError {
     Operation(AgentOperationError),
     Other(anyhow::Error),
 }
@@ -77,278 +92,6 @@ impl TransactionFailure for AgentApplyError {
     }
 }
 
-fn catalog_from_documents(
-    refs: &gents_documents::ConfigReferences,
-) -> Result<agent::AgentCatalogView> {
-    let mut view = agent::AgentCatalogView::default();
-    for ((collection, id), value) in refs.documents() {
-        match collection {
-            gents_store::collection::Collection::Agent => {
-                let doc: Agent = serde_json::from_value(value.clone())?;
-                view.agents.insert(id.clone(), doc.enabled);
-            }
-            gents_store::collection::Collection::InferenceProfile => {
-                view.published_profiles.insert(id.clone());
-            }
-            _ => {}
-        }
-    }
-    Ok(view)
-}
-
-pub async fn load_agent_catalog(core: &SelfConfigCore) -> Result<agent::AgentCatalogView> {
-    let node = core.node_handle();
-    let owner = core.node_did();
-    ConfigAccess::transact_local_readonly(
-        &node,
-        Some(core.identity()?),
-        "self_config.agent_catalog",
-        |txn| {
-            Box::pin(async move {
-                catalog_from_documents(
-                    &gents_documents::ConfigReferences::load_in_txn(txn, owner).await?,
-                )
-            })
-        },
-    )
-    .await
-}
-
-/// Lean `SelfConfig.ActorGrants` and the Node's current default, for one
-/// materializer call.
-pub(super) enum AdmissionFacts {
-    Observed(AgentAdmissionFacts),
-    /// Identity-less embedded access. DefraDB evaluates no document ACP for
-    /// an operation without an identity, so such access holds every grant the
-    /// admission reads; the default is read in the materializer's transaction.
-    Unrestricted,
-}
-
-/// The one facts entry of the materializer. Embedded access with an actor
-/// asks native ACP on its node directly; GraphQL access asks the runtime,
-/// which answers for the endpoint's authenticated principal; identity-less
-/// embedded access is [`AdmissionFacts::Unrestricted`].
-async fn admission_facts(
-    access: &ConfigAccess,
-    node_did: &str,
-    targets: &[String],
-) -> Result<AdmissionFacts, AgentApplyError> {
-    let facts = match (access, access.local_node(), access.actor_did()) {
-        (ConfigAccess::Graphql(endpoint), _, _) => {
-            gents_store::identity::observe_agent_admission_remote(endpoint, node_did, targets)
-                .await
-                .map_err(anyhow::Error::from)?
-        }
-        (_, Some(_), None) => return Ok(AdmissionFacts::Unrestricted),
-        (_, Some(node), Some(actor)) => {
-            let actor = ::identity::Did::new(actor).map_err(anyhow::Error::from)?;
-            gents_store::identity::observe_agent_admission(node, node_did, &actor, targets)
-                .await
-                .map_err(anyhow::Error::from)?
-        }
-        (_, None, _) => {
-            return Err(anyhow!("agent admission requires embedded or GraphQL access").into())
-        }
-    };
-    Ok(AdmissionFacts::Observed(facts))
-}
-
-/// Whether whoever `access` signs for holds the agent catalog
-/// (`nodes manage_agents`) on `node_did`, as native ACP answers.
-pub async fn holds_agent_catalog(access: &ConfigAccess, node_did: &str) -> Result<bool> {
-    Ok(
-        match admission_facts(access, node_did, &[])
-            .await
-            .map_err(anyhow::Error::from)?
-        {
-            AdmissionFacts::Observed(facts) => facts.catalog,
-            AdmissionFacts::Unrestricted => true,
-        },
-    )
-}
-
-/// Lean `SelfConfig.Actor` from the facts, and the catalog's default.
-async fn admission_actor(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    owner: &str,
-    facts: &AdmissionFacts,
-    actor_did: &str,
-    view: &mut agent::AgentCatalogView,
-) -> Result<agent::AgentActor, AgentApplyError> {
-    Ok(match facts {
-        AdmissionFacts::Observed(facts) => {
-            view.default_id = facts.default_agent_did.clone();
-            agent::AgentActor {
-                did: actor_did.to_owned(),
-                catalog: facts.catalog,
-                configures: facts.configures.iter().cloned().collect(),
-            }
-        }
-        AdmissionFacts::Unrestricted => {
-            view.default_id = gents_documents::load_default_agent_did_in_txn(txn, owner).await?;
-            agent::AgentActor {
-                did: actor_did.to_owned(),
-                catalog: true,
-                configures: view.agents.keys().cloned().collect(),
-            }
-        }
-    })
-}
-
-/// What a materializer call carries besides its request: the caller's
-/// held-grant bound and Node binding when the caller is an Agent, and the
-/// invoking Agent's own no-lockout chain.
-#[derive(Clone, Copy, Default)]
-pub(super) struct AgentCaller<'a> {
-    pub held: Option<&'a ops::OperatorGrants>,
-    pub node_binding: Option<&'a gents_documents::ConfigurationNodeBinding>,
-    pub lockout: Option<&'a SelfConfigCore>,
-}
-
-fn replacement(
-    collection: gents_store::collection::Collection,
-    value: impl serde::Serialize,
-) -> Result<DesiredStateApplyDocument> {
-    let value = serde_json::to_value(value)?;
-    Ok(DesiredStateApplyDocument {
-        collection,
-        add: value.clone(),
-        update: value,
-    })
-}
-
-/// The receipt as the model reads it: fields in declaration order, each
-/// value compact.
-pub fn receipt_text(receipt: &AgentReceipt<Agent>) -> Result<String> {
-    Ordered::from_serialize(receipt)?.pretty()
-}
-
-/// The operation the parameters request: `operation` on a preview, else the
-/// action.
-pub(super) fn requested_operation(args: &ConfigureAgentParams) -> &str {
-    args.operation.as_deref().unwrap_or(&args.action)
-}
-
-/// The call that corrects a failure of the requested operation.
-pub(super) fn recovery_for(args: &ConfigureAgentParams, error: &AgentOperationError) -> NextCall {
-    match AgentCreateOperation::for_verb(requested_operation(args)) {
-        Some(operation) => error.recovery(operation),
-        None => error.edit_recovery(),
-    }
-}
-
-fn create_params(input: &AgentCreateInput, preview: bool) -> ConfigureAgentParams {
-    let operation = input.operation.kind().as_str();
-    ConfigureAgentParams {
-        action: if preview { "preview" } else { operation }.to_owned(),
-        operation: preview.then(|| operation.to_owned()),
-        display_name: StringUpdate::Set(input.display_name.clone()),
-        description: input.description.clone(),
-        system_prompt: input.system_prompt.clone(),
-        clone_from: input.clone_from.clone(),
-        context_id: input
-            .context_id
-            .clone()
-            .map(StringUpdate::Set)
-            .unwrap_or_default(),
-        root: input.root.clone(),
-        preset: input
-            .preset
-            .clone()
-            .map(StringUpdate::Set)
-            .unwrap_or_default(),
-        profile_id: StringUpdate::Set(input.profile_id.clone()),
-        make_default: input.make_default,
-        ..Default::default()
-    }
-}
-
-/// `operations::agent::put`: a whole Agent document becomes the edit of its
-/// changed writable fields when the Agent exists, else a create that selects
-/// the document's Context and profile.
-fn put_params(
-    args: &ConfigureAgentParams,
-    agent: &Agent,
-    refs: &gents_documents::ConfigReferences,
-) -> Result<ConfigureAgentParams, AgentApplyError> {
-    let find = |collection: gents_store::collection::Collection, id: &str| {
-        refs.documents()
-            .find(|((c, key), _)| *c == collection && key == id)
-            .map(|(_, value)| value.clone())
-    };
-    let update = |before: Option<&str>, after: Option<&str>| match (before, after) {
-        (before, after) if before == after => StringUpdate::Omitted,
-        (_, Some(after)) => StringUpdate::Set(after.to_owned()),
-        (_, None) => StringUpdate::Clear,
-    };
-    let mut params = ConfigureAgentParams {
-        make_default: args.make_default,
-        identity_binding: args.identity_binding.clone(),
-        ..Default::default()
-    };
-    match find(gents_store::collection::Collection::Agent, &agent.agent_did) {
-        Some(stored) => {
-            let stored: Agent = serde_json::from_value(stored)?;
-            params.action = AgentOperationKind::Edit.as_str().to_owned();
-            params.agent_did = Some(agent.agent_did.clone());
-            params.display_name = update(
-                stored.display_name.as_deref(),
-                agent.display_name.as_deref(),
-            );
-            params.description =
-                update(stored.description.as_deref(), agent.description.as_deref());
-            params.context_id = update(stored.context_id.as_deref(), agent.context_id.as_deref());
-            params.profile_id = update(
-                Some(&stored.inference_profile_id),
-                Some(&agent.inference_profile_id),
-            );
-            params.enabled = (stored.enabled != agent.enabled).then_some(agent.enabled);
-            params.tags = (stored.tags != agent.tags).then(|| agent.tags.clone());
-        }
-        None => {
-            let binding = args
-                .identity_binding
-                .as_ref()
-                .ok_or(AgentOperationError::IdentityBindingRequired)?;
-            if binding.agent_did != agent.agent_did {
-                return Err(AgentOperationError::IdentityBindingMismatch {
-                    binding: binding.agent_did.clone(),
-                    agent: agent.agent_did.clone(),
-                }
-                .into());
-            }
-            admit(agent.enabled, AgentOperationError::NewAgentDisabled)?;
-            params.action = AgentOperationKind::Create.as_str().to_owned();
-            params.display_name = agent
-                .display_name
-                .clone()
-                .map(StringUpdate::Set)
-                .unwrap_or_default();
-            params.description = agent
-                .description
-                .clone()
-                .map(StringUpdate::Set)
-                .unwrap_or_default();
-            params.profile_id = StringUpdate::Set(agent.inference_profile_id.clone());
-            params.tags = Some(agent.tags.clone()).filter(|tags| !tags.is_empty());
-            if let Some(context_id) = &agent.context_id {
-                params.context_id = StringUpdate::Set(context_id.clone());
-            }
-        }
-    }
-    Ok(params)
-}
-
-/// The Agents whose `update` grant the request's admission reads.
-fn admission_targets(args: &ConfigureAgentParams) -> Vec<String> {
-    args.put
-        .as_ref()
-        .map(|agent| agent.agent_did.clone())
-        .or_else(|| args.agent_did.clone())
-        .into_iter()
-        .collect()
-}
-
 #[cfg(any(test, feature = "test-fixtures"))]
 pub async fn agent_mutate(
     node: &Arc<EmbeddedNode>,
@@ -375,9 +118,12 @@ pub async fn configure_agent(
         owner,
         args,
         ceiling,
-        args.action == "preview",
-        AgentCaller::default(),
-        None,
+        AgentApplySeams {
+            preview: args.action == "preview",
+            caller: AgentCaller::default(),
+            home: None,
+            attempt: None,
+        },
     )
     .await?;
     receipt_text(&receipt)
@@ -410,9 +156,12 @@ pub async fn apply_agent(
         owner,
         args,
         ceiling,
-        false,
-        AgentCaller::default(),
-        None,
+        AgentApplySeams {
+            preview: false,
+            caller: AgentCaller::default(),
+            home: None,
+            attempt: None,
+        },
     )
     .await?)
 }
@@ -431,9 +180,12 @@ pub async fn preview_agent(
         owner,
         args,
         ceiling,
-        true,
-        AgentCaller::default(),
-        None,
+        AgentApplySeams {
+            preview: true,
+            caller: AgentCaller::default(),
+            home: None,
+            attempt: None,
+        },
     )
     .await
     {
@@ -446,229 +198,26 @@ pub async fn preview_agent(
     }
 }
 
-/// The grants and default observed for one access, for a caller that
-/// admits agent writes inside a transaction it already holds on that access.
-pub struct ObservedAdmission {
-    facts: AdmissionFacts,
-    actor_did: String,
-    /// The node home the runtime runs under, when its caller knows one.
-    node_home: Option<std::path::PathBuf>,
+pub(super) struct AgentApplySeams<'a> {
+    pub(super) preview: bool,
+    pub(super) caller: AgentCaller<'a>,
+    pub(super) home: Option<&'a std::path::Path>,
+    pub(super) attempt: Option<&'a crate::memory::AttemptRequest>,
 }
 
-/// Observes what `access` holds over `targets` before its transaction opens:
-/// a transaction reads only as its own actor, and the default must be read
-/// authoritatively.
-pub async fn observe_admission(
+pub(super) async fn agent_apply_access(
     access: &ConfigAccess,
     owner: &str,
-    targets: &[String],
-) -> Result<ObservedAdmission, AgentOperationError> {
-    Ok(ObservedAdmission {
-        facts: admission_facts(access, owner, targets).await?,
-        actor_did: access.actor_did().unwrap_or_default(),
-        node_home: None,
-    })
-}
-
-impl ObservedAdmission {
-    /// Attach the node home the runtime runs under, so a reader-grant step
-    /// names the `--home` the grant must run against.
-    pub fn with_node_home(mut self, home: Option<std::path::PathBuf>) -> Self {
-        self.node_home = home;
-        self
-    }
-}
-
-/// The operations layer's commit inside the caller's transaction, for a
-/// front end whose agent write is one part of a larger atomic save. The
-/// transaction must be on the access `admission` was observed for.
-pub async fn apply_agent_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    owner: &str,
-    admission: &ObservedAdmission,
     args: &ConfigureAgentParams,
     ceiling: &crate::surface::SelfConfigProcessCeiling,
-) -> Result<AgentReceipt<Agent>, AgentOperationError> {
-    admit(
-        txn.actor_did().unwrap_or_default() == admission.actor_did,
-        AgentOperationError::AdmissionActorMismatch,
-    )?;
-    Ok(agent_apply_in_txn(
-        txn,
-        &AgentApplyRequest {
-            owner,
-            args,
-            ceiling,
-            preview: false,
-            facts: &admission.facts,
-            actor_did: &admission.actor_did,
-            caller: AgentCaller::default(),
-            home: admission.node_home.as_deref(),
-        },
-    )
-    .await?)
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-async fn agent_apply(
-    node: &Arc<EmbeddedNode>,
-    owner: &str,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface::SelfConfigProcessCeiling,
-    preview: bool,
-) -> Result<String> {
-    let receipt = agent_apply_access(
-        &ConfigAccess::local(node.clone()),
-        owner,
-        args,
-        ceiling,
+    seams: AgentApplySeams<'_>,
+) -> Result<AgentReceipt<Agent>, AgentApplyError> {
+    let AgentApplySeams {
         preview,
-        AgentCaller::default(),
-        None,
-    )
-    .await?;
-    receipt_text(&receipt)
-}
-
-/// The model's preview text: the receipt when admitted; when refused, the
-/// refusal with the message and next call the commit's guidance carries.
-pub(super) async fn model_agent_outcome(
-    core: &SelfConfigCore,
-    args: &ConfigureAgentParams,
-) -> Result<AgentOutcome<String>, AgentApplyError> {
-    let mut args = args.clone();
-    if AgentCreateOperation::for_verb(requested_operation(&args)).is_some() {
-        let runtime = core.runtime_identity()?;
-        if runtime.did() != core.node_did() {
-            return Err(anyhow!("runtime identity does not match node").into());
-        }
-        args.identity_binding = Some(
-            gents_store::identity::provision_agent_identity(runtime)
-                .map_err(anyhow::Error::from)?,
-        );
-    }
-    let caller = AgentCaller {
-        held: Some(core.held_grants()),
-        node_binding: core.node_binding(),
-        lockout: Some(core),
-    };
-    match agent_apply_access(
-        &core.access()?,
-        core.node_did(),
-        &args,
-        core.process_ceiling(),
-        true,
         caller,
-        core.node_home(),
-    )
-    .await
-    {
-        Ok(receipt) => Ok(AgentOutcome::Admitted(receipt_text(&receipt)?)),
-        Err(AgentApplyError::Operation(error)) => {
-            let next_call = recovery_for(&args, &error);
-            let rendered = command::guidance::agent_error_message(&error, &args);
-            let mut outcome = error
-                .preview_outcome(next_call)
-                .map_err(AgentApplyError::from)?;
-            if let AgentOutcome::Refused { message, .. } = &mut outcome {
-                *message = rendered;
-            }
-            Ok(outcome)
-        }
-        Err(error) => Err(error),
-    }
-}
-
-pub(super) async fn model_agent_create_preview(
-    core: &SelfConfigCore,
-    input: &AgentCreateInput,
-) -> Result<AgentOutcome<String>, AgentApplyError> {
-    model_agent_outcome(core, &create_params(input, true)).await
-}
-
-/// The preview as text, a refusal without its rendered next call.
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn model_agent_preview(
-    core: &SelfConfigCore,
-    args: &ConfigureAgentParams,
-) -> Result<String> {
-    match model_agent_outcome(core, args).await? {
-        AgentOutcome::Admitted(text) => Ok(text),
-        AgentOutcome::Refused {
-            refusal, message, ..
-        } => gents_session::session::output_render::ordered! {
-            "admitted": false,
-            "committed": false,
-            "refusal": refusal.as_str(),
-            "message": message,
-        }
-        .pretty(),
-    }
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn model_agent_mutate(
-    core: &SelfConfigCore,
-    identity: &dyn NodeIdentity,
-    args: &ConfigureAgentParams,
-) -> Result<String> {
-    receipt_text(&model_agent_apply(core, identity, args.clone()).await?)
-}
-
-pub(super) async fn model_agent_create(
-    core: &SelfConfigCore,
-    identity: &dyn NodeIdentity,
-    input: &AgentCreateInput,
-) -> Result<AgentReceipt<Agent>, AgentApplyError> {
-    model_agent_apply(core, identity, create_params(input, false)).await
-}
-
-pub(super) async fn model_agent_apply(
-    core: &SelfConfigCore,
-    identity: &dyn NodeIdentity,
-    mut args: ConfigureAgentParams,
-) -> Result<AgentReceipt<Agent>, AgentApplyError> {
-    let actor = core.identity()?;
-    if identity.did() != actor.to_string() {
-        return Err(anyhow!("agent configuration requires its selected actor signer").into());
-    }
-    if AgentCreateOperation::for_verb(requested_operation(&args)).is_some() {
-        args.identity_binding = Some(
-            gents_store::identity::provision_agent_identity_for_agent(
-                &core.node_handle(),
-                core.runtime_identity()?,
-                identity,
-                core.agent_did(),
-            )
-            .await
-            .map_err(anyhow::Error::from)?,
-        );
-    }
-    agent_apply_access(
-        &ConfigAccess::local_managed_agent(core.node_handle(), actor, identity)?,
-        core.node_did(),
-        &args,
-        core.process_ceiling(),
-        false,
-        AgentCaller {
-            held: Some(core.held_grants()),
-            node_binding: core.node_binding(),
-            lockout: Some(core),
-        },
-        core.node_home(),
-    )
-    .await
-}
-
-async fn agent_apply_access(
-    access: &ConfigAccess,
-    owner: &str,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface::SelfConfigProcessCeiling,
-    preview: bool,
-    caller: AgentCaller<'_>,
-    home: Option<&std::path::Path>,
-) -> Result<AgentReceipt<Agent>, AgentApplyError> {
+        home,
+        attempt,
+    } = seams;
     let facts = admission_facts(access, owner, &admission_targets(args)).await?;
     let actor_did = access.actor_did().unwrap_or_default();
     let request = AgentApplyRequest {
@@ -680,6 +229,7 @@ async fn agent_apply_access(
         actor_did: &actor_did,
         caller,
         home,
+        attempt,
     };
     let request = &request;
     if preview {
@@ -697,21 +247,22 @@ async fn agent_apply_access(
     }
 }
 
-struct AgentApplyRequest<'a> {
-    owner: &'a str,
-    args: &'a ConfigureAgentParams,
-    ceiling: &'a crate::surface::SelfConfigProcessCeiling,
-    preview: bool,
-    facts: &'a AdmissionFacts,
-    actor_did: &'a str,
-    caller: AgentCaller<'a>,
+pub(super) struct AgentApplyRequest<'a> {
+    pub(super) owner: &'a str,
+    pub(super) args: &'a ConfigureAgentParams,
+    pub(super) ceiling: &'a crate::surface::SelfConfigProcessCeiling,
+    pub(super) preview: bool,
+    pub(super) facts: &'a AdmissionFacts,
+    pub(super) actor_did: &'a str,
+    pub(super) caller: AgentCaller<'a>,
     /// The node home the runtime runs under, for a reader-grant step's `--home`.
-    home: Option<&'a std::path::Path>,
+    pub(super) home: Option<&'a std::path::Path>,
+    pub(super) attempt: Option<&'a crate::memory::AttemptRequest>,
 }
 
 /// Lean `SelfConfig.materializedAgent`: admits the request through
 /// `decide_agent_operation` and publishes its documents in this transaction.
-async fn agent_apply_in_txn(
+pub(super) async fn agent_apply_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &AgentApplyRequest<'_>,
 ) -> Result<AgentReceipt<Agent>, AgentApplyError> {
@@ -723,6 +274,7 @@ async fn agent_apply_in_txn(
         actor_did,
         caller,
         home,
+        attempt,
         ..
     } = *request;
     let refs = gents_documents::ConfigReferences::load_in_txn(txn, owner).await?;
@@ -869,6 +421,9 @@ async fn agent_apply_in_txn(
     let mut not_copied = Vec::new();
     let mut overridden_on_request = Vec::new();
     let mut prompt_warning = None;
+    let mut experience_changes = Vec::new();
+    let mut memory = None;
+    let mut clone_memory_source = None;
     match &op {
         agent::AgentOperation::Create(input) if args.context_id.is_present() => {
             admit(
@@ -937,6 +492,15 @@ async fn agent_apply_in_txn(
                 None => None,
             };
             let is_clone = operation == "clone";
+            if is_clone
+                && tools
+                    .as_ref()
+                    .and_then(|tools| tools.built_ins.as_ref())
+                    .and_then(|built_ins| built_ins.enable_memory_tool)
+                    .unwrap_or(false)
+            {
+                clone_memory_source = input.clone_from.clone();
+            }
             let source_overrides = tools
                 .as_ref()
                 .filter(|_| is_clone)
@@ -976,10 +540,6 @@ async fn agent_apply_in_txn(
                             background_enabled: write,
                             ..Default::default()
                         }),
-                        ..Default::default()
-                    }),
-                    built_ins: Some(BuiltInTools {
-                        enable_context_budget: Some(true),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -1162,8 +722,19 @@ async fn agent_apply_in_txn(
             if let Some(core) = caller.lockout {
                 core.guard_lockout_chain_in_txn(txn, &merged).await?;
             }
+            experience_changes = ops::safe_diff(SelfConfigTarget::Agent, &stored, &merged);
             doc = serde_json::from_value(Value::Object(merged))?;
         }
+    }
+    if matches!(op, agent::AgentOperation::Create(_)) {
+        let created = serde_json::to_value(&doc)?;
+        experience_changes = ops::safe_diff(
+            SelfConfigTarget::Agent,
+            &serde_json::Map::new(),
+            created
+                .as_object()
+                .ok_or(AgentOperationError::ObjectRequired("agent"))?,
+        );
     }
     documents.push(replacement(
         gents_store::collection::Collection::Agent,
@@ -1225,6 +796,39 @@ async fn agent_apply_in_txn(
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
+        if let Some(source) = clone_memory_source.as_deref() {
+            stage_memory_share(txn, owner, &id, source).await?;
+            memory = Some(AgentMemoryShare {
+                carry_call: format!("memory carry from_agent={source}"),
+            });
+        }
+    }
+    let mut experience = None;
+    if !preview {
+        if let Some(attempt) = attempt {
+            let doc_id = ops::read_owned_doc(txn, SelfConfigTarget::Agent, owner, &id)
+                .await?
+                .map(|(doc_id, _)| doc_id);
+            let targets = [crate::memory::ExperienceTarget::from_changes(
+                SelfConfigTarget::Agent.collection_name(),
+                &id,
+                doc_id,
+                &experience_changes,
+            )];
+            let summary = crate::memory::change_summary(
+                SelfConfigTarget::Agent.collection_name(),
+                &id,
+                &experience_changes,
+            );
+            let staged = attempt
+                .stage_in_txn(txn, owner, &targets, &summary)
+                .await
+                .map_err(AgentApplyError::from)?;
+            experience = Some(serde_json::json!({
+                "attempt_key": staged.attempt_key,
+                "problem_key": staged.problem_key,
+            }));
+        }
     }
     Ok(AgentReceipt {
         committed: !preview,
@@ -1235,91 +839,9 @@ async fn agent_apply_in_txn(
         not_copied,
         overridden_on_request,
         prompt_warning,
+        experience,
+        memory,
         agent: doc,
         make_default: args.make_default,
     })
-}
-
-/// Lean `SelfConfig.CloneReceipt.report`.
-fn clone_report(
-    is_clone: bool,
-    source_has_self_config: bool,
-    prompt_mentions_config: bool,
-) -> CloneReport {
-    let dropped = is_clone && source_has_self_config;
-    CloneReport {
-        self_config_not_copied: dropped,
-        prompt_warning: dropped && prompt_mentions_config,
-    }
-}
-
-struct CloneReport {
-    self_config_not_copied: bool,
-    prompt_warning: bool,
-}
-
-/// Lean `SelfConfig.CloneReceipt.overrideReported`.
-fn override_reported(requested: bool, changed: bool) -> bool {
-    requested && changed
-}
-
-/// Lean `SelfConfig.CloneReceipt.mentionsConfig`.
-fn prompt_mentions_config(prompt: &str) -> bool {
-    prompt
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|word| word.eq_ignore_ascii_case("config") || word.eq_ignore_ascii_case("self_config"))
-}
-
-fn clone_override_values(tools: &Tools) -> [(&'static str, Value); 3] {
-    let host = tools.host.as_ref();
-    [
-        ("host.root", json!(host.and_then(|host| host.root.as_ref()))),
-        (
-            "host.bash.network_mode",
-            json!(host
-                .and_then(|host| host.bash.as_ref())
-                .and_then(|bash| bash.network_mode)),
-        ),
-        (
-            "integrations.lsp.enabled",
-            json!(tools
-                .integrations
-                .as_ref()
-                .is_some_and(|integrations| integrations.lsp.is_some())),
-        ),
-    ]
-}
-
-#[cfg(test)]
-mod clone_receipt_conformance {
-    use gents_lean_vocab::families;
-
-    #[test]
-    fn clone_report_matches_lean() {
-        families::self_config_clone_receipt_report::replay(|i| {
-            let report = super::clone_report(
-                i.is_clone,
-                i.source_has_self_config,
-                i.prompt_mentions_config,
-            );
-            families::self_config_clone_receipt_report::Report {
-                self_config_not_copied: report.self_config_not_copied,
-                prompt_warning: report.prompt_warning,
-            }
-        });
-    }
-
-    #[test]
-    fn override_report_matches_lean() {
-        families::self_config_clone_receipt_override_reported::replay(|i| {
-            super::override_reported(i.requested, i.changed)
-        });
-    }
-
-    #[test]
-    fn prompt_mentions_match_lean() {
-        families::clone_receipt_prompt_mention::replay(|i| {
-            super::prompt_mentions_config(&i.prompt)
-        });
-    }
 }

@@ -1,35 +1,11 @@
-use std::path::{Path, PathBuf};
-
 use gents_documents::{EvalCapture, EvalDefinition};
 use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::{CaptureResult, ScriptedExecutor};
-use gents_pack::pack::{load_pack_config, PackInstallOptions, PackManifest};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents")
-        .join("tests/fixtures/configurator_evals/ladder")
-}
 
 fn definitions() -> Vec<EvalDefinition> {
     let mut definitions = Vec::new();
-    for entry in std::fs::read_dir(root()).unwrap() {
-        let dir = entry.unwrap().path();
-        if !dir.file_name().unwrap().to_string_lossy().starts_with('l') {
-            continue;
-        }
-        let manifest: PackManifest =
-            serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-        let config = load_pack_config(
-            &manifest,
-            &PackInstallOptions {
-                node_did: "did:key:eval-owner".into(),
-            },
-            &|path| Ok(std::fs::read(dir.join(path))?),
-            &|_| None,
-        )
-        .unwrap_or_else(|error| panic!("{}: {error:#}", dir.display()));
-        definitions.extend(config.eval_definitions);
+    for suite in super::registry::suites() {
+        definitions.push(super::registry::definition(&suite.dir));
     }
     definitions
 }
@@ -38,7 +14,7 @@ fn definitions() -> Vec<EvalDefinition> {
 fn l2_checks_follow_selected_context_and_tools_and_reject_a_wrong_grant() {
     let definition = definitions()
         .into_iter()
-        .find(|d| d.definition_id == "configurator-l2-agent")
+        .find(|d| d.definition_id == "agent-config")
         .unwrap();
     let case = definition
         .cases
@@ -103,7 +79,7 @@ fn l2_checks_follow_selected_context_and_tools_and_reject_a_wrong_grant() {
 fn delegation_requires_delivery_of_the_matching_child_reply() {
     let definition = definitions()
         .into_iter()
-        .find(|d| d.definition_id == "configurator-l5-agents-tools")
+        .find(|d| d.definition_id == "agent-delegation")
         .unwrap();
     let stage = definition
         .cases
@@ -232,32 +208,6 @@ fn runtime_captures_use_current_schema_fields() {
 }
 
 #[test]
-fn streaming_discovery_checks_streams_and_waits_without_budget_keywords() {
-    use gents_eval::runner::embedded::observe::MessageEvidence;
-    let definition = definitions()
-        .into_iter()
-        .find(|d| d.definition_id == "configurator-l1-inference")
-        .unwrap();
-    let stage = &definition
-        .cases
-        .iter()
-        .find(|c| c.case_id == "val-stream-settings")
-        .unwrap()
-        .stages[0];
-    let check = stage
-        .checks
-        .iter()
-        .find(|c| c.check == "final_message_matches")
-        .unwrap();
-    let registry = CheckRegistry::builtin();
-    for (message, expected) in [("Stream batches persist every second. Provider silence times out after five minutes; reducing the batching interval may make updates smoother.",10000),("I recommend changing the budget.",0)] {
-        let mut evidence = ScriptedExecutor::passed_evidence("did:x","discover","unused",vec![]).stages.remove(0);
-        evidence.messages = vec![MessageEvidence { role: "assistant".into(), content: message.into(), created_at: None }];
-        assert_eq!(registry.get(&check.check).unwrap().evaluate(&check.params,&evidence).score_bp,Some(expected));
-    }
-}
-
-#[test]
 fn seeded_outcome_cases_supply_the_source_handoff_contract() {
     let types = regex::Regex::new(r"type\s+(\w+)[^{]*\{([^}]+)\}").unwrap();
     let handoff = regex::Regex::new(r"\bhandoff_id\s*:\s*String\b").unwrap();
@@ -306,7 +256,7 @@ fn repointed_delegation_grades_the_named_role_and_its_delivered_reply() {
     use serde_json::json;
     let definition = definitions()
         .into_iter()
-        .find(|d| d.definition_id == "configurator-l5-agents-tools")
+        .find(|d| d.definition_id == "agent-delegation")
         .unwrap();
     let case = definition
         .cases

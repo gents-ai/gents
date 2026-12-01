@@ -804,6 +804,182 @@
   },
   {
     "read": {
+      "path": "crates/gents-tools/src/memory/carry_read.rs",
+      "collection": "AgentMemoryProblem",
+      "arguments": "filter: $GENTS_0$, order: [{problem_key: ASC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}]}",
+        "limit": "10"
+      },
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {problem_key: {_gt: \"probe\"}}]}",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/carry_read.rs",
+      "collection": "AgentMemoryAttempt",
+      "arguments": "filter: $GENTS_0$, order: [{attempt_key: ASC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}]}",
+        "limit": "10"
+      },
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {attempt_key: {_gt: \"probe\"}}]}",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/carry_read.rs",
+      "collection": "AgentMemoryOutcome",
+      "arguments": "filter: $GENTS_0$, order: [{outcome_key: ASC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}]}",
+        "limit": "10"
+      },
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {outcome_key: {_gt: \"probe\"}}]}",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/carry_read.rs",
+      "collection": "AgentMemoryAlias",
+      "arguments": "filter: $GENTS_0$, order: [{from_problem_key: ASC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}]}",
+        "limit": "10"
+      },
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {from_problem_key: {_gt: \"probe\"}}]}",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/carry_read.rs",
+      "collection": "$GENTS_MEMORY_COLLECTION$",
+      "arguments": "filter: $GENTS_0$, order: [{memory_key: ASC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {forgotten_at: {_eq: null}}]}",
+        "MEMORY_COLLECTION": "AgentMemory",
+        "limit": "10"
+      },
+      {
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {_agentID: {_eq: \"probe\"}}, {memory_key: {_gt: \"probe\"}}, {forgotten_at: {_eq: null}}]}",
+        "MEMORY_COLLECTION": "AgentMemory",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/experience_store.rs",
+      "collection": "AgentMemoryAttempt",
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}, {problem_key: {_in: $GENTS_keys$}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$, offset: $GENTS_offset$"
+    },
+    "bindings": [
+      {
+        "agent": "probe",
+        "doc": "probe",
+        "keys": "[\"probe\"]",
+        "limit": "10",
+        "offset": "0"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/experience_store.rs",
+      "collection": "AgentMemoryOutcome",
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}, {attempt_key: {_in: $GENTS_keys$}}]}, order: [{created_at: ASC}], limit: $GENTS_probe$"
+    },
+    "bindings": [
+      {
+        "agent": "probe",
+        "doc": "probe",
+        "keys": "[\"probe\"]",
+        "probe": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/experience_store.rs",
+      "collection": "AgentMemoryProblem",
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$, offset: $GENTS_offset$"
+    },
+    "bindings": [
+      {
+        "agent": "probe",
+        "doc": "probe",
+        "limit": "10",
+        "offset": "0"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/facts.rs",
+      "collection": "AgentMemory",
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}, {forgotten_at: {_eq: null}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "agent": "probe",
+        "doc": "probe",
+        "limit": "10"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/facts.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {session_id: {_eq: \"$GENTS_0$\"}, node_did: {_eq: \"$GENTS_1$\"}}, order: [{sequence: ASC}], limit: $GENTS_limit$, offset: $GENTS_offset$"
+    },
+    "bindings": [
+      {
+        "0": "probe",
+        "1": "probe",
+        "limit": "10",
+        "offset": "0"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/memory/experience_store.rs",
+      "collection": "AgentMemoryProblem",
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}]}, order: [{created_at: DESC}], limit: $GENTS_probe$"
+    },
+    "bindings": [
+      {
+        "agent": "probe",
+        "doc": "probe",
+        "probe": "51"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-toolcalls/src/background/status.rs",
       "collection": "AgentToolCall",
       "arguments": "filter: { $GENTS_scope$, await_mode: { _eq: \"background\" }$GENTS_lifecycle_filter$ }, order: { started_at: ASC }, limit: $GENTS_query_limit$"

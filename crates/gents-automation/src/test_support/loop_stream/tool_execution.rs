@@ -514,10 +514,10 @@ impl ToolDyn for ComposingParent {
                     let receipt: serde_json::Value =
                         serde_json::from_str(receipt).unwrap_or_default();
                     let field = |name: &str| receipt[name].as_str().map(str::to_owned);
-                    if *name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME {
+                    if gents_protocol::tool_names::is_process_spawn_call_str(name, &arguments) {
                         spawned = field("tool_call_id").expect("spawn receipt names its process");
-                    } else if *name == gents_protocol::tool_names::AGENT_NEW_TOOL_NAME {
-                        session = field("session_id").expect("agent_new receipt names its session");
+                    } else if gents_protocol::tool_names::is_agent_new_call_str(name, &arguments) {
+                        session = field("session_id").expect("agent new receipt names its session");
                     }
                 }
                 let completed = matches!(
@@ -589,76 +589,77 @@ pub const SPAWNED_ORDINAL: u64 = u64::MAX;
 
 pub fn hook_owned_children() -> Vec<(&'static str, serde_json::Value, &'static str)> {
     use gents_protocol::tool_names as names;
-    let process = serde_json::json!({"tool_call_id": SPAWNED_PROCESS});
     vec![
         (
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            serde_json::json!({}),
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
+            serde_json::json!({"argv": ["get"]}),
             "completed",
         ),
         (
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-            serde_json::json!({"objective": "drive every route"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["list"]}),
             "completed",
         ),
         (
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-            serde_json::json!({"objective": "drive every hook-owned route"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["sessions"]}),
             "completed",
         ),
         (
-            names::AGENT_LIST_TOOL_NAME,
-            serde_json::json!({}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["read", "absent"]}),
             "completed",
         ),
         (
-            names::AGENT_SESSION_LIST_TOOL_NAME,
-            serde_json::json!({}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["interrupt", "absent"]}),
             "completed",
         ),
         (
-            names::AGENT_SESSION_READ_TOOL_NAME,
-            serde_json::json!({"session_id": "absent"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["stop", "absent"]}),
             "completed",
         ),
         (
-            names::AGENT_INTERRUPT_TOOL_NAME,
-            serde_json::json!({"session_id": "absent"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["resume", "absent"]}),
             "completed",
         ),
         (
-            names::AGENT_STOP_TOOL_NAME,
-            serde_json::json!({"session_id": "absent"}),
-            "completed",
-        ),
-        (
-            names::AGENT_RESUME_TOOL_NAME,
-            serde_json::json!({"session_id": "absent"}),
-            "completed",
-        ),
-        (
-            names::AGENT_NEW_TOOL_NAME,
-            serde_json::json!({"agent": "general", "prompt": "work"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["new", "general"], "options": {"prompt": "work"}}),
             "running",
         ),
         (
-            names::AGENT_MESSAGE_TOOL_NAME,
-            serde_json::json!({"session_id": NEW_SESSION, "message": "more"}),
+            names::AGENT_TOOL_NAME,
+            serde_json::json!({"argv": ["message", NEW_SESSION], "options": {"message": "more"}}),
             "running",
         ),
         (
-            names::SPAWN_PROCESS_TOOL_NAME,
-            serde_json::json!({"tool_name": "child", "args": {"ordinal": SPAWNED_ORDINAL}}),
+            names::PROCESS_TOOL_NAME,
+            serde_json::json!({"argv": ["spawn", "child"], "options": {"arguments": {"ordinal": SPAWNED_ORDINAL}}}),
             "completed",
         ),
         (
-            names::LIST_PROCESSES_TOOL_NAME,
-            serde_json::json!({}),
+            names::PROCESS_TOOL_NAME,
+            serde_json::json!({"argv": ["list"]}),
             "completed",
         ),
-        (names::WAIT_PROCESS_TOOL_NAME, process.clone(), "completed"),
-        (names::READ_PROCESS_TOOL_NAME, process.clone(), "completed"),
-        (names::CANCEL_PROCESS_TOOL_NAME, process, "completed"),
+        (
+            names::PROCESS_TOOL_NAME,
+            serde_json::json!({"argv": ["wait", SPAWNED_PROCESS]}),
+            "completed",
+        ),
+        (
+            names::PROCESS_TOOL_NAME,
+            serde_json::json!({"argv": ["read", SPAWNED_PROCESS]}),
+            "completed",
+        ),
+        (
+            names::PROCESS_TOOL_NAME,
+            serde_json::json!({"argv": ["cancel", SPAWNED_PROCESS]}),
+            "completed",
+        ),
     ]
 }
 

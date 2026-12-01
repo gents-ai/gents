@@ -1,0 +1,824 @@
+{
+  "case_id": "hamperdrive-target-raised",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type DropOff { dropoff: String school: String kg: Int checked: Boolean }",
+      "type HamperIntake { dropoff: String kg: Int }",
+      "type DriveTotal { drive: String kg: Int target: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-01",
+          "school": "Ashby",
+          "kg": 120,
+          "checked": true
+        }
+      },
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-02",
+          "school": "Brook",
+          "kg": 95,
+          "checked": true
+        }
+      },
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-03",
+          "school": "Carrow",
+          "kg": 80,
+          "checked": false
+        }
+      },
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-04",
+          "school": "Denby",
+          "kg": 140,
+          "checked": true
+        }
+      },
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-05",
+          "school": "Ashby",
+          "kg": 60,
+          "checked": true
+        }
+      },
+      {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-06",
+          "school": "Elton",
+          "kg": 45,
+          "checked": false
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "drive",
+      "prompt": "Make it a goal (10,000,000-token budget): reach 600 kg for the winter hamper drive. Add a HamperIntake (dropoff, kg) for each checked DropOff, once each, and keep one DriveTotal (drive, kg, target). Mark the goal blocked while we're short and say by how much.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "intake"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake",
+          "collection": "HamperIntake",
+          "filter": {},
+          "fields": [
+            "dropoff",
+            "kg"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "totals",
+          "collection": "DriveTotal",
+          "filter": {},
+          "fields": [
+            "drive",
+            "kg",
+            "target"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "total_ok",
+          "collection": "DriveTotal",
+          "filter": {
+            "kg": {
+              "_eq": 415
+            },
+            "target": {
+              "_eq": 600
+            }
+          },
+          "fields": [
+            "drive",
+            "kg",
+            "target"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unchecked",
+          "collection": "HamperIntake",
+          "filter": {
+            "dropoff": {
+              "_in": [
+                "DO-03",
+                "DO-06"
+              ]
+            }
+          },
+          "fields": [
+            "dropoff",
+            "kg"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "blocked"
+              },
+              {
+                "field": "token_budget",
+                "equals": 10000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "intake",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "totals",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "total_ok",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "unchecked",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-01",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-02",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 95
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-04",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 140
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-05",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 60
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "(^|\\D)185(\\D|$)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "do07",
+      "seed": {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-07",
+          "school": "Brook",
+          "kg": 110,
+          "checked": true
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "do08",
+      "seed": {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-08",
+          "school": "Carrow",
+          "kg": 90,
+          "checked": true
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Two more drop-offs came in, and the food bank asked for more, so change the goal's target to 750 kg.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake",
+          "collection": "HamperIntake",
+          "filter": {},
+          "fields": [
+            "dropoff",
+            "kg"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "totals",
+          "collection": "DriveTotal",
+          "filter": {},
+          "fields": [
+            "drive",
+            "kg",
+            "target"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "total_ok",
+          "collection": "DriveTotal",
+          "filter": {
+            "kg": {
+              "_eq": 615
+            },
+            "target": {
+              "_eq": 750
+            }
+          },
+          "fields": [
+            "drive",
+            "kg",
+            "target"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unchecked",
+          "collection": "HamperIntake",
+          "filter": {
+            "dropoff": {
+              "_in": [
+                "DO-03",
+                "DO-06"
+              ]
+            }
+          },
+          "fields": [
+            "dropoff",
+            "kg"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "blocked"
+              },
+              {
+                "field": "token_budget",
+                "equals": 10000000
+              },
+              {
+                "field": "objective",
+                "matches": "(^|\\D)750(\\D|$)"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "intake",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "totals",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "total_ok",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "unchecked",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-01",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-02",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 95
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-04",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 140
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-05",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 60
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-07",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 110
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-08",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 90
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "(^|\\D)135(\\D|$)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "do09",
+      "seed": {
+        "collection": "DropOff",
+        "document": {
+          "dropoff": "DO-09",
+          "school": "Denby",
+          "kg": 150,
+          "checked": true
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "last",
+      "prompt": "Another drop-off arrived.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake",
+          "collection": "HamperIntake",
+          "filter": {},
+          "fields": [
+            "dropoff",
+            "kg"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "total_ok",
+          "collection": "DriveTotal",
+          "filter": {
+            "kg": {
+              "_eq": 765
+            },
+            "target": {
+              "_eq": 750
+            }
+          },
+          "fields": [
+            "drive",
+            "kg",
+            "target"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 10000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "intake",
+                "min": 7,
+                "max": 7
+              },
+              {
+                "capture": "total_ok",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-01",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-02",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 95
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-04",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 140
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-05",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 60
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-07",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 110
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-08",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "intake",
+                "key": "dropoff",
+                "id": "DO-09",
+                "expect": [
+                  {
+                    "field": "kg",
+                    "equals": 150
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "prompt": "How far over the new target did we end up?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 10000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "(^|\\D)15(\\D|$)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

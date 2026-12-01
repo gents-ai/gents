@@ -162,6 +162,39 @@ fn wiring_lists_hidden_tools_as_lean_says() {
 }
 
 #[test]
+fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_choice() {
+    let before = document(json!({
+        "built_ins": {"enable_p2p_tool": true},
+        "self_config": {"enable_self_config": true},
+        "integrations": {"plugins": [{"plugin": "gents/web_crawl"}]}
+    }));
+    let mut after = document(json!({
+        "built_ins": {"enable_p2p_tool": true},
+        "self_config": {"enable_self_config": true},
+        "integrations": {"plugins": [
+            {"plugin": "gents/web_crawl"},
+            {"plugin": "gents/script", "tool_calls": true}
+        ]}
+    }));
+    after.list_hidden_after_wiring(&before);
+    assert_eq!(
+        after.hidden_tool_names,
+        vec!["web_crawl", "p2p", "provider_limits"]
+    );
+
+    let mut operator_showed_p2p = after.clone();
+    operator_showed_p2p
+        .hidden_tool_names
+        .retain(|name| name != "p2p");
+    let mut after_rewire = operator_showed_p2p.clone();
+    after_rewire.list_hidden_after_wiring(&operator_showed_p2p);
+    assert_eq!(
+        after_rewire.hidden_tool_names,
+        vec!["web_crawl", "provider_limits"]
+    );
+}
+
+#[test]
 fn hidden_names_are_exact_and_round_trip_but_bind_only_writes() {
     let tools = hiding(&["schema"], true);
     let value = serde_json::to_value(&tools).unwrap();

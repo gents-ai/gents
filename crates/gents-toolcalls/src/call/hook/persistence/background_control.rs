@@ -120,14 +120,13 @@ impl DefraSessionHook {
             match lifecycle.kind() {
                 crate::call::lifecycle::ToolRowKind::SessionMessage => {
                     anyhow::bail!(
-                        "{tool_call_id} is a {} call; wait_process only accepts spawn_process handles. Inspect the child session with sessions or agent_session_read using the session_id returned by {} instead",
-                        lifecycle.tool_name(),
+                        "{tool_call_id} is an {} session-message call; process wait only accepts process spawn handles. Inspect the child session with sessions or agent (argv: [\"read\", ...]) using the session_id returned instead",
                         lifecycle.tool_name()
                     );
                 }
                 crate::call::lifecycle::ToolRowKind::PluginJob => {
                     anyhow::bail!(
-                        "{tool_call_id} is a {} call; wait_process only accepts spawn_process handles, and its result arrives only as a completion message",
+                        "{tool_call_id} is a {} call; process wait only accepts process spawn handles, and its result arrives only as a completion message",
                         lifecycle.tool_name()
                     );
                 }

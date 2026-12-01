@@ -15,10 +15,9 @@ const SESSION_MESSAGE_ROW_FIELDS: &str = "_docID session_id node_did requester_d
 
 fn running_session_message_filter(local_did: &str) -> String {
     format!(
-        r#"node_did: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "running" }}, await_mode: {{ _eq: "background" }}, spawned_by_tool_call_doc_id: {{ _eq: null }}, tool_name: {{ _in: ["{}", "{}"] }}"#,
+        r#"node_did: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "running" }}, await_mode: {{ _eq: "background" }}, spawned_by_tool_call_doc_id: {{ _eq: null }}, tool_name: {{ _eq: "{}" }}"#,
         escape_graphql_string(local_did),
-        gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-        gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
     )
 }
 

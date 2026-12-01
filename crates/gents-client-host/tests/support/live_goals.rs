@@ -61,7 +61,7 @@ pub async fn prepare(root: &Path, scenario: &str, gates: &[HeldTool]) -> Result<
             tokio::fs::write(root.join("goal-delivery.rs"), "Original disk contents.\n").await?;
             (
                 "editor-goal-delivery-fixture.json",
-                json!({"objective":format!("Recover this installed Goal without replacing its input. {} When this Goal is later resumed, call update_goal with status complete.", gates[0].prompt()),
+                json!({"objective":format!("Recover this installed Goal without replacing its input. {} When this Goal is later resumed, call goal {{\"argv\":[\"update\"],\"options\":{{\"status\":\"complete\"}}}}.", gates[0].prompt()),
                     "capture":"unsaved Goal delivery context\n",
                     "draft":"Keep this newer Goal delivery draft.","gate":descriptors[0]}),
             )

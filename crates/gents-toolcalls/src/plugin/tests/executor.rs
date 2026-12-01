@@ -1616,8 +1616,17 @@ mod data_calls {
         )
         .await;
         let answers = results_of(&call);
-        assert!(refusal(&answers["other"]).contains("data.collections"));
-        assert!(refusal(&answers["runtime"]).contains("data.collections"));
+        let help = r#"config {"argv":["help","plugin-source"]}"#;
+        let other = refusal(&answers["other"]);
+        assert!(
+            other.contains("data.collections") && other.contains(help),
+            "{other}"
+        );
+        let runtime = refusal(&answers["runtime"]);
+        assert!(
+            runtime.contains("data.collections") && runtime.contains(help),
+            "{runtime}"
+        );
 
         let call = ask(
             Some(declaration(&["insert"])),
@@ -1625,7 +1634,12 @@ mod data_calls {
             json!([query("q", json!({"limit": 1}))]),
         )
         .await;
-        assert!(refusal(&results_of(&call)["q"]).contains("data.ops"));
+        let query_results = results_of(&call);
+        let missing_query = refusal(&query_results["q"]);
+        assert!(
+            missing_query.contains("data.ops") && missing_query.contains(help),
+            "{missing_query}"
+        );
     }
 
     #[tokio::test]

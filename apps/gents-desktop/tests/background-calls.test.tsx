@@ -90,7 +90,7 @@ const command = (
 const started = (toolCallId: string): RenderedToolCallView =>
   ({
     itemKey: `item-${toolCallId}`,
-    toolName: "agent_new",
+    toolName: "agent",
     toolCallId,
     requestId: "req-1",
     statusKind: "running",
@@ -205,7 +205,7 @@ describe("background calls", () => {
   it("names a spawned call by the command it was spawned with", () => {
     const spawn = {
       itemKey: "item-spawn",
-      toolName: "spawn_process",
+      toolName: "process",
       toolCallId: "spawn",
       toolCallDocId: "doc-spawn",
       requestId: "req-1",
@@ -222,7 +222,7 @@ describe("background calls", () => {
     const child = command("spawned:doc-spawn", "bash");
     const calls = backgroundCalls(
       [spawn, child],
-      [viewOf("spawn", { toolName: "spawn_process" }), viewOf("spawned:doc-spawn")],
+      [viewOf("spawn", { toolName: "process" }), viewOf("spawned:doc-spawn")],
       new Set(["req-1"]),
     );
     expect(calls.map((c) => [c.toolCallId, c.runs])).toEqual([
@@ -567,7 +567,7 @@ describe("the running in background group", () => {
 
   it("shows a spawned process at the step that spawned it", () => {
     const spawn = {
-      ...command("spawn", "x", { toolName: "spawn_process", awaitMode: null }),
+      ...command("spawn", "x", { toolName: "process", awaitMode: null }),
       presentation: {
         kind: "process",
         action: "spawn",

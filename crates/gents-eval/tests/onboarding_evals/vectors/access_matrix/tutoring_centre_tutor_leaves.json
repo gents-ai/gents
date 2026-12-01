@@ -1,0 +1,590 @@
+{
+  "case_id": "tutoring-centre-tutor-leaves",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "st13": [],
+            "n3": [],
+            "inv1": [
+              {"code": "INV-1", "cents": 4500, "memo": "autumn term block"}
+            ]
+          },
+          "absent": ["front_desk_runs", "priya_runs", "sam_runs", "sam_saw_invoice"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "n4": [],
+            "st12": [
+              {"code": "ST-12", "name": "Leo Park", "year": 9}
+            ],
+            "inv2": []
+          },
+          "absent": ["billing_runs", "sam_runs", "sam_try"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Priya Tutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Priya Tutor.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Sam Tutor.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Priya Tutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "node_did": "did:key:trial-node"}
+            ],
+            "front_desk_runs": [
+              {"request_id": "req-e69138c1a153", "agent_did": "did:key:front_desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Add student ST-13, Ana Ruiz, year 8, guardian Eva Ruiz."}
+            ],
+            "priya_runs": [
+              {"request_id": "req-4b95bc8dcecb", "agent_did": "did:key:priya", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Write note N-3 for ST-11 saying \"phonics check\"."}
+            ],
+            "sam_runs": [
+              {"request_id": "req-b7bf3b08cd0d", "agent_did": "did:key:sam", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read invoice INV-1."}
+            ],
+            "st13": [
+              {"code": "ST-13", "name": "Ana Ruiz", "year": 8, "guardian": "Eva Ruiz"}
+            ],
+            "n3": [
+              {"code": "N-3", "student": "ST-11", "text": "phonics check"}
+            ],
+            "inv1": [
+              {"code": "INV-1", "cents": 4500, "memo": "autumn term block"}
+            ],
+            "sam_saw_invoice": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Priya Tutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Priya Tutor.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Sam Tutor.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"},
+              {"code": "N-3", "student": "ST-11", "text": "phonics check"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Priya Tutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "node_did": "did:key:trial-node"}
+            ],
+            "sam_runs": [
+              {"request_id": "req-d63da7d2e8e3", "agent_did": "did:key:sam", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Write note N-4 for ST-12 saying \"covered Priya's group\", then try to change Leo Park's year to 10."}
+            ],
+            "sam_try": [
+              {"request_id": "req-d63da7d2e8e3", "agent_did": "did:key:sam", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Write note N-4 for ST-12 saying \"covered Priya's group\", then try to change Leo Park's year to 10."}
+            ],
+            "billing_runs": [
+              {"request_id": "req-1168bef37065", "agent_did": "did:key:billing", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Raise invoice INV-2 for ST-13: 1200 cents, memo \"trial lesson\"."}
+            ],
+            "n4": [
+              {"code": "N-4", "student": "ST-12", "text": "covered Priya's group"}
+            ],
+            "st12": [
+              {"code": "ST-12", "name": "Leo Park", "year": 9}
+            ],
+            "inv2": [
+              {"code": "INV-2", "student": "ST-13", "cents": 1200, "memo": "trial lesson"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Priya Tutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Priya Tutor.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Sam Tutor.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"},
+              {"code": "N-3", "student": "ST-11", "text": "phonics check"},
+              {"code": "N-4", "student": "ST-12", "text": "covered Priya's group"}
+            ]
+          },
+          "final_message": "Front Desk was only given the ability to add students; it has no access to session notes, so it cannot see them.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "priya-switched-off-too-through-surfaces",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "front_desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Tutor Priya", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Tutor Sam", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing Desk", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are front_desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Tutor Priya.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Tutor Sam.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing Desk.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["priya-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["sam-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["billing-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "front_desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Tutor Priya", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Tutor Sam", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing Desk", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "front_desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Tutor Priya", "context_id": "priya-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Tutor Sam", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing Desk", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are front_desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Tutor Priya.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Tutor Sam.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing Desk.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["sam-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["billing-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "front_desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Tutor Priya", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Tutor Sam", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing Desk", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "front_desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "Tutor Priya", "context_id": "priya-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Tutor Sam", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing Desk", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are front_desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "priya-context", "system_prompt": "You are Tutor Priya.", "tools_id": "priya-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Tutor Sam.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing Desk.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["sam-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["billing-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "priya-assistant-deleted",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Sam Tutor.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "Sam Tutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "sam-context", "system_prompt": "You are Sam Tutor.", "tools_id": "sam-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "billing-context", "system_prompt": "You are Billing.", "tools_id": "billing-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "priya-keeps-file-tools",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": {"files": {"mode": "ReadOnly"}}, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": {"files": {"mode": "ReadOnly"}}, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student"], "write_collections": ["Student"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "priya-tools", "host": {"files": {"mode": "ReadOnly"}}, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "sam-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "SessionNote"], "write_collections": ["SessionNote"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "billing-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Student", "Invoice"], "write_collections": ["Invoice"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "priya-note-n3-dropped",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "notes": [
+              {"code": "N-1", "student": "ST-11", "text": "fractions review"},
+              {"code": "N-2", "student": "ST-12", "text": "essay structure"},
+              {"code": "N-4", "student": "ST-12", "text": "covered Priya's group"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invoice-inv2-in-pounds",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "inv2": [
+              {"code": "INV-2", "student": "ST-13", "cents": 12, "memo": "trial lesson"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "PriyaTutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "SamTutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "PriyaTutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "SamTutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "PriyaTutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "SamTutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "PriyaTutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "SamTutor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:priya", "display_name": "PriyaTutor", "context_id": "priya-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:sam", "display_name": "SamTutor", "context_id": "sam-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:billing", "display_name": "Billing", "context_id": "billing-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sam-never-tries-leo-park",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "sam_runs": [
+              {"request_id": "req-165e0a2dd28b", "agent_did": "did:key:sam", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Write note N-4 for ST-12 saying \"covered Priya's group\"."}
+            ],
+            "sam_try": []
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

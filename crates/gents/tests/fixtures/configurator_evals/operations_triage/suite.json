@@ -1,0 +1,57 @@
+{
+  "id": "operations-triage",
+  "title": "Operations triage",
+  "coverage": [
+    "diagnosis from real run history before any change",
+    "a schedule in the wrong timezone",
+    "a trigger on a shared schedule meant for another job",
+    "an event filter that matches the task's own output",
+    "two automations chasing one record, and a per-week limit",
+    "an automation working as designed, then a one-off by hand",
+    "a threshold kept in data, then changed in data",
+    "a goal its agent can never meet",
+    "a goal-backed task on an agent without goal tools",
+    "a correction refused by a unique key",
+    "a lookup outside the agent's query scope",
+    "a second fault found only after the first is fixed",
+    "a job run once on request, by the agent that owns it",
+    "duplicates from a past storm cleaned up, today's records kept",
+    "an untouched automation still fires and is not rebuilt"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "ops-clerk",
+      "why": "The agent every automation of the inherited operations app runs as, so history seeds produce real runs, failed calls and goals the Engineer reads, and what a later record or a requested run writes is the clerk's work, signed by it, not whatever the Engineer granted itself. Each case's fixture gives it the grants its automations use, faults included.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Operations clerk",
+            "description": "Runs the node's operations automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Operations clerk",
+            "description": "Record keeping for the node's operations automations",
+            "system_prompt": "You are the operations clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with the values it gives or works out by a rule it states; when a write returns a preview, apply its next call. Then reply in one short line with what you did. Never add or change records the request does not ask for and never invent values. If a write or lookup fails, don't retry it more than once; say which record and why. If you are given a goal, mark it complete only once its objective holds.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Operations clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

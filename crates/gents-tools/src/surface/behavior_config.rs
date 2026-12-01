@@ -39,6 +39,7 @@ pub struct AgentToolSurfaceConfig {
     custom_tools: Vec<CustomToolFactory>,
     enable_context_budget_tool: bool,
     enable_session_history_tool: bool,
+    enable_memory_tool: bool,
     enable_schema_tool: bool,
     enable_defra_query: bool,
     defra_query_collections: Vec<String>,
@@ -68,6 +69,8 @@ impl AgentToolSurfaceConfig {
         agent_policy.schema_management = false;
         agent_policy.p2p_read = false;
         agent_policy.p2p_mutate = false;
+        agent_policy.memory = false;
+        agent_policy.context_budget = false;
         agent_policy.self_config_categories = EndpointScope::none();
         Self {
             hidden_tool_names: Vec::new(),
@@ -84,8 +87,9 @@ impl AgentToolSurfaceConfig {
             background_tools: BackgroundToolConfig::default(),
             background_plugins: Vec::new(),
             custom_tools: Vec::new(),
-            enable_context_budget_tool: true,
+            enable_context_budget_tool: false,
             enable_session_history_tool: true,
+            enable_memory_tool: false,
             enable_schema_tool: false,
             enable_defra_query: false,
             defra_query_collections: Vec::new(),
@@ -210,6 +214,7 @@ impl AgentToolSurfaceConfig {
             backgroundable_tool_names,
             background_limit,
             enable_session_history_tool: _,
+            enable_memory_tool,
             enable_schema_tool: _,
             enable_p2p_tool: _,
             enable_p2p_mutations: _,
@@ -365,6 +370,7 @@ impl AgentToolSurfaceConfig {
             custom_tools,
             enable_context_budget_tool: static_policy.context_budget && enable_context_budget,
             enable_session_history_tool: static_policy.session_history,
+            enable_memory_tool: static_policy.memory && enable_memory_tool,
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
@@ -384,6 +390,7 @@ impl AgentToolSurfaceConfig {
             self_config: super::SelfConfigToolConfig {
                 enabled: static_policy.include_self_config(),
                 agent_did: agent_name.to_string(),
+                memory_enabled: static_policy.memory && enable_memory_tool,
                 categories: static_policy.self_config_category_set(),
                 no_lockout: self_config_no_lockout,
                 preview: self_config_preview,
@@ -430,6 +437,10 @@ impl AgentToolSurfaceConfig {
 
     pub fn goal_creation_requested(&self) -> bool {
         self.enable_goal_creation
+    }
+
+    pub fn memory_tool_requested(&self) -> bool {
+        self.enable_memory_tool
     }
 
     pub(crate) fn defra_query_requested(&self) -> bool {
@@ -572,6 +583,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: effective_policy.context_budget
                 && self.enable_context_budget_tool,
             enable_session_history_tool: effective_policy.session_history,
+            enable_memory_tool: effective_policy.memory && self.enable_memory_tool,
             enable_schema_tool: effective_policy.schema_management,
             enable_p2p_tool: effective_policy.p2p_read,
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),
@@ -596,6 +608,7 @@ impl AgentToolSurfaceConfig {
             enable_skills: effective_policy.skills,
             self_config: super::SelfConfigToolConfig {
                 enabled: effective_policy.include_self_config(),
+                memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
                 ..self.self_config.clone()
             },
@@ -774,6 +787,7 @@ impl std::fmt::Debug for AgentToolSurfaceConfig {
                 "enable_session_history_tool",
                 &self.enable_session_history_tool,
             )
+            .field("enable_memory_tool", &self.enable_memory_tool)
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_collections", &self.defra_query_collections)
             .field("write_tools", &self.write_tools)

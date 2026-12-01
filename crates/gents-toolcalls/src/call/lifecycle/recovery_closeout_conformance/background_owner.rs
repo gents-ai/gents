@@ -43,9 +43,9 @@ async fn generated_registered_background_owner_stop_cases_use_live_worker() {
             &node_did,
             crate::call::lifecycle::admission_fixture::AcceptedFixtureCall {
                 turn: 0,
-                tool_name: gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+                tool_name: gents_protocol::tool_names::PROCESS_TOOL_NAME,
                 tool_call_id: "task-native-tool",
-                arguments: serde_json::json!({"tool_name": "bash", "args": {}}),
+                arguments: serde_json::json!({"argv": ["spawn", "bash"], "options": {"arguments": {}}}),
                 await_mode: AwaitMode::Background,
                 start_running: true,
             },

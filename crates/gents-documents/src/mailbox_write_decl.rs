@@ -5,7 +5,7 @@ use crate::{WriteToolDecl, WriteToolField};
 use gents_protocol::row::MAILBOX_COLLECTION;
 use gents_store::graphql::validate_collection_identifier;
 
-pub const FILE_MAILBOX_ITEM_TOOL_NAME: &str = "file_mailbox_item";
+pub const MAILBOX_TOOL_NAME: &str = "mailbox";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -181,9 +181,9 @@ fn canonical_field(name: &str, required: bool) -> WriteToolField {
 pub fn canonical_mailbox_write_decl() -> WriteToolDecl {
     WriteToolDecl {
         notification: Some(MailboxNotificationPolicy::default()),
-        tool_name: FILE_MAILBOX_ITEM_TOOL_NAME.to_string(),
+        tool_name: MAILBOX_TOOL_NAME.to_string(),
         collection: MAILBOX_COLLECTION.to_string(),
-        description: "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.".to_string(),
+        description: "Manage mailbox items (file notifications, ask questions, list, get, update, dismiss, delete) using the configured policy; runtime stamps ownership and provenance.".to_string(),
         fields: [
             ("title", true),
             ("summary", false),
@@ -213,7 +213,7 @@ pub fn validate_mailbox_write_decl(decl: &WriteToolDecl) -> Result<()> {
     canonical.notification = decl.notification.clone();
     if decl != &canonical {
         bail!(
-            "MailboxItem may only be targeted by the canonical `{FILE_MAILBOX_ITEM_TOOL_NAME}` declaration"
+            "MailboxItem may only be targeted by the canonical `{MAILBOX_TOOL_NAME}` declaration"
         );
     }
     Ok(())

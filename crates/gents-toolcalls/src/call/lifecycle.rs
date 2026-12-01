@@ -102,20 +102,17 @@ pub enum ToolRowKind {
 }
 
 impl ToolRowKind {
-    pub(crate) fn of(tool_name: &str) -> Self {
-        if gents_protocol::tool_names::is_session_message_tool(tool_name) {
+    /// The kind of a stored row: pluginJob when `job_pin` is present,
+    /// sessionMessage when `agent` runs in background mode (`agent new` /
+    /// `agent message`), otherwise native.
+    pub(crate) fn of_row(tool_name: &str, await_mode: AwaitMode, has_job_pin: bool) -> Self {
+        if has_job_pin {
+            Self::PluginJob
+        } else if gents_protocol::tool_names::is_session_message_row(tool_name, await_mode.as_str())
+        {
             Self::SessionMessage
         } else {
             Self::Native
-        }
-    }
-
-    /// The kind of a stored row: pluginJob exactly when `job_pin` is present.
-    pub(crate) fn of_row(tool_name: &str, has_job_pin: bool) -> Self {
-        if has_job_pin {
-            Self::PluginJob
-        } else {
-            Self::of(tool_name)
         }
     }
 
@@ -253,7 +250,7 @@ impl ToolCallLifecycle {
             tool_call_id: accepted.id,
             call_id: accepted.call_id,
             message_sequence: accepted.message_sequence,
-            kind: ToolRowKind::of(&accepted.tool_name),
+            kind: ToolRowKind::of_row(&accepted.tool_name, accepted.await_mode, false),
             tool_name: accepted.tool_name,
             accepted_header_doc_id: Some(accepted.accepted_header_doc_id),
             arguments: Some(accepted.arguments),
@@ -553,16 +550,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_row_kind_is_session_message_for_agent_new_and_agent_message() {
+    fn tool_row_kind_is_session_message_for_background_agent_rows() {
         assert_eq!(
-            ToolRowKind::of(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME),
+            ToolRowKind::of_row(
+                gents_protocol::tool_names::AGENT_TOOL_NAME,
+                AwaitMode::Background,
+                false
+            ),
             ToolRowKind::SessionMessage
         );
         assert_eq!(
-            ToolRowKind::of(gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME),
-            ToolRowKind::SessionMessage
+            ToolRowKind::of_row(
+                gents_protocol::tool_names::AGENT_TOOL_NAME,
+                AwaitMode::Foreground,
+                false
+            ),
+            ToolRowKind::Native
         );
-        assert_eq!(ToolRowKind::of("tool"), ToolRowKind::Native);
+        assert_eq!(
+            ToolRowKind::of_row("tool", AwaitMode::Background, false),
+            ToolRowKind::Native
+        );
+        assert_eq!(
+            ToolRowKind::of_row("tool", AwaitMode::Background, true),
+            ToolRowKind::PluginJob
+        );
     }
 }
 #[cfg(test)]

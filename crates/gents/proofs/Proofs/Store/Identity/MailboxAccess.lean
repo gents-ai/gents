@@ -27,6 +27,12 @@ theorem creator_and_recipient_can_read_and_update :
     permitted fixture "other" "read" = false ∧ permitted fixture "other" "update" = false ∧
     permitted fixture "runtime" "read" = false := by native_decide
 
+theorem creator_only_can_delete :
+    permitted fixture "agent" "delete" = true ∧
+    permitted fixture "user" "delete" = false ∧
+    permitted fixture "other" "delete" = false ∧
+    permitted fixture "runtime" "delete" = false := by native_decide
+
 def revoked : Household.State :=
   Household.apply fixture (.revoke ⟨"mailbox_items", "item", "recipient", .actor "user"⟩)
 

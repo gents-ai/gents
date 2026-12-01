@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "runtime-forensics",
+      "comparability_version": 1,
+      "title": "Runtime forensics: answer questions about what the node's automations really did, from its run history, into a named collection",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/brewery_cask_run_tally.json",
+        "./cases/candle_shop_double_vouchers.json",
+        "./cases/climbing_gym_missed_lockers.json",
+        "./cases/dance_school_missed_kit.json",
+        "./cases/flower_shop_failed_cards.json",
+        "./cases/garden_centre_run_tally.json",
+        "./cases/kennels_swapped_cards.json",
+        "./cases/pizzeria_short_invoices.json",
+        "./cases/print_shop_proof_chain.json",
+        "./cases/repair_cafe_failed_steps.json",
+        "./cases/ski_hire_overeager_briefings.json",
+        "./cases/youth_hostel_silent_linen.json"
+      ]
+    }
+  ]
+}

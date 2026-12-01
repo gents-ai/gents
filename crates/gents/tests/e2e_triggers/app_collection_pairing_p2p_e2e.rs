@@ -667,8 +667,8 @@ async fn p2p_call(tool: &P2pTool, value: Value) -> Result<Value, String> {
     .map_err(|error| error.to_string())
 }
 
-fn pairing_args(action: &str, peer: &str, did: &str, collections: &[&str]) -> Value {
-    json!({"action":action,"peer_id":peer,"peer_did":did,"collections":collections})
+fn pairing_args(verb: &str, peer: &str, did: &str, collections: &[&str]) -> Value {
+    json!({"argv":["pairings", verb, peer],"options":{"peer_did":did,"collections":collections}})
 }
 
 fn pairing_tool(db: &TestStore, agent: Option<Arc<dyn NodeIdentity>>, mutate: bool) -> P2pTool {
@@ -757,9 +757,9 @@ async fn pairing_agent(db: &TestStore, label: &str) -> PairingAgent {
 }
 
 async fn pairing_status(tool: &P2pTool, peer: &str) -> Value {
-    let listed = p2p_call(tool, json!({"action":"pairings_get","peer_id":peer}))
+    let listed = p2p_call(tool, json!({"argv":["pairings","get",peer]}))
         .await
-        .expect("pairings_get");
+        .expect("pairings get");
     listed["outcome"]["desired"][0].clone()
 }
 
@@ -985,16 +985,16 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         ("GuardedChange", "document access policy"),
         ("NoSuchCollection", "not registered"),
     ] {
-        for action in ["pairings_preview", "pairings_apply"] {
-            let error = p2p_call(&tool_a, pairing(action, &[collection]))
+        for verb in ["preview", "apply"] {
+            let error = p2p_call(&tool_a, pairing(verb, &[collection]))
                 .await
                 .unwrap_err();
-            assert!(error.contains(refusal), "{collection} {action}: {error}");
+            assert!(error.contains(refusal), "{collection} {verb}: {error}");
         }
     }
     let preview = p2p_call(
         &tool_a,
-        pairing("pairings_preview", &["ChangeProposed", "ChangeNote"]),
+        pairing("preview", &["ChangeProposed", "ChangeNote"]),
     )
     .await
     .expect("preview an application collection");
@@ -1007,31 +1007,31 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         false
     );
     let readonly = pairing_tool(&db_a, Some(opting_agent_a), false);
-    let denied = p2p_call(&readonly, pairing("pairings_apply", &["ChangeProposed"]))
+    let denied = p2p_call(&readonly, pairing("apply", &["ChangeProposed"]))
         .await
         .unwrap_err();
     assert!(denied.contains("mutations are disabled"), "{denied}");
     let no_agent = pairing_tool(&db_a, None, true);
-    let refused = p2p_call(&no_agent, pairing("pairings_apply", &["ChangeProposed"]))
+    let refused = p2p_call(&no_agent, pairing("apply", &["ChangeProposed"]))
         .await
         .unwrap_err();
     assert!(
         refused.contains("Node identity must not stand in"),
         "{refused}"
     );
-    let listed = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let listed = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(listed["outcome"]["desired"], json!([]));
 
-    let applied = p2p_call(
-        &tool_a,
-        pairing("pairings_apply", &["ChangeProposed", "ChangeNote"]),
-    )
-    .await
-    .expect("apply pairing");
+    let applied = p2p_call(&tool_a, pairing("apply", &["ChangeProposed", "ChangeNote"]))
+        .await
+        .expect("apply pairing");
     assert_eq!(applied["outcome"]["unchanged"], false);
-    assert_eq!(applied["next_call"]["action"], "pairings_get");
+    assert_eq!(
+        applied["next_call"]["argv"],
+        json!(["pairings", "get", peer_b])
+    );
     wait_for_status(&db_a, &tool_a, &peer_b, None).await;
     wait_for_change(&db_b.node, "before-opt-in").await;
     write_change_proposed(&db_a.node, "after-opt-in", "signup").await;
@@ -1054,22 +1054,19 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         "the applied route must carry the application collection"
     );
     assert!(!replicator_carries(&db_a.node, &peer_b, "GuardedChange").await);
-    let retried = p2p_call(
-        &tool_a,
-        pairing("pairings_apply", &["ChangeProposed", "ChangeNote"]),
-    )
-    .await
-    .expect("retry apply pairing");
+    let retried = p2p_call(&tool_a, pairing("apply", &["ChangeProposed", "ChangeNote"]))
+        .await
+        .expect("retry apply pairing");
     assert_eq!(retried["outcome"]["unchanged"], true);
 
     for call in [
-        pairing("pairings_apply", &["ChangeProposed"]),
-        json!({"action":"pairings_revoke","peer_id":peer_b}),
+        pairing("apply", &["ChangeProposed"]),
+        json!({"argv":["pairings","revoke",peer_b]}),
     ] {
         let refused = p2p_call(&other_agent_tool, call).await.unwrap_err();
         assert!(refused.contains("managed by another owner"), "{refused}");
     }
-    let overlay = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let overlay = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(
@@ -1096,7 +1093,7 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         refused_or_empty(&deleted, "delete_DataPlanePairingDesired"),
         "{deleted:?}"
     );
-    let kept = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let kept = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(kept["outcome"]["desired"], overlay["outcome"]["desired"]);
@@ -1114,7 +1111,7 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         refused_or_empty(&updated, "update_DataPlanePairingDesired"),
         "{updated:?}"
     );
-    let unchanged = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let unchanged = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(
@@ -1134,12 +1131,7 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
 
     p2p_call(
         &tool_b,
-        pairing_args(
-            "pairings_apply",
-            &peer_a,
-            identity_a.did(),
-            &["ChangeProposed"],
-        ),
+        pairing_args("apply", &peer_a, identity_a.did(), &["ChangeProposed"]),
     )
     .await
     .expect("apply reverse pairing");
@@ -1149,12 +1141,9 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
     wait_for_change(&db_b.node, "both-a").await;
     wait_for_change(&db_a.node, "both-b").await;
 
-    let revoked = p2p_call(
-        &tool_a,
-        json!({"action":"pairings_revoke","peer_id":peer_b}),
-    )
-    .await
-    .expect("revoke pairing");
+    let revoked = p2p_call(&tool_a, json!({"argv":["pairings","revoke",peer_b]}))
+        .await
+        .expect("revoke pairing");
     assert_eq!(revoked["outcome"]["unchanged"], false);
     wait_for_carry(&db_a.node, &peer_b, "ChangeProposed", false).await;
     write_change_proposed(&db_a.node, "after-revoke", "signup").await;
@@ -1175,14 +1164,14 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
             .any(|entry| entry.request.request_id == enrollment_a_to_b.request_id),
         "revoking a pairing must not touch enrollment"
     );
-    let idle = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let idle = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(idle["outcome"]["desired"], json!([]));
     write_change_proposed(&db_b.node, "b-still-flows", "signup").await;
     wait_for_change(&db_a.node, "b-still-flows").await;
 
-    p2p_call(&tool_a, pairing("pairings_apply", &["ChangeProposed"]))
+    p2p_call(&tool_a, pairing("apply", &["ChangeProposed"]))
         .await
         .expect("apply again before the enrollment ends");
     wait_for_carry(&db_a.node, &peer_b, "ChangeProposed", true).await;
@@ -1231,7 +1220,7 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
         .await
         .expect("the User removes the Agent's pairing");
     assert_eq!(removed.len(), 1, "{removed:?}");
-    let gone = p2p_call(&tool_a, json!({"action":"pairings_get","peer_id":peer_b}))
+    let gone = p2p_call(&tool_a, json!({"argv":["pairings","get",peer_b]}))
         .await
         .unwrap();
     assert_eq!(gone["outcome"]["desired"], json!([]));
@@ -1532,7 +1521,7 @@ async fn document_pack_collections_pair_only_by_explicit_opt_in() {
     p2p_call(
         &tool,
         pairing_args(
-            "pairings_apply",
+            "apply",
             &peer_b,
             b.node_identity.did(),
             &["SharedFixtureMove"],
@@ -1596,7 +1585,7 @@ async fn application_pairing_replicates_only_while_its_author_holds_the_grant() 
     let one_way = p2p_call(
         &tool_b,
         pairing_args(
-            "pairings_apply",
+            "apply",
             &peer_a,
             db_a.node_identity.did(),
             &["ChangeProposed"],
@@ -1605,15 +1594,15 @@ async fn application_pairing_replicates_only_while_its_author_holds_the_grant() 
     .await
     .unwrap_err();
     assert!(one_way.contains("enrollment"), "{one_way}");
-    let listed = p2p_call(&tool_b, json!({"action":"pairings_list"}))
+    let listed = p2p_call(&tool_b, json!({"argv":["pairings","list"]}))
         .await
-        .expect("pairings_list");
+        .expect("pairings list");
     assert_eq!(listed["outcome"]["desired"], json!([]));
 
     p2p_call(
         &tool_a,
         pairing_args(
-            "pairings_apply",
+            "apply",
             &peer_b,
             db_b.node_identity.did(),
             &["ChangeProposed"],
@@ -1721,9 +1710,9 @@ async fn application_pairing_replicates_only_while_its_author_holds_the_grant() 
     pairer_a.configure(&db_a, false, true).await;
     wait_for_status(&db_a, &tool_a, &peer_b, Some("author_lacks_grant")).await;
     wait_for_carry(&db_a.node, &peer_b, "ChangeProposed", false).await;
-    let seen = p2p_call(&observer_tool, json!({"action":"pairings_list"}))
+    let seen = p2p_call(&observer_tool, json!({"argv":["pairings","list"]}))
         .await
-        .expect("observer pairings_list");
+        .expect("observer pairings list");
     for row in seen["outcome"]["desired"].as_array().unwrap() {
         assert!(row.get("inactive_reason").is_none(), "{row}");
         assert!(row.get("inactive_detail").is_none(), "{row}");

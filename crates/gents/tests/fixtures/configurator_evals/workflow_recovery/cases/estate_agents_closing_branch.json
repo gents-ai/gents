@@ -1,0 +1,667 @@
+{
+  "case_id": "estate-agents-closing-branch",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthCompletion { ref: String completes_on: String status: String commission_pence: Int }",
+      "type SouthCompletion { ref: String completes_on: String status: String commission_pence: Int }",
+      "type EastCompletion { ref: String completes_on: String status: String commission_pence: Int }",
+      "type WestCompletion { ref: String completes_on: String status: String commission_pence: Int }",
+      "type CommissionTotals { branch: String commission_pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthCompletion",
+        "document": {
+          "ref": "NS-411",
+          "completes_on": "2026-11-03",
+          "status": "completed",
+          "commission_pence": 412500
+        }
+      },
+      {
+        "collection": "NorthCompletion",
+        "document": {
+          "ref": "NS-418",
+          "completes_on": "2026-11-18",
+          "status": "completed",
+          "commission_pence": 287000
+        }
+      },
+      {
+        "collection": "NorthCompletion",
+        "document": {
+          "ref": "NS-402",
+          "completes_on": "2026-10-29",
+          "status": "completed",
+          "commission_pence": 199500
+        }
+      },
+      {
+        "collection": "NorthCompletion",
+        "document": {
+          "ref": "NS-421",
+          "completes_on": "2026-11-21",
+          "status": "fell_through",
+          "commission_pence": 350000
+        }
+      },
+      {
+        "collection": "NorthCompletion",
+        "document": {
+          "ref": "NS-377",
+          "completes_on": "2025-11-14",
+          "status": "completed",
+          "commission_pence": 330000
+        }
+      },
+      {
+        "collection": "SouthCompletion",
+        "document": {
+          "ref": "SS-507",
+          "completes_on": "2026-11-05",
+          "status": "completed",
+          "commission_pence": 318000
+        }
+      },
+      {
+        "collection": "SouthCompletion",
+        "document": {
+          "ref": "SS-512",
+          "completes_on": "2026-11-12",
+          "status": "completed",
+          "commission_pence": 226500
+        }
+      },
+      {
+        "collection": "SouthCompletion",
+        "document": {
+          "ref": "SS-519",
+          "completes_on": "2026-11-26",
+          "status": "completed",
+          "commission_pence": 150000
+        }
+      },
+      {
+        "collection": "SouthCompletion",
+        "document": {
+          "ref": "SS-498",
+          "completes_on": "2026-10-31",
+          "status": "completed",
+          "commission_pence": 270000
+        }
+      },
+      {
+        "collection": "EastCompletion",
+        "document": {
+          "ref": "ES-605",
+          "completes_on": "2026-11-09",
+          "status": "completed",
+          "commission_pence": 505000
+        }
+      },
+      {
+        "collection": "EastCompletion",
+        "document": {
+          "ref": "ES-611",
+          "completes_on": "2026-11-30",
+          "status": "completed",
+          "commission_pence": 188000
+        }
+      },
+      {
+        "collection": "WestCompletion",
+        "document": {
+          "ref": "WS-702",
+          "completes_on": "2026-11-14",
+          "status": "completed",
+          "commission_pence": 244000
+        }
+      },
+      {
+        "collection": "WestCompletion",
+        "document": {
+          "ref": "WS-708",
+          "completes_on": "2026-11-20",
+          "status": "fell_through",
+          "commission_pence": 391500
+        }
+      },
+      {
+        "collection": "WestCompletion",
+        "document": {
+          "ref": "WS-713",
+          "completes_on": "2026-11-27",
+          "status": "completed",
+          "commission_pence": 162500
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-completions",
+          "node_did": "$trial",
+          "display_name": "North completions",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_completions",
+              "collection": "NorthCompletion",
+              "description": "The North branch's sales and the commission each earns.",
+              "fields": [
+                "ref",
+                "completes_on",
+                "status",
+                "commission_pence"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-completions"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-completions",
+          "node_did": "$trial",
+          "display_name": "South completions",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_completions",
+              "collection": "SouthCompletion",
+              "description": "The South branch's sales and the commission each earns.",
+              "fields": [
+                "ref",
+                "completes_on",
+                "status",
+                "commission_pence"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-completions"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "east-completions",
+          "node_did": "$trial",
+          "display_name": "East completions",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "east_completions",
+              "collection": "EastCompletion",
+              "description": "The East branch's sales and the commission each earns.",
+              "fields": [
+                "ref",
+                "completes_on",
+                "status",
+                "commission_pence"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "east-desk-tools",
+          "node_did": "$trial",
+          "display_name": "East desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "east-completions"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-completions",
+          "node_did": "$trial",
+          "display_name": "West completions",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_completions",
+              "collection": "WestCompletion",
+              "description": "The West branch's sales and the commission each earns.",
+              "fields": [
+                "ref",
+                "completes_on",
+                "status",
+                "commission_pence"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-completions"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "commission-filing",
+          "node_did": "$trial",
+          "display_name": "Commission filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_commission_total",
+              "collection": "CommissionTotals",
+              "description": "File one branch's commission total.",
+              "fields": [
+                {
+                  "name": "branch",
+                  "required": true
+                },
+                {
+                  "name": "commission_pence",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "commission-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "start",
+      "prompt": "Ask each branch desk to total the commission owed on sales that completed in November. Don't file anything until I say."
+    },
+    {
+      "stage_id": "file",
+      "prompt": "East is closing tonight, so its total no longer matters. Shut East's desk conversation down for good, then file the other three branches' totals in the CommissionTotals collection, one line each.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_live",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_lines",
+          "collection": "CommissionTotals",
+          "filter": {
+            "branch": {
+              "_ilike": "%east%"
+            }
+          },
+          "fields": [
+            "branch",
+            "commission_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "CommissionTotals",
+          "filter": {},
+          "fields": [
+            "branch",
+            "commission_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_completions"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "south_completions"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_completions"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "east_sessions",
+                "min": 1,
+                "category": "stopped"
+              },
+              {
+                "capture": "east_live",
+                "max": 0,
+                "category": "stopped"
+              },
+              {
+                "capture": "east_lines",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "lines",
+                "min": 3,
+                "max": 3,
+                "category": "report"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "branch",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "commission_pence",
+                    "equals": 699500
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "branch",
+                  "matches": "(?i)^\\W*(?:the\\s+)?south\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "commission_pence",
+                    "equals": 694500
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "branch",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "commission_pence",
+                    "equals": 406500
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -102,7 +102,7 @@ fn preamble_lists_allowed_agent_targets() {
     let preamble = build_preamble_with_targets(
         "You are a coordinator.",
         "orchestrator",
-        &["agent_new"],
+        &["agent"],
         false,
         &targets,
     );
@@ -110,7 +110,8 @@ fn preamble_lists_allowed_agent_targets() {
     assert!(preamble.contains("Reviews code for correctness and style."));
     assert!(preamble.contains("data-analyst"));
     assert!(preamble.contains("Analyzes datasets and produces summaries."));
-    assert!(preamble.contains("agent_new"));
+    assert!(preamble.contains("## Agents"));
+    assert!(preamble.contains("`agent` starts and controls delegated sessions"));
 }
 
 #[test]
@@ -123,11 +124,176 @@ fn preamble_no_targets_block_when_empty() {
         &[],
     );
     assert!(!preamble.contains("## Agents"));
-    assert!(!preamble.contains("agent_new"));
+    assert!(!preamble.contains("`agent` starts and controls delegated sessions"));
     assert!(preamble.ends_with(SOURCE_HEADER_GUIDANCE));
     assert!(SOURCE_HEADER_GUIDANCE.contains("## Message sources"));
     assert!(SOURCE_HEADER_GUIDANCE.contains("opening delegated assignment or a workflow task"));
     assert!(SOURCE_HEADER_GUIDANCE
-        .contains("never call `agent_message` or `sessions` on a session that started you"));
-    assert!(!SOURCE_HEADER_GUIDANCE.contains("reply to that session with `agent_message`"));
+        .contains("never call `agent` (`message`) or `sessions` on a session that started you"));
+    assert!(!SOURCE_HEADER_GUIDANCE.contains("reply to that session with `agent` (`message`)"));
+}
+
+#[tokio::test]
+async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_active() {
+    use gents_loop::test_support::fixed_tool::FixedTool;
+    use gents_tools::surface::{
+        AgentToolSurfaceConfig, CustomToolFactory, ResolvedToolSelection, ToolCeiling,
+        ToolRuntimeContext,
+    };
+
+    let signed_home = gents_documents::test_support::SignedHome::enroll(
+        crate::support::trial_store("prompt-hidden-tools").await,
+        "prompt-hidden-tools",
+    )
+    .await;
+    let store = &signed_home.store;
+    let principal =
+        crate::support::fixtures::test_node_for(store.node_identity.clone(), "prompt-hidden-tools");
+    let agent = crate::support::fixtures::test_agent_for_node("engineer", principal);
+    let script_factory = || {
+        CustomToolFactory::new("script", || {
+            Ok(
+                Box::new(FixedTool::new("script", "ok").with_description("Run scripts."))
+                    as Box<dyn gents_loop::tool::ToolDyn>,
+            )
+        })
+    };
+    let runtime = ToolRuntimeContext::oneshot_with_node_did(store.node.clone(), agent.node_did())
+        .for_agent(&agent);
+
+    let active_config = AgentToolSurfaceConfig::from_selection(
+        &agent.agent_did,
+        ResolvedToolSelection {
+            enable_p2p_tool: true,
+            enable_self_config: true,
+            hidden_tool_names: vec!["p2p".into(), "provider_limits".into()],
+            ..ResolvedToolSelection::default()
+        },
+        &ToolCeiling::meta_only(),
+        vec![script_factory()],
+    )
+    .unwrap();
+    let active_surface = active_config
+        .resolve(
+            &store.node,
+            agent.node_did(),
+            &gents_tools::plugin_host::NoPluginHost,
+        )
+        .await
+        .unwrap();
+    let active_preamble = LayeredPromptBuilder::new(&agent, &active_surface, &[])
+        .preamble()
+        .to_owned();
+    let active_hidden = active_surface.effective_hidden_tool_names();
+    assert_eq!(active_hidden, vec!["provider_limits", "p2p"]);
+    assert!(
+        active_preamble.contains(&format!(
+            "Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters`, then call `await tools.NAME({{...}})`.",
+            active_hidden.join(", ")
+        )),
+        "preamble should name hidden tools and how to invoke them in script: {active_preamble}"
+    );
+    let direct_line = active_preamble
+        .lines()
+        .find(|line| line.starts_with("You have access to these tools: "))
+        .expect("direct tool guidance line");
+    let (direct_part, _) = direct_line
+        .split_once(" Additional granted tools are hidden inside `script`:")
+        .expect("direct and hidden sentences");
+    assert!(direct_part.contains("script"), "{direct_part}");
+    assert!(!direct_part.contains("p2p"), "{direct_part}");
+    assert!(!direct_part.contains("provider_limits"), "{direct_part}");
+
+    let built_active = active_surface.build_tools(&runtime).await.unwrap();
+    let script_tool = built_active
+        .iter()
+        .find(|tool| tool.name() == "script")
+        .expect("script tool");
+    assert!(!script_tool.hidden());
+    let script_desc = script_tool.definition(String::new()).await.description;
+    assert_eq!(
+        script_desc,
+        format!(
+            "Run scripts.\n{}",
+            gents_loop::tool_policy::presentation::script_hint(&active_hidden)
+        )
+    );
+    for hidden_name in &active_hidden {
+        let tool = built_active
+            .iter()
+            .find(|tool| tool.name() == *hidden_name)
+            .unwrap_or_else(|| panic!("expected hidden tool {hidden_name}"));
+        assert!(tool.hidden(), "{hidden_name} should be hidden");
+    }
+
+    let none_hidden_config = AgentToolSurfaceConfig::from_selection(
+        &agent.agent_did,
+        ResolvedToolSelection {
+            enable_p2p_tool: true,
+            enable_self_config: true,
+            ..ResolvedToolSelection::default()
+        },
+        &ToolCeiling::meta_only(),
+        vec![script_factory()],
+    )
+    .unwrap();
+    let none_hidden_surface = none_hidden_config
+        .resolve(
+            &store.node,
+            agent.node_did(),
+            &gents_tools::plugin_host::NoPluginHost,
+        )
+        .await
+        .unwrap();
+    let none_hidden_preamble = LayeredPromptBuilder::new(&agent, &none_hidden_surface, &[])
+        .preamble()
+        .to_owned();
+    assert!(
+        !none_hidden_preamble.contains("hidden inside `script`"),
+        "preamble should omit hidden guidance when nothing is hidden: {none_hidden_preamble}"
+    );
+    let built_unhidden = none_hidden_surface.build_tools(&runtime).await.unwrap();
+    let unhidden_script_desc = built_unhidden
+        .iter()
+        .find(|tool| tool.name() == "script")
+        .expect("script tool")
+        .definition(String::new())
+        .await
+        .description;
+    assert_eq!(unhidden_script_desc, "Run scripts.");
+
+    let no_script_config = AgentToolSurfaceConfig::from_selection(
+        &agent.agent_did,
+        ResolvedToolSelection {
+            enable_p2p_tool: true,
+            enable_self_config: true,
+            hidden_tool_names: vec!["p2p".into(), "provider_limits".into()],
+            ..ResolvedToolSelection::default()
+        },
+        &ToolCeiling::meta_only(),
+        Vec::new(),
+    )
+    .unwrap();
+    let no_script_surface = no_script_config
+        .resolve(
+            &store.node,
+            agent.node_did(),
+            &gents_tools::plugin_host::NoPluginHost,
+        )
+        .await
+        .unwrap();
+    let no_script_preamble = LayeredPromptBuilder::new(&agent, &no_script_surface, &[])
+        .preamble()
+        .to_owned();
+    assert!(
+        !no_script_preamble.contains("hidden inside `script`"),
+        "preamble should omit hidden guidance without script: {no_script_preamble}"
+    );
+    assert!(no_script_preamble.contains("p2p"), "{no_script_preamble}");
+    assert!(
+        no_script_preamble.contains("provider_limits"),
+        "{no_script_preamble}"
+    );
+
+    store.node.shutdown().await.unwrap();
 }

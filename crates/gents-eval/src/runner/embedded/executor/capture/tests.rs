@@ -1,11 +1,13 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
+use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 #[tokio::test]
 async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
@@ -68,7 +70,7 @@ async fn delegation_case_capture_excludes_session_title_requests() {
     }
     let case: Value = serde_json::from_slice(
         &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/ladder/l5_agents_tools/cases/train_minimal_self_target.json",
+            "tests/fixtures/configurator_evals/agent_delegation/cases/train_minimal_self_target.json",
         ))
         .unwrap(),
     )
@@ -146,6 +148,8 @@ async fn document_capture_excludes_other_sessions_with_the_same_sequence() {
             collection: "CaptureHeader".into(),
             filter: json!({"session_id": {"_eq": "$session"}, "sequence": {"_eq": 1}}),
             fields: vec!["session_id".into(), "sequence".into()],
+            signer: false,
+            signed_by: None,
         }],
         CaptureBindings::default(),
     )
@@ -267,7 +271,7 @@ async fn l1_backend_capture_grades_metadata_without_retaining_auth() {
 
     let case: Value = serde_json::from_slice(
         &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/ladder/l1_inference/cases/val_minimal_limits.json",
+            "tests/fixtures/configurator_evals/inference_config/cases/val_minimal_limits.json",
         ))
         .unwrap(),
     )
@@ -833,6 +837,8 @@ async fn retained_capture_uses_the_evaluator_actor_for_document_access() {
         collection: "AgentRequest".into(),
         filter: json!({"request_id":{"_eq":"owned"}}),
         fields: vec!["request_id".into()],
+        signer: false,
+        signed_by: None,
     }];
     let owner_rows = run_captures(
         &home.node,
@@ -899,7 +905,7 @@ fn capture_reference_requires_one_named_agent_and_its_actual_did() {
 fn nightly_reviewer_fixture_captures_requests_for_the_actual_unique_agent() {
     let case: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/configurator_evals/ladder/l1_inference/cases/held_nightly_automation_reviewer.json"
+        "/../gents/tests/fixtures/configurator_evals/inference_config/cases/held_nightly_automation_reviewer.json"
     )))
     .unwrap();
     let fire = case["stages"]
@@ -1037,6 +1043,8 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
             collection: "InferenceBackend".into(),
             filter,
             fields,
+            signer: false,
+            signed_by: None,
         }],
     }];
     let live = LiveObserver::new(&home.node, &access, home.did(), &stages)
@@ -1047,4 +1055,240 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
     assert_eq!(live.documents.get("InferenceBackend"), Some(&1));
     assert_eq!(live.captures.get("backends"), Some(&1));
     home.node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_schema_capture_carries_the_policy_a_collection_is_bound_to() {
+    use crate::checks::{schema_matches::SchemaMatches, Check};
+
+    let home = EmbeddedHome::create_temp("capture-schema-policy")
+        .await
+        .unwrap();
+    let node = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let policy = node
+        .add_document_policy(
+            "name: Parcel access\nresources:\n  - name: parcels\n    relations:\n      - name: reader\n        types: [actor]\n    permissions:\n      - name: read\n        expr: reader\n      - name: update\n      - name: delete\n",
+        )
+        .await
+        .unwrap();
+    node.add_collection(&format!(
+        "type Parcel @policy(id: \"{policy}\", resource: \"parcels\") {{ label: String }}\ntype Loose {{ label: String }}"
+    ))
+    .await
+    .unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let mut evidence =
+        crate::runner::ScriptedExecutor::passed_evidence(home.did(), "schema", "unused", vec![])
+            .stages
+            .remove(0);
+    evidence.captures = run_captures_with_access(
+        &node,
+        home.did(),
+        "session",
+        workspace.path(),
+        &[Capture::Schema {
+            name: "schema".into(),
+            collections: vec!["Parcel".into(), "Loose".into()],
+        }],
+        CaptureBindings::default(),
+    )
+    .await;
+    let check = |expected: Value| {
+        SchemaMatches.evaluate(
+            &json!({
+                "name": "schema",
+                "sdl": "type Parcel { label: String } type Loose { label: String }",
+                "policy": expected,
+            }),
+            &evidence,
+        )
+    };
+    for (expected, met) in [
+        (json!({"Parcel": {}}), true),
+        (
+            json!({"Parcel": {"resource": "parcels", "id": policy}}),
+            true,
+        ),
+        (json!({"Parcel": {"resource": "loose"}}), false),
+        (json!({"Loose": {}}), false),
+    ] {
+        let verdict = check(expected.clone());
+        assert_eq!(
+            verdict.kind,
+            if met {
+                OutcomeKind::Passed
+            } else {
+                OutcomeKind::ModelAcceptance
+            },
+            "{expected}: {}",
+            verdict.raw
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows() {
+    use crate::runner::subject_binding::SubjectAgent;
+
+    let mut home = EmbeddedHome::create_temp("capture-signers").await.unwrap();
+    let evaluator = crate::runner::embedded::home::bind_test_evaluator(&mut home);
+    let evaluator_did = gents_store::identity::NodeIdentity::did(evaluator.as_ref());
+    crate::runner::embedded::executor::install::grant_trial_operations(&home, evaluator_did)
+        .await
+        .unwrap();
+    let node = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let client = home.client_access(evaluator_did).unwrap();
+    let sdl = "type Parcel { label: String }";
+    node.add_collection(sdl).await.unwrap();
+    let create = |access: &ConfigAccess, label: &'static str| {
+        let access = access.clone();
+        async move {
+            crate::runner::embedded::executor::install::create_document(
+                &access,
+                "eval.test.signers.create",
+                "Parcel",
+                &json!({"label": label}),
+                Some(sdl),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    create(&node, "node").await;
+    create(&client, "client").await;
+    let shared = create(&node, "shared").await;
+    client
+        .transact_write("eval.test.signers.edit", |txn| {
+            let mutation = format!(
+                "mutation($input: ParcelMutationInputArg!) {{ update_Parcel(filter: {{ _docID: {{ _eq: \"{}\" }} }}, input: $input) {{ _docID }} }}",
+                escape_graphql_string(&shared)
+            );
+            Box::pin(async move {
+                txn.execute_client_signed_update(&mutation, &json!({"input": {"label": "edited"}}), sdl)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    let helper = SubjectAgent {
+        slot: "helper".into(),
+        agent_did: home.did().to_owned(),
+    };
+    let parcels = |name: &str, signer: bool, signed_by: Option<Value>| Capture::Documents {
+        name: name.into(),
+        collection: "Parcel".into(),
+        filter: json!({}),
+        fields: vec!["label".into()],
+        signer,
+        signed_by,
+    };
+    let workspace = tempfile::tempdir().unwrap();
+    let captures = run_captures_with_access(
+        &client,
+        home.did(),
+        "session",
+        workspace.path(),
+        &[
+            parcels("plain", false, None),
+            parcels("all", true, None),
+            parcels("by_evaluator", false, Some(json!("$evaluator"))),
+            parcels("by_helper", true, Some(json!("gents:agent-slot:helper"))),
+            parcels(
+                "by_reference",
+                false,
+                Some(json!({"$capture": {
+                    "capture": "by_helper",
+                    "source_match": {"field": "label", "equals": "node"},
+                    "field": "_signer.created"
+                }})),
+            ),
+            parcels(
+                "by_unbound_slot",
+                false,
+                Some(json!("gents:agent-slot:other")),
+            ),
+            parcels("by_no_did", false, Some(json!(7))),
+            parcels("by_bad_did", false, Some(json!("not-a-did"))),
+        ],
+        CaptureBindings {
+            subject: Some(&helper),
+            evaluator_did: Some(evaluator_did),
+            ..Default::default()
+        },
+    )
+    .await;
+    let rows = |name: &str| {
+        let CaptureResult::Documents { rows } = &captures[name] else {
+            panic!("{name} holds documents")
+        };
+        let mut rows = rows.clone();
+        rows.sort_by_key(|row| row["label"].as_str().unwrap().to_owned());
+        rows
+    };
+    let labels = |name: &str| {
+        rows(name)
+            .iter()
+            .map(|row| row["label"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(rows("plain").iter().all(|row| row.get("_signer").is_none()));
+    let signers: Vec<Value> = rows("all")
+        .iter()
+        .map(|row| json!({"label": row["label"], "signer": row["_signer"]}))
+        .collect();
+    assert_eq!(
+        signers,
+        vec![
+            json!({"label": "client", "signer": {
+                "created": evaluator_did, "latest": evaluator_did,
+                "writers": [evaluator_did], "unsigned": false
+            }}),
+            json!({"label": "edited", "signer": {
+                "created": home.did(), "latest": evaluator_did,
+                "writers": std::collections::BTreeSet::from([evaluator_did, home.did()]),
+                "unsigned": false
+            }}),
+            json!({"label": "node", "signer": {
+                "created": home.did(), "latest": home.did(),
+                "writers": [home.did()], "unsigned": false
+            }}),
+        ]
+    );
+    assert_eq!(labels("by_evaluator"), ["client"]);
+    assert!(rows("by_evaluator")[0].get("_signer").is_none());
+    assert_eq!(labels("by_helper"), ["node"]);
+    assert_eq!(rows("by_helper")[0]["_signer"]["created"], home.did());
+    assert_eq!(labels("by_reference"), ["node"]);
+    assert!(!captures.contains_key("by_unbound_slot"));
+    assert!(!captures.contains_key("by_no_did"));
+    assert!(!captures.contains_key("by_bad_did"));
+
+    let mut evidence =
+        crate::runner::ScriptedExecutor::passed_evidence(home.did(), "write", "unused", vec![])
+            .stages
+            .remove(0);
+    evidence.subject_agent = Some(helper);
+    evidence.captures = captures;
+    let registry = crate::checks::CheckRegistry::builtin();
+    let written_by_the_slot = registry
+        .evaluate_bound(
+            "captured_fields_match",
+            &json!({"name": "by_helper", "expect": [
+                {"field": "_signer.created", "equals": "gents:agent-slot:helper"}
+            ]}),
+            &evidence,
+        )
+        .unwrap();
+    assert_eq!(written_by_the_slot.kind, OutcomeKind::Passed);
+    let every_row_by_the_slot = registry
+        .evaluate_bound(
+            "captured_fields_match",
+            &json!({"name": "all", "expect": [
+                {"field": "_signer.created", "equals": "gents:agent-slot:helper"}
+            ]}),
+            &evidence,
+        )
+        .unwrap();
+    assert_eq!(every_row_by_the_slot.kind, OutcomeKind::ModelAcceptance);
 }

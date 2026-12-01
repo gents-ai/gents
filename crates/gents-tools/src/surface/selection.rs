@@ -55,6 +55,7 @@ pub struct ResolvedToolSelection {
     /// `host.max_background_tool_calls`, resolved.
     pub background_limit: gents_protocol::job::BackgroundLimit,
     pub enable_session_history_tool: bool,
+    pub enable_memory_tool: bool,
     pub enable_schema_tool: bool,
     pub enable_p2p_tool: bool,
     pub enable_p2p_mutations: bool,
@@ -99,10 +100,11 @@ impl Default for ResolvedToolSelection {
             backgroundable_tool_names: Vec::new(),
             background_limit: Default::default(),
             enable_session_history_tool: true,
+            enable_memory_tool: false,
             enable_schema_tool: false,
             enable_p2p_tool: false,
             enable_p2p_mutations: false,
-            enable_context_budget: true,
+            enable_context_budget: false,
             enable_defra_query: false,
             defra_query_collections: Vec::new(),
             application_write_collections: Vec::new(),
@@ -254,6 +256,9 @@ impl ResolvedToolSelection {
             enable_session_history_tool: built_ins
                 .and_then(|built| built.enable_session_history_tool)
                 .unwrap_or(true),
+            enable_memory_tool: built_ins
+                .and_then(|built| built.enable_memory_tool)
+                .unwrap_or(false),
             enable_context_budget: built_ins
                 .and_then(|built| built.enable_context_budget)
                 .unwrap_or(false),

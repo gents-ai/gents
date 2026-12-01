@@ -345,17 +345,17 @@ fn chatgpt_codex_headers_advertise_codex_version_and_sse_accept() {
 }
 
 #[test]
-fn default_client_version_supports_gpt_6_1_sol_catalog() {
+fn default_client_version_supports_gpt_6_2_catalog() {
     let parse = |version: &str| -> Vec<u32> {
         version
             .split('.')
             .map(|part| part.parse().unwrap())
             .collect()
     };
-    assert_eq!(CHATGPT_CODEX_CLIENT_VERSION, "0.160.0");
-    // Codex rust-v0.160.0, a956835d020762cb2b570053af06f643a11c0ecc:
-    // models-manager/models.json gates gpt-6.1-sol at 0.153.0.
-    assert!(parse(CHATGPT_CODEX_CLIENT_VERSION) >= parse("0.153.0"));
+    assert_eq!(CHATGPT_CODEX_CLIENT_VERSION, "0.172.0");
+    // Codex rust-v0.172.0, fc3036dba44468096953f0e832f3fecd3adc0228:
+    // models-manager/models.json gates gpt-6.2-astra and gpt-6.2-sol at 0.166.0.
+    assert!(parse(CHATGPT_CODEX_CLIENT_VERSION) >= parse("0.166.0"));
 }
 
 #[test]

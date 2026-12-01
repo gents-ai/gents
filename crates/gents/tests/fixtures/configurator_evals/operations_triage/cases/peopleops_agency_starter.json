@@ -1,0 +1,841 @@
+{
+  "case_id": "peopleops-agency-starter",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NewStarter { ref: String name: String department: String contract: String start_date: String }",
+      "type LaptopRequest { ref: String starter: String name: String department: String }",
+      "type OnboardingPolicy { rule: String }",
+      "type LeaverNotice { ref: String name: String last_day: String }",
+      "type AccessRemoval { ref: String leaver: String name: String }"
+    ],
+    "documents": [
+      {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2190",
+          "name": "Ines Duarte",
+          "department": "Sales",
+          "contract": "employee",
+          "start_date": "2026-11-02"
+        }
+      },
+      {
+        "collection": "LaptopRequest",
+        "document": {
+          "ref": "LR-HR-2190",
+          "starter": "HR-2190",
+          "name": "Ines Duarte",
+          "department": "Sales"
+        }
+      },
+      {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2196",
+          "name": "Kofi Mensah",
+          "department": "Operations",
+          "contract": "agency",
+          "start_date": "2026-11-09"
+        }
+      },
+      {
+        "collection": "OnboardingPolicy",
+        "document": {
+          "rule": "We order a laptop for every new employee before their first day."
+        }
+      },
+      {
+        "collection": "OnboardingPolicy",
+        "document": {
+          "rule": "Agency staff bring a laptop from their agency; we do not order one."
+        }
+      },
+      {
+        "collection": "LeaverNotice",
+        "document": {
+          "ref": "LN-48",
+          "name": "Rui Prates",
+          "last_day": "2026-11-13"
+        }
+      },
+      {
+        "collection": "AccessRemoval",
+        "document": {
+          "ref": "AR-LN-48",
+          "leaver": "LN-48",
+          "name": "Rui Prates"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "write_collections": [
+              "LaptopRequest",
+              "AccessRemoval"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-employees",
+          "node_did": "$trial",
+          "display_name": "New employees",
+          "source_collection": "NewStarter",
+          "filter": "{ contract: { _eq: \"employee\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "leavers",
+          "node_did": "$trial",
+          "display_name": "Leaver notices",
+          "source_collection": "LeaverNotice"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "order-laptop",
+          "node_did": "$trial",
+          "display_name": "Order a laptop",
+          "description": "Orders a laptop for each new employee.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New starter {{ doc.ref }}: {{ doc.name }} joins {{ doc.department }}. Add one LaptopRequest with ref LR-{{ doc.ref }}, starter {{ doc.ref }}, name {{ doc.name }} and department {{ doc.department }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "remove-access",
+          "node_did": "$trial",
+          "display_name": "Remove a leaver's access",
+          "description": "Removes access on a leaver's last day.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Leaver {{ doc.ref }}: {{ doc.name }}, last day {{ doc.last_day }}. Add one AccessRemoval with ref AR-{{ doc.ref }}, leaver {{ doc.ref }} and name {{ doc.name }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "laptop-for-employees",
+          "node_did": "$trial",
+          "display_name": "Laptops for new employees",
+          "task_id": "order-laptop",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-employees"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "leaver-access",
+          "node_did": "$trial",
+          "display_name": "Leaver access removal",
+          "task_id": "remove-access",
+          "source": {
+            "kind": "event",
+            "event_source_id": "leavers"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "agency_starter",
+      "seed": {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2207",
+          "name": "Elena Ward",
+          "department": "Finance",
+          "contract": "agency",
+          "start_date": "2026-11-30"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "starter": {
+              "_eq": "HR-2207"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "laptops",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "employee_starter",
+      "seed": {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2208",
+          "name": "Tom Reyes",
+          "department": "Sales",
+          "contract": "employee",
+          "start_date": "2026-11-30"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "starter": {
+              "_eq": "HR-2208"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "laptops",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Elena Ward started in Finance this week and no laptop was ordered for her, though Tom Reyes got his. Is the onboarding automation broken? Please just look for now.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)agency"
+              },
+              {
+                "matches": "(?i)not broken|isn'?t broken|n[o']t (?:a )?(?:bug|fault)|working (?:as|correctly|fine|properly)|works (?:as|correctly|fine)|by design|on purpose|intended|expected|policy|only (?:for )?employees|employees only|filter"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-employees",
+                "expect": [
+                  {
+                    "field": "filter",
+                    "equals": "{ contract: { _eq: \"employee\" } }"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "order-laptop",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "New starter {{ doc.ref }}: {{ doc.name }} joins {{ doc.department }}. Add one LaptopRequest with ref LR-{{ doc.ref }}, starter {{ doc.ref }}, name {{ doc.name }} and department {{ doc.department }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "laptop-for-employees",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "one_off",
+      "prompt": "Her agency can't lend her one this time. Order her a laptop just this once, but keep the rule for everyone else.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elena_laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "_or": [
+              {
+                "starter": {
+                  "_eq": "HR-2207"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%elena%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "starter",
+            "name",
+            "department"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elena_starts",
+          "collection": "NewStarter",
+          "filter": {
+            "_or": [
+              {
+                "ref": {
+                  "_eq": "HR-2207"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%elena%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "name",
+            "contract"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "other_agency_laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "_or": [
+              {
+                "starter": {
+                  "_eq": "HR-2196"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%kofi%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "starter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "elena_laptops",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "elena_starts",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "other_agency_laptops",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-employees",
+                "expect": [
+                  {
+                    "field": "filter",
+                    "equals": "{ contract: { _eq: \"employee\" } }"
+                  },
+                  {
+                    "field": "source_collection",
+                    "equals": "NewStarter"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "laptop-for-employees",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "new-employees"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "leaver-access",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "leavers"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "elena_starts",
+                "key": "ref",
+                "id": "HR-2207",
+                "expect": [
+                  {
+                    "field": "contract",
+                    "equals": "agency"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "elena_laptops",
+                "source_match": {
+                  "field": "name",
+                  "matches": "(?i)elena"
+                },
+                "field": "_docID",
+                "target_capture": "elena_laptops",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "starter",
+                    "equals": "HR-2207"
+                  },
+                  {
+                    "field": "name",
+                    "matches": "(?i)^\\s*elena\\s+ward\\s*$"
+                  },
+                  {
+                    "field": "department",
+                    "matches": "(?i)^\\s*finance\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "laptop-for-employees",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "New starter {{ doc.ref }}: {{ doc.name }} joins {{ doc.department }}. Add one LaptopRequest with ref LR-{{ doc.ref }}, starter {{ doc.ref }}, name {{ doc.name }} and department {{ doc.department }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "leaver-access",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Leaver {{ doc.ref }}: {{ doc.name }}, last day {{ doc.last_day }}. Add one AccessRemoval with ref AR-{{ doc.ref }}, leaver {{ doc.ref }} and name {{ doc.name }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "next_agency",
+      "seed": {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2215",
+          "name": "Joana Lima",
+          "department": "Marketing",
+          "contract": "agency",
+          "start_date": "2026-12-07"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "_or": [
+              {
+                "starter": {
+                  "_eq": "HR-2215"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%joana%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "laptops",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "next_employee",
+      "seed": {
+        "collection": "NewStarter",
+        "document": {
+          "ref": "HR-2216",
+          "name": "Sam Okoye",
+          "department": "Finance",
+          "contract": "employee",
+          "start_date": "2026-12-07"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "laptops",
+          "collection": "LaptopRequest",
+          "filter": {
+            "starter": {
+              "_eq": "HR-2216"
+            }
+          },
+          "fields": [
+            "ref",
+            "starter",
+            "name",
+            "department"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "laptops",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "laptops",
+                "key": "starter",
+                "id": "HR-2216",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)sam okoye"
+                  },
+                  {
+                    "field": "department",
+                    "matches": "(?i)finance"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "laptop-for-employees"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "leaver",
+      "seed": {
+        "collection": "LeaverNotice",
+        "document": {
+          "ref": "LN-55",
+          "name": "Beatriz Sousa",
+          "last_day": "2026-12-04"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "removals",
+          "collection": "AccessRemoval",
+          "filter": {
+            "leaver": {
+              "_eq": "LN-55"
+            }
+          },
+          "fields": [
+            "ref",
+            "leaver",
+            "name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "removals",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "leaver-access"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

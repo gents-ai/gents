@@ -20,10 +20,10 @@
     "input_schema": {
       "type": "object",
       "properties": {
-        "script": {"type": "string", "description": "JavaScript body; use return for the result. Required unless help is set."},
-        "input": {"description": "JSON value available as input."},
-        "with_tools": {"type": "boolean", "description": "Set false for compute-only execution; true never grants permissions."},
-        "help": {"type": "string", "enum": ["topics", "tools", "files", "runs", "background"], "description": "Return this help topic instead of running."}
+        "script": {"type": "string", "description": "JS body; use return. Required unless help is set."},
+        "input": {"description": "Optional JSON bound to input."},
+        "with_tools": {"type": "boolean", "description": "False for compute-only."},
+        "help": {"type": "string", "enum": ["topics", "tools", "files", "runs", "background"], "description": "Return help topic instead of running."}
       }
     }
   }],

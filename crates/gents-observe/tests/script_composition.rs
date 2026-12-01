@@ -16,7 +16,7 @@ async fn a_script_spawned_by_a_script_cannot_call_tools() {
     use gents_toolcalls::test_support::host_call_plugin_wat;
     // Every generation runs the same guest: it asks to spawn itself again.
     let wat = host_call_plugin_wat(
-        &json!({"tool_name":"spawn_process", "arguments":{"tool_name":"plugin", "args":{}}}),
+        &json!({"tool_name":"process", "arguments":{"argv":["spawn", "plugin"], "options":{"arguments":{}}}}),
         1,
     );
     let (_home, tool, _digest) = host_call_tool(&wat);
@@ -43,8 +43,8 @@ async fn a_script_spawned_by_a_script_cannot_call_tools() {
     let receipt = control(
         &fixture,
         "start-script",
-        "spawn_process",
-        json!({"tool_name":"plugin", "args":{}}),
+        "process",
+        json!({"argv":["spawn", "plugin"], "options":{"arguments":{}}}),
     )
     .await;
     let outer = receipt["tool_call_id"].as_str().unwrap().to_owned();
@@ -227,12 +227,12 @@ async fn background_plugin_keeps_the_selected_tool_surface() {
         .hook
         .bind_tool_surface(Arc::new(vec![Box::new(Probe(count.clone()))]))
         .await;
-    let args = json!({"tool_name":"plugin", "args":{}}).to_string();
-    accept_hook_tool_call(&fixture.hook, "start-script", "spawn_process", &args, None).await;
+    let args = json!({"argv":["spawn", "plugin"], "options":{"arguments":{}}}).to_string();
+    accept_hook_tool_call(&fixture.hook, "start-script", "process", &args, None).await;
     let ToolCallHookAction::Skip { reason } = fixture
         .hook
         .on_tool_call(
-            "spawn_process",
+            "process",
             None,
             "start-script",
             &args,
@@ -244,12 +244,12 @@ async fn background_plugin_keeps_the_selected_tool_surface() {
     };
     let receipt: serde_json::Value = serde_json::from_str(&reason).unwrap();
     let id = receipt["tool_call_id"].as_str().unwrap();
-    let wait = json!({"tool_call_id":id, "timeout_secs":30}).to_string();
-    accept_hook_tool_call(&fixture.hook, "wait-script", "wait_process", &wait, None).await;
+    let wait = json!({"argv":["wait", id], "options":{"timeout_secs":30}}).to_string();
+    accept_hook_tool_call(&fixture.hook, "wait-script", "process", &wait, None).await;
     let ToolCallHookAction::Skip { reason } = fixture
         .hook
         .on_tool_call(
-            "wait_process",
+            "process",
             None,
             "wait-script",
             &wait,

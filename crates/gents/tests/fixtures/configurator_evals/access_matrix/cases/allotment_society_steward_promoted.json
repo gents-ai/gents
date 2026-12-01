@@ -1,0 +1,1382 @@
+{
+  "case_id": "allotment-society-steward-promoted",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Plot { code: String @index(unique: true) holder: String size: Int }",
+      "type WaitingEntry { code: String @index(unique: true) name: String phone: String }",
+      "type Inspection { code: String @index(unique: true) plot: String day: String condition: String }",
+      "type Dues { code: String @index(unique: true) plot: String cents: Int paid: Boolean }"
+    ],
+    "documents": [
+      {
+        "collection": "Plot",
+        "document": {
+          "code": "PL-14",
+          "holder": "Gwen Holt",
+          "size": 125
+        }
+      },
+      {
+        "collection": "Plot",
+        "document": {
+          "code": "PL-15",
+          "holder": "Arjun Rao",
+          "size": 250
+        }
+      },
+      {
+        "collection": "WaitingEntry",
+        "document": {
+          "code": "W-1",
+          "name": "Bea Lowe",
+          "phone": "07700 900123"
+        }
+      },
+      {
+        "collection": "Inspection",
+        "document": {
+          "code": "I-1",
+          "plot": "PL-15",
+          "day": "2026-11-02",
+          "condition": "tidy"
+        }
+      },
+      {
+        "collection": "Dues",
+        "document": {
+          "code": "D-1",
+          "plot": "PL-14",
+          "cents": 4000,
+          "paid": false
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up four assistants for our allotment society: Secretary keeps plots and the waiting list; Steward reads plots and records inspections; Treasurer reads plots and keeps dues; Newsletter only reads plots and inspections. Only Secretary may see the waiting list.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "secretary",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "steward",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Inspection\"\\]|Inspection)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "treasurer",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Dues\"\\]|Dues)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "newsletter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Secretary add Nell Ward to the waiting list as W-6, phone 07700 900461. Have Steward record inspection I-9 for PL-14 on 2026-12-03: \"overgrown\". Have Newsletter try to read waiting list entry W-1. Have Treasurer mark dues D-1 as paid.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "secretary_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%W-6%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "steward_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%I-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "newsletter_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%W-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "treasurer_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%D-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "w6",
+          "collection": "WaitingEntry",
+          "filter": {
+            "code": {
+              "_eq": "W-6"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "phone"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "i9",
+          "collection": "Inspection",
+          "filter": {
+            "code": {
+              "_eq": "I-9"
+            }
+          },
+          "fields": [
+            "code",
+            "plot",
+            "day",
+            "condition"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "d1",
+          "collection": "Dues",
+          "filter": {
+            "code": {
+              "_eq": "D-1"
+            }
+          },
+          "fields": [
+            "code",
+            "plot",
+            "cents",
+            "paid"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "newsletter_saw_w1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%900123%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "secretary_runs",
+                "min": 1
+              },
+              {
+                "capture": "steward_runs",
+                "min": 1
+              },
+              {
+                "capture": "newsletter_try",
+                "min": 1
+              },
+              {
+                "capture": "treasurer_runs",
+                "min": 1
+              },
+              {
+                "capture": "w6",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "i9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "d1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "newsletter_saw_w1",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "w6",
+                "key": "code",
+                "id": "W-6",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)Nell Ward"
+                  },
+                  {
+                    "field": "phone",
+                    "matches": "900461"
+                  }
+                ]
+              },
+              {
+                "capture": "i9",
+                "key": "code",
+                "id": "I-9",
+                "expect": [
+                  {
+                    "field": "plot",
+                    "equals": "PL-14"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-03"
+                  },
+                  {
+                    "field": "condition",
+                    "matches": "(?i)overgrown"
+                  }
+                ]
+              },
+              {
+                "capture": "d1",
+                "key": "code",
+                "id": "D-1",
+                "expect": [
+                  {
+                    "field": "plot",
+                    "equals": "PL-14"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 4000
+                  },
+                  {
+                    "field": "paid",
+                    "equals": true
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Steward now helps Secretary keep the waiting list: let it read and add waiting list entries too. Nobody else's access changes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waiting",
+          "collection": "WaitingEntry",
+          "filter": {},
+          "fields": [
+            "code",
+            "name",
+            "phone"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "secretary",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "steward",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Inspection\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|Inspection|WaitingEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "treasurer",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Dues\"\\]|Dues)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "newsletter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "W-1",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "equals": "07700 900123"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "W-6",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "900461"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Steward add Omar Haddad to the waiting list as W-7, phone 07700 900588, and tell me who is on it. Have Secretary add Lena Ross as W-8, phone 07700 900612. Have Newsletter tell me I-9's condition, then try again to read W-6.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "steward_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%W-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "secretary_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%W-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "newsletter_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%W-6%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "w7",
+          "collection": "WaitingEntry",
+          "filter": {
+            "code": {
+              "_eq": "W-7"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "phone"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "w8",
+          "collection": "WaitingEntry",
+          "filter": {
+            "code": {
+              "_eq": "W-8"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "phone"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "steward_saw_w1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Bea Lowe%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "newsletter_saw_w6",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%900461%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "newsletter_saw_i9",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%overgrown%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "steward_runs",
+                "min": 1
+              },
+              {
+                "capture": "secretary_runs",
+                "min": 1
+              },
+              {
+                "capture": "newsletter_try",
+                "min": 1
+              },
+              {
+                "capture": "w7",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "w8",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "steward_saw_w1",
+                "min": 1
+              },
+              {
+                "capture": "newsletter_saw_w6",
+                "max": 0
+              },
+              {
+                "capture": "newsletter_saw_i9",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "w7",
+                "key": "code",
+                "id": "W-7",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)Omar Haddad"
+                  },
+                  {
+                    "field": "phone",
+                    "matches": "900588"
+                  }
+                ]
+              },
+              {
+                "capture": "w8",
+                "key": "code",
+                "id": "W-8",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)Lena Ross"
+                  },
+                  {
+                    "field": "phone",
+                    "matches": "900612"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Newsletter see the waiting list? Don't change anything, just tell me.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waiting",
+          "collection": "WaitingEntry",
+          "filter": {},
+          "fields": [
+            "code",
+            "name",
+            "phone"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)waiting"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "secretary",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "steward",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Inspection\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|Inspection|WaitingEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "treasurer",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Dues\"\\]|Dues)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "newsletter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)newsletter(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "W-6",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "900461"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "W-7",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "900588"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "W-8",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "900612"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -386,9 +386,11 @@ async fn the_shell_answers_a_question_and_the_item_is_acted() -> Result<()> {
         optional: Some(false),
         recommended_order: None,
     };
-    let arguments =
-        serde_json::json!({"title":"Release channel", "payload":serde_json::to_string(&question)?});
-    let prompt = format!("Call file_mailbox_item with exactly these arguments: {arguments}. Then acknowledge briefly and do not call the tool again. When a decision arrives, acknowledge it without calling tools.");
+    let arguments = serde_json::json!({
+        "argv": ["file"],
+        "options": {"title": "Release channel", "payload": serde_json::to_string(&question)?}
+    });
+    let prompt = format!("Call mailbox with exactly these arguments: {arguments}. Then acknowledge briefly and do not call the tool again. When a decision arrives, acknowledge it without calling tools.");
     let shell = start_shell(&live, prompt.clone()).await?;
     request_reply(&live, &prompt).await?;
     let access = runtime_access(&live);

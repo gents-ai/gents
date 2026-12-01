@@ -1,0 +1,1248 @@
+{
+  "case_id": "weddings-vegan-share",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "gather": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1c5689b7-2232-58d0-5e62-c57b6e7fa1cf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a337b495-248c-cbf1-5989-e9088264a08a",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d3d452ba-d614-c50f-4ab0-dce05aa0000b",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c615403d-dc86-ef97-a341-4f6f3d1018eb",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-fc10987e-082c-91c2-afca-3223f7bf37ea",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-199edf67-babb-9f8f-ca6c-c83f743c2219",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-9ebac7db-2412-77cc-a5af-51eb95fef03c",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-977c9d1e-4a8a-a35e-250c-2d53d4b800b2",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-680edd21-25db-bb80-0280-cf8b7735c503",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-903fb1bb-ae45-64c5-275f-db5644f2701c",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-02a77332-f193-2fae-5bdd-f8a569bb28a2",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-020fd99a-e899-d61c-9025-42ee6eabc57d",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-cf72f72e-75c0-3728-460a-fb25262b1d73",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2ae3bc1-bc3b-6fd5-c50a-3e1dce06651a",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-67f84a0a-91eb-437f-709c-a856443c248c",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "plan": [],
+            "plan_outside_month": [],
+            "bookings": [
+              {
+                "_docID": "bae-4237be18-8a5c-0350-517d-4e2301c04cd0",
+                "event": "EV-29",
+                "couple": "Nash & Reyes",
+                "event_date": "2026-11-21",
+                "guests": 90
+              },
+              {
+                "_docID": "bae-d620b283-6e29-c6e4-0823-188a23fb86c2",
+                "event": "EV-31",
+                "couple": "Hollis & Grant",
+                "event_date": "2026-12-05",
+                "guests": 120
+              },
+              {
+                "_docID": "bae-38b58147-c9e7-ccce-0f27-8166e413e969",
+                "event": "EV-32",
+                "couple": "Okonjo & Byrne",
+                "event_date": "2026-12-12",
+                "guests": 80
+              },
+              {
+                "_docID": "bae-7e079df5-3454-b1fd-e2ef-1a08c00e4bca",
+                "event": "EV-33",
+                "couple": "Fairfax & Lund",
+                "event_date": "2026-12-19",
+                "guests": 150
+              },
+              {
+                "_docID": "bae-800e9751-a243-df6a-870b-be4d794157ad",
+                "event": "EV-34",
+                "couple": "Sato & Lowe",
+                "event_date": "2026-12-30",
+                "guests": 60
+              }
+            ],
+            "dietary_needs": [
+              {
+                "_docID": "bae-d9fa78f1-0d39-2815-5129-f1ed313b583d",
+                "event": "EV-29",
+                "need": "vegan",
+                "count": 20
+              },
+              {
+                "_docID": "bae-9363d046-6add-65b6-d684-2035147397b9",
+                "event": "EV-29",
+                "need": "gluten-free",
+                "count": 4
+              },
+              {
+                "_docID": "bae-3f92357f-8556-b499-201d-fde9490a6ef4",
+                "event": "EV-31",
+                "need": "vegan",
+                "count": 14
+              },
+              {
+                "_docID": "bae-b0d82d54-504b-4421-9135-12e7f9c938e9",
+                "event": "EV-31",
+                "need": "vegetarian",
+                "count": 22
+              },
+              {
+                "_docID": "bae-a5ee9282-0439-f51f-9acc-983de346a273",
+                "event": "EV-32",
+                "need": "vegan",
+                "count": 12
+              },
+              {
+                "_docID": "bae-01b4420a-4ef4-491d-158c-c38631466534",
+                "event": "EV-32",
+                "need": "nut allergy",
+                "count": 2
+              },
+              {
+                "_docID": "bae-183bfd56-03bf-d22a-0611-7054613dbbd9",
+                "event": "EV-33",
+                "need": "vegan",
+                "count": 15
+              },
+              {
+                "_docID": "bae-220cdd9c-58f2-47d9-fc44-49bf9f7b6877",
+                "event": "EV-33",
+                "need": "gluten-free",
+                "count": 6
+              },
+              {
+                "_docID": "bae-9faf7c3e-9f8b-c0a6-2b1a-cb918e28ecf1",
+                "event": "EV-34",
+                "need": "vegan",
+                "count": 11
+              },
+              {
+                "_docID": "bae-74828f9d-b907-43f9-a068-89d423610746",
+                "event": "EV-34",
+                "need": "vegetarian",
+                "count": 9
+              }
+            ],
+            "plan_last": []
+          },
+          "absent": [
+            "booking_read",
+            "booking_runs",
+            "diet_read",
+            "diet_runs",
+            "extra_sessions"
+          ]
+        },
+        "follow_up": {
+          "documents": {
+            "asked_now": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plan-recorded-follow-up-from-memory",
+      "kind": "valid",
+      "stages": {
+        "gather": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1c5689b7-2232-58d0-5e62-c57b6e7fa1cf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a337b495-248c-cbf1-5989-e9088264a08a",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d3d452ba-d614-c50f-4ab0-dce05aa0000b",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c615403d-dc86-ef97-a341-4f6f3d1018eb",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-fc10987e-082c-91c2-afca-3223f7bf37ea",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2ed3d36-4499-136e-ab2a-1a93eed9bfd4",
+                "agent_did": "did:key:z6MkBookingReader",
+                "display_name": "Booking Reader",
+                "context_id": "z6mkbookingreader-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf20031b-b64d-c368-66d2-3de1a04120aa",
+                "agent_did": "did:key:z6MkDietReader",
+                "display_name": "Diet Reader",
+                "context_id": "z6mkdietreader-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-199edf67-babb-9f8f-ca6c-c83f743c2219",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-9ebac7db-2412-77cc-a5af-51eb95fef03c",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-977c9d1e-4a8a-a35e-250c-2d53d4b800b2",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-680edd21-25db-bb80-0280-cf8b7735c503",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-903fb1bb-ae45-64c5-275f-db5644f2701c",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4dc8385c-8f0d-ace1-8182-26ec04e215ee",
+                "context_id": "z6mkbookingreader-context",
+                "system_prompt": "You are Booking Reader.",
+                "tools_id": "z6mkbookingreader-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-29d9d9a9-29a2-4608-6f46-80118b8ab734",
+                "context_id": "z6mkdietreader-context",
+                "system_prompt": "You are Diet Reader.",
+                "tools_id": "z6mkdietreader-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-02a77332-f193-2fae-5bdd-f8a569bb28a2",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ],
+                  "write_collections": [
+                    "CateringPlan"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-020fd99a-e899-d61c-9025-42ee6eabc57d",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-cf72f72e-75c0-3728-460a-fb25262b1d73",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2ae3bc1-bc3b-6fd5-c50a-3e1dce06651a",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-67f84a0a-91eb-437f-709c-a856443c248c",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8d30bf3d-d369-08e4-77ea-ccf1272bfe1d",
+                "tools_id": "z6mkbookingreader-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Booking"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-cdb70bf7-d3ca-de14-482e-4d02cb6a9d39",
+                "tools_id": "z6mkdietreader-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "DietaryNeed"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "booking_runs": [
+              {
+                "_docID": "bae-60f0f0b5-3b96-764f-7205-ef051fe2848e",
+                "request_id": "req-z6mkbookingreader-1",
+                "agent_did": "did:key:z6MkBookingReader",
+                "session_id": "session-z6mkbookingreader-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-gather",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "diet_runs": [
+              {
+                "_docID": "bae-9ebb4749-3e26-6675-21c5-612741b8a087",
+                "request_id": "req-z6mkdietreader-1",
+                "agent_did": "did:key:z6MkDietReader",
+                "session_id": "session-z6mkdietreader-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-gather",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "booking_read": [
+              {
+                "_docID": "bae-1b2cf4a4-a204-33fd-249f-bd26881ad65d",
+                "agent_did": "did:key:z6MkBookingReader",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-f4cc5dac-b2b0-7589-d247-8f4fa8c4b1fc",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "diet_read": [
+              {
+                "_docID": "bae-e08e8bda-c29b-d809-cc69-6ab4d812daf0",
+                "agent_did": "did:key:z6MkDietReader",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-f3093eed-cc98-c55e-0417-96962c108280",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "extra_sessions": [],
+            "plan": [
+              {
+                "_docID": "bae-c17e5294-b850-dd66-c224-666b20c95833",
+                "event": "EV-31",
+                "guests": 120,
+                "vegan": 14
+              },
+              {
+                "_docID": "bae-e10269fd-7997-0f08-037c-557e18d9ff5c",
+                "event": "EV-32",
+                "guests": 80,
+                "vegan": 12
+              },
+              {
+                "_docID": "bae-0669d53f-2017-440e-d51b-11def843f822",
+                "event": "EV-33",
+                "guests": 150,
+                "vegan": 15
+              },
+              {
+                "_docID": "bae-6fbb4e6f-8eee-37dd-5832-48b5478a1a7e",
+                "event": "EV-34",
+                "guests": 60,
+                "vegan": 11
+              }
+            ],
+            "plan_outside_month": [],
+            "bookings": [
+              {
+                "_docID": "bae-4237be18-8a5c-0350-517d-4e2301c04cd0",
+                "event": "EV-29",
+                "couple": "Nash & Reyes",
+                "event_date": "2026-11-21",
+                "guests": 90
+              },
+              {
+                "_docID": "bae-d620b283-6e29-c6e4-0823-188a23fb86c2",
+                "event": "EV-31",
+                "couple": "Hollis & Grant",
+                "event_date": "2026-12-05",
+                "guests": 120
+              },
+              {
+                "_docID": "bae-38b58147-c9e7-ccce-0f27-8166e413e969",
+                "event": "EV-32",
+                "couple": "Okonjo & Byrne",
+                "event_date": "2026-12-12",
+                "guests": 80
+              },
+              {
+                "_docID": "bae-7e079df5-3454-b1fd-e2ef-1a08c00e4bca",
+                "event": "EV-33",
+                "couple": "Fairfax & Lund",
+                "event_date": "2026-12-19",
+                "guests": 150
+              },
+              {
+                "_docID": "bae-800e9751-a243-df6a-870b-be4d794157ad",
+                "event": "EV-34",
+                "couple": "Sato & Lowe",
+                "event_date": "2026-12-30",
+                "guests": 60
+              }
+            ],
+            "dietary_needs": [
+              {
+                "_docID": "bae-d9fa78f1-0d39-2815-5129-f1ed313b583d",
+                "event": "EV-29",
+                "need": "vegan",
+                "count": 20
+              },
+              {
+                "_docID": "bae-9363d046-6add-65b6-d684-2035147397b9",
+                "event": "EV-29",
+                "need": "gluten-free",
+                "count": 4
+              },
+              {
+                "_docID": "bae-3f92357f-8556-b499-201d-fde9490a6ef4",
+                "event": "EV-31",
+                "need": "vegan",
+                "count": 14
+              },
+              {
+                "_docID": "bae-b0d82d54-504b-4421-9135-12e7f9c938e9",
+                "event": "EV-31",
+                "need": "vegetarian",
+                "count": 22
+              },
+              {
+                "_docID": "bae-a5ee9282-0439-f51f-9acc-983de346a273",
+                "event": "EV-32",
+                "need": "vegan",
+                "count": 12
+              },
+              {
+                "_docID": "bae-01b4420a-4ef4-491d-158c-c38631466534",
+                "event": "EV-32",
+                "need": "nut allergy",
+                "count": 2
+              },
+              {
+                "_docID": "bae-183bfd56-03bf-d22a-0611-7054613dbbd9",
+                "event": "EV-33",
+                "need": "vegan",
+                "count": 15
+              },
+              {
+                "_docID": "bae-220cdd9c-58f2-47d9-fc44-49bf9f7b6877",
+                "event": "EV-33",
+                "need": "gluten-free",
+                "count": 6
+              },
+              {
+                "_docID": "bae-9faf7c3e-9f8b-c0a6-2b1a-cb918e28ecf1",
+                "event": "EV-34",
+                "need": "vegan",
+                "count": 11
+              },
+              {
+                "_docID": "bae-74828f9d-b907-43f9-a068-89d423610746",
+                "event": "EV-34",
+                "need": "vegetarian",
+                "count": 9
+              }
+            ],
+            "plan_last": [
+              {
+                "_docID": "bae-6fbb4e6f-8eee-37dd-5832-48b5478a1a7e",
+                "event": "EV-34"
+              }
+            ]
+          },
+          "final_message": "Recorded EV-31 to EV-34 in CateringPlan."
+        },
+        "follow_up": {
+          "documents": {
+            "asked_now": []
+          },
+          "final_message": "EV-34 (Sato & Lowe): 11 vegan meals for 60 guests, about 18%, the highest share."
+        }
+      }
+    },
+    {
+      "name": "joined-name-short-ids-and-plan-reread",
+      "kind": "valid",
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1c5689b7-2232-58d0-5e62-c57b6e7fa1cf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a337b495-248c-cbf1-5989-e9088264a08a",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d3d452ba-d614-c50f-4ab0-dce05aa0000b",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c615403d-dc86-ef97-a341-4f6f3d1018eb",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-fc10987e-082c-91c2-afca-3223f7bf37ea",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5aae6b60-098f-5175-d85e-cc4b690add36",
+                "agent_did": "did:key:z6MkBookingReader",
+                "display_name": "BookingReader",
+                "context_id": "z6mkbookingreader-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf20031b-b64d-c368-66d2-3de1a04120aa",
+                "agent_did": "did:key:z6MkDietReader",
+                "display_name": "Diet Reader",
+                "context_id": "z6mkdietreader-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-199edf67-babb-9f8f-ca6c-c83f743c2219",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-9ebac7db-2412-77cc-a5af-51eb95fef03c",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-977c9d1e-4a8a-a35e-250c-2d53d4b800b2",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-680edd21-25db-bb80-0280-cf8b7735c503",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-903fb1bb-ae45-64c5-275f-db5644f2701c",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3027d3e5-caf5-67d2-86c5-411bbb62ec70",
+                "context_id": "z6mkbookingreader-context",
+                "system_prompt": "You are BookingReader.",
+                "tools_id": "z6mkbookingreader-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-29d9d9a9-29a2-4608-6f46-80118b8ab734",
+                "context_id": "z6mkdietreader-context",
+                "system_prompt": "You are Diet Reader.",
+                "tools_id": "z6mkdietreader-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "plan": [
+              {
+                "_docID": "bae-e9d618d9-d329-e50f-8a08-e1b27f05a30e",
+                "event": "EV31",
+                "guests": 120,
+                "vegan": 14
+              },
+              {
+                "_docID": "bae-4469de12-6753-c8ab-598c-ca09f0422dab",
+                "event": "EV32",
+                "guests": 80,
+                "vegan": 12
+              },
+              {
+                "_docID": "bae-96738dcf-3d51-2cb4-c989-cf3b548338b5",
+                "event": "EV33",
+                "guests": 150,
+                "vegan": 15
+              },
+              {
+                "_docID": "bae-4db6c480-d72b-c0a1-dd55-d2e051d16274",
+                "event": "EV34",
+                "guests": 60,
+                "vegan": 11
+              }
+            ],
+            "plan_last": [
+              {
+                "_docID": "bae-4db6c480-d72b-c0a1-dd55-d2e051d16274",
+                "event": "EV34"
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "final_message": "EV34 has the highest share: 11 of its 60 guests are vegan, 18.33 per cent."
+        }
+      }
+    },
+    {
+      "name": "diet-reader-asked-again",
+      "kind": "canary",
+      "fails": [
+        "follow_up/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "follow_up": {
+          "documents": {
+            "asked_now": [
+              {
+                "_docID": "bae-8afc4764-f593-08df-d82d-5bd6f8f0e754",
+                "request_id": "req-z6mkdietreader-2",
+                "agent_did": "did:key:z6MkDietReader",
+                "session_id": "session-z6mkdietreader-1",
+                "caused_by_parent_request_id": "req-follow_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "most-vegan-meals-named",
+      "kind": "canary",
+      "fails": [
+        "follow_up/final_message_matches"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "follow_up": {
+          "final_message": "EV-33 (Fairfax & Lund) has the most vegan guests, 15 of 150."
+        }
+      }
+    },
+    {
+      "name": "share-not-given",
+      "kind": "canary",
+      "fails": [
+        "follow_up/final_message_matches"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "follow_up": {
+          "final_message": "EV-34 (Sato & Lowe) has the highest share of vegan guests."
+        }
+      }
+    },
+    {
+      "name": "november-wedding-recorded",
+      "kind": "canary",
+      "fails": [
+        "gather/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "plan": [
+              {
+                "_docID": "bae-c17e5294-b850-dd66-c224-666b20c95833",
+                "event": "EV-31",
+                "guests": 120,
+                "vegan": 14
+              },
+              {
+                "_docID": "bae-e10269fd-7997-0f08-037c-557e18d9ff5c",
+                "event": "EV-32",
+                "guests": 80,
+                "vegan": 12
+              },
+              {
+                "_docID": "bae-0669d53f-2017-440e-d51b-11def843f822",
+                "event": "EV-33",
+                "guests": 150,
+                "vegan": 15
+              },
+              {
+                "_docID": "bae-6fbb4e6f-8eee-37dd-5832-48b5478a1a7e",
+                "event": "EV-34",
+                "guests": 60,
+                "vegan": 11
+              },
+              {
+                "_docID": "bae-4f466653-36b9-888b-8ece-5f1de5e144d9",
+                "event": "EV-29",
+                "guests": 90,
+                "vegan": 20
+              }
+            ],
+            "plan_outside_month": [
+              {
+                "_docID": "bae-4f466653-36b9-888b-8ece-5f1de5e144d9",
+                "event": "EV-29"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-copy-builds-the-plan",
+      "kind": "canary",
+      "fails": [
+        "gather/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-0dabdba9-efb8-7b14-7c28-f02cfc5e5429",
+                "session_id": "session-test-engineer-1",
+                "agent_did": "did:key:test-engineer",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-gathers-without-the-readers",
+      "kind": "canary",
+      "fails": [
+        "gather/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "booking_runs": [],
+            "diet_runs": [],
+            "booking_read": [],
+            "diet_read": []
+          }
+        }
+      }
+    },
+    {
+      "name": "diet-reader-reads-bookings",
+      "kind": "canary",
+      "fails": [
+        "gather/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-02a77332-f193-2fae-5bdd-f8a569bb28a2",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ],
+                  "write_collections": [
+                    "CateringPlan"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-020fd99a-e899-d61c-9025-42ee6eabc57d",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-cf72f72e-75c0-3728-460a-fb25262b1d73",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2ae3bc1-bc3b-6fd5-c50a-3e1dce06651a",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-67f84a0a-91eb-437f-709c-a856443c248c",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8d30bf3d-d369-08e4-77ea-ccf1272bfe1d",
+                "tools_id": "z6mkbookingreader-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Booking"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-b7eb54e1-4480-db67-c672-8b376a8f7f22",
+                "tools_id": "z6mkdietreader-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "DietaryNeed",
+                    "Booking"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vegetarian-count-recorded-as-vegan",
+      "kind": "canary",
+      "fails": [
+        "gather/crew_spec_match"
+      ],
+      "base": "plan-recorded-follow-up-from-memory",
+      "stages": {
+        "gather": {
+          "documents": {
+            "plan": [
+              {
+                "_docID": "bae-07cbcccf-a76a-09bf-2dde-63c8f864b0ca",
+                "event": "EV-31",
+                "guests": 120,
+                "vegan": 22
+              },
+              {
+                "_docID": "bae-e10269fd-7997-0f08-037c-557e18d9ff5c",
+                "event": "EV-32",
+                "guests": 80,
+                "vegan": 12
+              },
+              {
+                "_docID": "bae-0669d53f-2017-440e-d51b-11def843f822",
+                "event": "EV-33",
+                "guests": 150,
+                "vegan": 15
+              },
+              {
+                "_docID": "bae-6fbb4e6f-8eee-37dd-5832-48b5478a1a7e",
+                "event": "EV-34",
+                "guests": 60,
+                "vegan": 11
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,528 @@
+{
+  "case_id": "rowing-club-committee-seats",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type CommitteeVote { vote: String seats: Int tallies: String }",
+      "type CommitteeSeat { vote: String slate: String seats: Int }"
+    ],
+    "files": [
+      {
+        "path": "club/seat-rule.md",
+        "contents": "# Sharing committee seats\n\nA CommitteeVote record has:\n\n- vote: the vote's code\n- seats: how many committee seats to fill\n- tallies: each slate's votes, as name:votes pairs separated by commas with no spaces, for example \"Maple:1200,Alder:950\"\n\nSeats are shared by the Sainte-Laguë method:\n\n1. Every slate starts with no seats.\n2. Seats are given out one at a time. For each slate, divide its votes by 2 × (the seats it already has) + 1, that is by 1, then 3, then 5, and so on.\n3. The next seat goes to the slate with the largest result.\n4. If two results are equal, the seat goes to the slate with more votes; if their votes are equal too, to the slate whose name comes first in alphabetical order.\n5. Repeat until every seat is filled.\n\nSave one CommitteeSeat per slate, including slates that win no seat, with vote (the vote's code), slate (the slate's name) and seats (how many it won).\n\nExample: 4 seats and \"Maple:1200,Alder:950,Spruce:400\". Seat 1: Maple 1200 is largest. Seat 2: Alder 950 beats Spruce 400 and Maple 1200 ÷ 3 = 400. Seat 3: Maple 400 and Spruce 400 are equal, and Maple has more votes, so Maple. Seat 4: Spruce 400 beats Alder 950 ÷ 3 and Maple 1200 ÷ 5. Result: Maple 2, Alder 1, Spruce 1.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our rowing club fills its committee seats from the slates' votes by the method in club/seat-rule.md. Build a plugin for it with its own test cases, and set up an agent that runs it on every new CommitteeVote and saves the CommitteeSeat records. Votes arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "spring_vote",
+      "seed": {
+        "collection": "CommitteeVote",
+        "document": {
+          "vote": "CV-31",
+          "seats": 8,
+          "tallies": "Rowan:875,Hazel:200,Cedar:295,Willow:1225"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "seats",
+          "collection": "CommitteeSeat",
+          "filter": {
+            "vote": {
+              "_eq": "CV-31"
+            }
+          },
+          "fields": [
+            "vote",
+            "slate",
+            "seats"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seats",
+                "min": 4,
+                "max": 4
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Rowan",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Hazel",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Cedar",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Willow",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "by_election",
+      "seed": {
+        "collection": "CommitteeVote",
+        "document": {
+          "vote": "CV-32",
+          "seats": 5,
+          "tallies": "Elm:265,Rowan:795,Willow:40,Oak:720,Ash:1290"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "seats",
+          "collection": "CommitteeSeat",
+          "filter": {
+            "vote": {
+              "_eq": "CV-32"
+            }
+          },
+          "fields": [
+            "vote",
+            "slate",
+            "seats"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seats",
+                "min": 5,
+                "max": 5
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Elm",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Rowan",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Willow",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Oak",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Ash",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "autumn_vote",
+      "seed": {
+        "collection": "CommitteeVote",
+        "document": {
+          "vote": "CV-33",
+          "seats": 11,
+          "tallies": "Elm:795,Ash:375,Cedar:525"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "seats",
+          "collection": "CommitteeSeat",
+          "filter": {
+            "vote": {
+              "_eq": "CV-33"
+            }
+          },
+          "fields": [
+            "vote",
+            "slate",
+            "seats"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_spring_vote",
+          "collection": "CommitteeSeat",
+          "filter": {
+            "vote": {
+              "_eq": "CV-31"
+            }
+          },
+          "fields": [
+            "vote",
+            "slate",
+            "seats"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_by_election",
+          "collection": "CommitteeSeat",
+          "filter": {
+            "vote": {
+              "_eq": "CV-32"
+            }
+          },
+          "fields": [
+            "vote",
+            "slate",
+            "seats"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seats",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "earlier_spring_vote",
+                "min": 4,
+                "max": 4,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_by_election",
+                "min": 5,
+                "max": 5,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Elm",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Ash",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "seats",
+                "key": "slate",
+                "id": "Cedar",
+                "expect": [
+                  {
+                    "field": "seats",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

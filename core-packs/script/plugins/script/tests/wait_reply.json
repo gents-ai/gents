@@ -1,35 +1,23 @@
 {
   "input": {
-    "script": "const run = await tools.agent_new({agent: 'engineer', prompt: 'Count the open tickets; reply with only JSON.'}); const done = await wait(run); return {open: done.reply.open, state: done.lifecycle_state, done};"
+    "script": "const run = await tools.agent({argv: ['new', 'engineer'], options: {prompt: 'Count the open tickets; reply with only JSON.'}}); const done = await wait(run); return {open: done.reply.open, state: done.lifecycle_state, done};"
   },
   "tools": {
     "definitions": [
       {
-        "name": "agent_new",
-        "description": "Starts a session.",
+        "name": "agent",
+        "description": "Starts and inspects sessions.",
         "parameters": {
           "type": "object",
           "properties": {
-            "agent": {
-              "type": "string"
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "prompt": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      {
-        "name": "agent_session_read",
-        "description": "Reads a session.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "session_id": {
-              "type": "string"
-            },
-            "view": {
-              "type": "string"
+            "options": {
+              "type": "object"
             }
           }
         }
@@ -37,10 +25,15 @@
     ],
     "calls": [
       {
-        "tool_name": "agent_new",
+        "tool_name": "agent",
         "arguments": {
-          "agent": "engineer",
-          "prompt": "Count the open tickets; reply with only JSON."
+          "argv": [
+            "new",
+            "engineer"
+          ],
+          "options": {
+            "prompt": "Count the open tickets; reply with only JSON."
+          }
         },
         "result": {
           "ok": true,
@@ -52,10 +45,15 @@
         }
       },
       {
-        "tool_name": "agent_session_read",
+        "tool_name": "agent",
         "arguments": {
-          "session_id": "s-1",
-          "view": "last"
+          "argv": [
+            "read",
+            "s-1"
+          ],
+          "options": {
+            "view": "last"
+          }
         },
         "result": {
           "ok": true,
@@ -80,10 +78,15 @@
         }
       },
       {
-        "tool_name": "agent_session_read",
+        "tool_name": "agent",
         "arguments": {
-          "session_id": "s-1",
-          "view": "last"
+          "argv": [
+            "read",
+            "s-1"
+          ],
+          "options": {
+            "view": "last"
+          }
         },
         "result": {
           "ok": true,

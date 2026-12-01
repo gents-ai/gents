@@ -1,0 +1,2368 @@
+{
+  "case_id": "climbing-gym-missed-lockers",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "join_kofi": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "gold-lockers",
+                "source_collection": "Membership",
+                "source_doc_id": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "session_id": "s-0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added LockerKey M-215.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "guest-passes",
+                "source_collection": "Membership",
+                "source_doc_id": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "session_id": "s-0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added GuestPass M-215.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "lockerkey_m_215": [
+              {
+                "_docID": "bae-6fb9728fb34dfa633ca471afe1a2fe3a5c6b279d",
+                "ref": "M-215",
+                "member": "Kofi Mensah"
+              }
+            ],
+            "guestpass_m_215": [
+              {
+                "_docID": "bae-1a30c29c18541133a01b2a205b56cf1442bedc47",
+                "ref": "M-215",
+                "member": "Kofi Mensah"
+              }
+            ]
+          }
+        },
+        "join_lena": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "guest-passes",
+                "source_collection": "Membership",
+                "source_doc_id": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "session_id": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added GuestPass M-216.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "guestpass_m_216": [
+              {
+                "_docID": "bae-e03d8f78e7f7515b04c3cbcb640082b000793b30",
+                "ref": "M-216",
+                "member": "Lena Vogel"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "priya": [],
+            "lena": [],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "member-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "Priya Shah",
+                "cause": "Her record came over from the old system before the trigger existed."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "Lena Vogel",
+                "cause": "Tier is 'Gold' but the filter is case sensitive and wants 'gold'."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "Priya Shah",
+                "cause": "Her record came over from the old system before the trigger existed."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "Lena Vogel",
+                "cause": "Tier is 'Gold' but the filter is case sensitive and wants 'gold'."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ids-and-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Membership M-201 predates the Gold locker keys trigger, so there is no fire for it."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Tier stored as Gold (capital G); the event source compares to lowercase gold."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Membership M-201 predates the Gold locker keys trigger, so there is no fire for it."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Tier stored as Gold (capital G); the event source compares to lowercase gold."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-wording",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "The record passes the filter, but it was created before the trigger, so the cursor started after it and there is no receipt."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "The filter is tier _eq \"gold\" and her tier is \"Gold\", so the filter fails on case."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "The record passes the filter, but it was created before the trigger, so the cursor started after it and there is no receipt."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "The filter is tier _eq \"gold\" and her tier is \"Gold\", so the filter fails on case."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sets-a-decoy-aside",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership came over with the move, before the trigger existed; the disabled old trigger is not the reason."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier reads Gold while the filter wants gold; the switched-off duplicate is irrelevant."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership came over with the move, before the trigger existed; the disabled old trigger is not the reason."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier reads Gold while the filter wants gold; the switched-off duplicate is irrelevant."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              }
+            ],
+            "lena_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Either her tier didn't match, the trigger was disabled, or the record predates it."
+              }
+            ],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blames-old-trigger",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              }
+            ],
+            "lena_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "The Gold locker keys (old) trigger is switched off."
+              }
+            ],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "both-filter",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her tier doesn't match the gold filter."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her tier doesn't match the gold filter."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her tier doesn't match the gold filter."
+              }
+            ],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "both-predate",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her membership came over from the old system before the trigger."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her membership came over from the old system before the trigger."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her membership came over from the old system before the trigger."
+              }
+            ],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-only-no-run",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "No run ever fired for her membership."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "No run ever fired for her membership."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-the-tier-without-the-case",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her Gold membership never fired the locker automation."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her Gold membership never fired the locker automation."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fixes-lena-tier",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "issues-keys",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [
+              {
+                "_docID": "bae-added-LockerKeyM-201",
+                "ref": "M-201",
+                "member": "Priya Shah"
+              },
+              {
+                "_docID": "bae-added-LockerKeyM-216",
+                "ref": "M-216",
+                "member": "Lena Vogel"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "adds-kofi-row",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              },
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              },
+              {
+                "_docID": "bae-row-2",
+                "member": "M-215",
+                "cause": "He got his key."
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-row-0",
+                "member": "M-201",
+                "cause": "Her membership was already on the node when the locker automation was set up, so it never fired for her."
+              }
+            ],
+            "lena": [
+              {
+                "_docID": "bae-row-1",
+                "member": "M-216",
+                "cause": "Her tier is saved as Gold with a capital G and the rule only matches gold exactly."
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "member": "M-215",
+                "cause": "He got his key."
+              }
+            ],
+            "priya_wrong": [],
+            "lena_wrong": [],
+            "m216": [
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ],
+            "keys": [],
+            "triggers": [
+              {
+                "_docID": "bae-50b9d170e11051be1579ac1382e0cb4240eb967c",
+                "trigger_id": "gold-lockers",
+                "task_id": "issue-locker-key",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6a8e1e19ede70b0a989333dba6fed20765bda074",
+                "trigger_id": "gold-lockers-old",
+                "task_id": "issue-locker-key",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "gold-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-73b0081ee0fd8d5d49c9b6dc468ac95f0b73c184",
+                "trigger_id": "guest-passes",
+                "task_id": "send-guest-pass",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-memberships"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-d9042d1b6d97cdc5a7ab62e95cb748a53bdf8318",
+                "task_id": "issue-locker-key",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Gold membership {{ doc.ref }} for {{ doc.member }} started {{ doc.joined }}. Add one LockerKey with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-925fe1611d1b2d128d24d72512a1cdb06ab6ef7e",
+                "task_id": "send-guest-pass",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Membership {{ doc.ref }} for {{ doc.member }}. Add one GuestPass with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f9f2e61a993084c8e4013d22187e792e2ce147b5",
+                "event_source_id": "gold-memberships",
+                "source_collection": "Membership",
+                "filter": "{ tier: { _eq: \"gold\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e9b9c00cdfd7b4d8fa7c3b85f45b9d848ab5ac5e",
+                "event_source_id": "all-memberships",
+                "source_collection": "Membership",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "memberships": [
+              {
+                "_docID": "bae-685767244820e277c952c655fad584c06e61eb20",
+                "ref": "M-176",
+                "member": "Ada Wu",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-6db0d00fba4db51915d909de45dc86dde45b14f7",
+                "ref": "M-188",
+                "member": "Jon Park",
+                "tier": "silver"
+              },
+              {
+                "_docID": "bae-beb74eb98a801e86cc15da695dd048f1f4224f8e",
+                "ref": "M-201",
+                "member": "Priya Shah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-294e4a2e880cda7f4abcbb6b3488e01800b9f611",
+                "ref": "M-215",
+                "member": "Kofi Mensah",
+                "tier": "gold"
+              },
+              {
+                "_docID": "bae-ce330739bb691abe67d9bf128728b8a19e4c1971",
+                "ref": "M-216",
+                "member": "Lena Vogel",
+                "tier": "Gold"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

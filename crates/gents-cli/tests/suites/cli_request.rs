@@ -78,7 +78,7 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
                     request_doc_id: "{parent_doc_id}",
                     session_id: "{session_id}",
                     message_sequence: 1,
-                    tool_name: "agent_new",
+                    tool_name: "agent",
                     tool_call_id: "{tool_call_id}",
                     status: "called",
                     lifecycle_state: "running",

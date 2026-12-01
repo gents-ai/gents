@@ -74,8 +74,8 @@ pub(super) async fn validate_accepted_invocation(
             parent.request_doc_id == request_doc_id
                 && parent.message_sequence == message_sequence
                 && parent.accepted_header_doc_id == accepted_header_doc_id
-                && parent.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
-            "spawned terminalization has no exact accepted spawn_process parent"
+                && parent.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            "spawned terminalization has no exact accepted process spawn parent"
         );
     } else {
         let arguments =

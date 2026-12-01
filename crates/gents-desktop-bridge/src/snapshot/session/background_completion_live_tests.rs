@@ -160,13 +160,13 @@ async fn replay(trace: &Trace) {
             accepted_chunks: vec![
                 StreamChunk::tool_call(
                     "meta-bg-success",
-                    "spawn_process",
-                    r#"{"tool_name":"bash","args":{"command":"printf","args":["background done"]}}"#,
+                    "process",
+                    r#"{"argv":["spawn","bash"],"options":{"arguments":{"command":"printf","args":["background done"]}}}"#,
                 ),
                 StreamChunk::tool_call(
                     "meta-bg-failure",
-                    "spawn_process",
-                    r#"{"tool_name":"bash","args":{"command":"sh","args":["-c","exit 3"]}}"#,
+                    "process",
+                    r#"{"argv":["spawn","bash"],"options":{"arguments":{"command":"sh","args":["-c","exit 3"]}}}"#,
                 ),
             ],
             child_plans: vec![

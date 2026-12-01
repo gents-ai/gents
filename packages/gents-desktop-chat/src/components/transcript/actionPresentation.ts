@@ -78,33 +78,23 @@ export function actionEntries(tools: RenderedToolCallView[]): ActionEntry[] {
 export function toolLabel(name: string) {
   const builtin = name.split(".").at(-1);
   switch (builtin) {
-    case "get_goal":
-      return "Goal status";
-    case "update_goal":
-      return "Goal update";
-    case "create_goal":
-      return "New goal";
+    case "goal":
+      return "Goal";
     case "get_graph_run":
       return "Task progress";
     case "get_graph_result":
       return "Task result";
-    case "file_mailbox_item":
+    case "mailbox":
       return "Inbox update";
     case "bash":
     case "bash_unrestricted":
     case "gents_exec":
     case "exec_command":
       return "Shell command";
-    case "spawn_process":
-      return "Start background action";
-    case "wait_process":
-      return "Wait for background action";
-    case "read_process":
-      return "Read background output";
-    case "list_processes":
-      return "List background actions";
-    case "cancel_process":
-      return "Stop background action";
+    case "process":
+      return "Background process";
+    case "agent":
+      return "Agent";
     case "read_file":
       return "Read file";
     case "write_file":
@@ -159,7 +149,20 @@ export function actionTitle(entry: ActionEntry): string {
     case "agent":
       return view.name ?? "Agent";
     case "process":
-      return toolLabel(tool.toolName);
+      switch (view.action) {
+        case "spawn":
+          return "Start background action";
+        case "wait":
+          return "Wait for background action";
+        case "read":
+          return "Read background output";
+        case "list":
+          return "List background actions";
+        case "cancel":
+          return "Stop background action";
+        default:
+          return toolLabel(tool.toolName);
+      }
     case "mcp":
       return view.selectedToolName ?? toolLabel(tool.toolName);
     case "generic":
@@ -190,18 +193,33 @@ export function actionKind(entry: ActionEntry): string | null {
 
 export function runningAction(entry: ActionEntry) {
   switch (entry.tool.toolName.split(".").at(-1)) {
-    case "get_goal":
-      return "Checking goal";
-    case "update_goal":
+    case "goal": {
+      const input =
+        entry.tool.presentation.kind === "generic"
+          ? object(entry.tool.presentation.input)
+          : null;
+      const verb = Array.isArray(input?.argv) ? input.argv[0] : null;
+      if (verb === "get") return "Checking goal";
+      if (verb === "help") return "Checking goal help";
+      if (verb === "create") return "Setting goal";
       return "Updating goal";
-    case "create_goal":
-      return "Setting goal";
+    }
     case "get_graph_run":
       return "Checking task progress";
     case "get_graph_result":
       return "Reading task result";
-    case "file_mailbox_item":
+    case "mailbox": {
+      const input =
+        entry.tool.presentation.kind === "generic"
+          ? object(entry.tool.presentation.input)
+          : null;
+      const verb = Array.isArray(input?.argv) ? input.argv[0] : null;
+      if (verb === "list") return "Checking inbox";
+      if (verb === "get") return "Reading inbox item";
+      if (verb === "help") return "Checking inbox help";
+      if (verb === "ask") return "Asking a question";
       return "Updating inbox";
+    }
   }
   const title = actionTitle(entry);
   const { tool } = entry;

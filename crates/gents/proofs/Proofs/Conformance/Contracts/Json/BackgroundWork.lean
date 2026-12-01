@@ -850,32 +850,32 @@ def scopeWire (requestId sessionId nodeDid : String) (requesterDid : Option Stri
 def processControlInputs : List ProcessControlInput :=
   let same (request : String) := scopeWire request "session-1" "did:agent" (some "did:requester")
   [ processControlInput "list_processes_same_requester_next_turn_authorized"
-      "list_processes" "same_requester_next_turn" (same "request-2") (same "request-1")
+      "process:list" "same_requester_next_turn" (same "request-2") (same "request-1")
   , processControlInput "read_process_same_requester_next_turn_authorized"
-      "read_process" "same_requester_next_turn" (same "request-2") (same "request-1")
+      "process:read" "same_requester_next_turn" (same "request-2") (same "request-1")
   , processControlInput "wait_process_same_requester_next_turn_authorized"
-      "wait_process" "same_requester_next_turn" (same "request-2") (same "request-1")
+      "process:wait" "same_requester_next_turn" (same "request-2") (same "request-1")
   , processControlInput "cancel_process_same_requester_next_turn_authorized"
-      "cancel_process" "same_requester_next_turn" (same "request-2") (same "request-1")
+      "process:cancel" "same_requester_next_turn" (same "request-2") (same "request-1")
   , processControlInput "originating_request_without_matching_requester_is_denied"
-      "read_process" "originating_request_missing_requester"
+      "process:read" "originating_request_missing_requester"
       (same "request-1") (scopeWire "request-1" "session-1" "did:agent" none)
   , processControlInput "absent_requester_next_turn_authorized"
-      "read_process" "absent_requester_next_turn"
+      "process:read" "absent_requester_next_turn"
       (scopeWire "request-2" "session-1" "did:agent" none)
       (scopeWire "request-1" "session-1" "did:agent" none)
   , processControlInput "empty_requester_does_not_alias_absent"
-      "read_process" "empty_requester_vs_absent"
+      "process:read" "empty_requester_vs_absent"
       (scopeWire "request-2" "session-1" "did:agent" (some ""))
       (scopeWire "request-1" "session-1" "did:agent" none)
   , processControlInput "process_control_cross_session_denied"
-      "cancel_process" "cross_session"
+      "process:cancel" "cross_session"
       (scopeWire "request-2" "session-2" "did:agent" (some "did:requester")) (same "request-1")
   , processControlInput "process_control_cross_agent_denied"
-      "wait_process" "cross_agent"
+      "process:wait" "cross_agent"
       (scopeWire "request-2" "session-1" "did:other" (some "did:requester")) (same "request-1")
   , processControlInput "process_control_cross_requester_denied"
-      "list_processes" "cross_requester"
+      "process:list" "cross_requester"
       (scopeWire "request-2" "session-1" "did:agent" (some "did:other")) (same "request-1") ]
 
 @[conformance_family]
@@ -907,11 +907,11 @@ structure WaitBoundaryOutput where
   deriving ToJson
 
 def waitBoundaryInputs : List WaitInput :=
-  [ { name := "wait_timeout_preserves_running_process", action := "wait_process"
+  [ { name := "wait_timeout_preserves_running_process", action := "process:wait"
       boundary := "waitTimeout" }
-  , { name := "caller_interrupt_preserves_running_process", action := "wait_process"
+  , { name := "caller_interrupt_preserves_running_process", action := "process:wait"
       boundary := "callerInterrupted" }
-  , { name := "caller_deadline_preserves_running_process", action := "wait_process"
+  , { name := "caller_deadline_preserves_running_process", action := "process:wait"
       boundary := "callerDeadline" } ]
 
 /-- A wait on a running background process ends at its own timeout, at the
@@ -1093,8 +1093,8 @@ example : (r6BackgroundingCases.filterMap (fun c =>
                 , "caller_deadline_times_out_wait_call_preserves_background_process" ]
     then some (c.name, c.group, c.action, c.preLiveCount, c.result, c.reason, c.errorCode)
     else none) ==
-    [ ("background_tool_budget_count_7_admits_spawn", "budget", "spawn_process", 7, none, none, none)
-    , ("background_tool_budget_count_8_rejects_spawn", "budget", "spawn_process", 8, none, none,
+    [ ("background_tool_budget_count_7_admits_spawn", "budget", "process:spawn", 7, none, none, none)
+    , ("background_tool_budget_count_8_rejects_spawn", "budget", "process:spawn", 8, none, none,
         some "background_tool_budget_exceeded")
     , ("tool_kind_background_mode_executes", "native_lifecycle", "background", 1, none, none, none)
     , ("tool_kind_bridge_complete_persists_result", "native_lifecycle", "complete", 1, some "done",
@@ -1123,7 +1123,7 @@ example : (r6BackgroundingCases.filterMap (fun c =>
         "project_acknowledgement_after_restart", 1, some "attempted=1,acknowledged=1",
         some "atomic_ack_projection", none)
     , ("caller_deadline_times_out_wait_call_preserves_background_process", "wait_dispatch_boundary",
-        "wait_process", 1, some "running", some ("caller_deadline_exceeded" : String),
+        "process:wait", 1, some "running", some ("caller_deadline_exceeded" : String),
         (none : Option String)) ]) = true := by
   native_decide
 

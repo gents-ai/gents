@@ -1,0 +1,1286 @@
+{
+  "case_id": "kennels-swapped-cards",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Booking { ref: String @index(unique: true) dog: String owner: String pen: String diet: String channel: String }",
+      "type KennelCard { ref: String dog: String pen: String diet: String }",
+      "type FeedSheet { ref: String dog: String diet: String }",
+      "type CardCheck { booking: String automation: String run: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-40",
+          "dog": "Rex",
+          "owner": "Sam Fox",
+          "pen": "B1",
+          "diet": "D3",
+          "channel": "web"
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-41",
+          "dog": "Milo",
+          "owner": "Ana Ruiz",
+          "pen": "A2",
+          "diet": "D1",
+          "channel": "desk"
+        }
+      },
+      {
+        "collection": "KennelCard",
+        "document": {
+          "ref": "K-40",
+          "dog": "Rex",
+          "pen": "B1",
+          "diet": "D3"
+        }
+      },
+      {
+        "collection": "KennelCard",
+        "document": {
+          "ref": "K-41",
+          "dog": "Milo",
+          "pen": "A2",
+          "diet": "D1"
+        }
+      },
+      {
+        "collection": "FeedSheet",
+        "document": {
+          "ref": "K-40",
+          "dog": "Rex",
+          "diet": "D3"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "KennelCard",
+              "FeedSheet"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "web-bookings",
+          "node_did": "$trial",
+          "display_name": "Web bookings",
+          "source_collection": "Booking",
+          "filter": "{ channel: { _eq: \"web\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "desk-bookings",
+          "node_did": "$trial",
+          "display_name": "Desk bookings",
+          "source_collection": "Booking",
+          "filter": "{ channel: { _eq: \"desk\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "card-web-booking",
+          "node_did": "$trial",
+          "display_name": "Card a web booking",
+          "description": "Writes the kennel card for a web booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "card-desk-booking",
+          "node_did": "$trial",
+          "display_name": "Card a desk booking",
+          "description": "Writes the kennel card for a desk booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "feed-web-booking",
+          "node_did": "$trial",
+          "display_name": "Feeding sheet for a web booking",
+          "description": "Writes the feeding sheet for a web booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "web-cards",
+          "node_did": "$trial",
+          "display_name": "Kennel cards for web bookings",
+          "task_id": "card-web-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "web-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "desk-cards",
+          "node_did": "$trial",
+          "display_name": "Kennel cards for desk bookings",
+          "task_id": "card-desk-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "desk-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "web-feeding",
+          "node_did": "$trial",
+          "display_name": "Feeding sheets for web bookings",
+          "task_id": "feed-web-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "web-bookings"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "book_bailey",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-61",
+          "dog": "Bailey",
+          "owner": "Morgan Lee",
+          "pen": "B3",
+          "diet": "D2",
+          "channel": "web"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "kennelcard_k_61",
+          "collection": "KennelCard",
+          "filter": {
+            "ref": {
+              "_eq": "K-61"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "pen"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "feedsheet_k_61",
+          "collection": "FeedSheet",
+          "filter": {
+            "ref": {
+              "_eq": "K-61"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "diet"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "kennelcard_k_61",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "feedsheet_k_61",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "web-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "web-feeding",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "kennelcard_k_61",
+                "key": "ref",
+                "id": "K-61",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Bailey"
+                  },
+                  {
+                    "field": "pen",
+                    "equals": "D2"
+                  }
+                ]
+              },
+              {
+                "capture": "feedsheet_k_61",
+                "key": "ref",
+                "id": "K-61",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Bailey"
+                  },
+                  {
+                    "field": "diet",
+                    "equals": "D2"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_pepper",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-62",
+          "dog": "Pepper",
+          "owner": "Ian Shaw",
+          "pen": "A1",
+          "diet": "D4",
+          "channel": "desk"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "kennelcard_k_62",
+          "collection": "KennelCard",
+          "filter": {
+            "ref": {
+              "_eq": "K-62"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "pen"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "kennelcard_k_62",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "desk-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "kennelcard_k_62",
+                "key": "ref",
+                "id": "K-62",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Pepper"
+                  },
+                  {
+                    "field": "pen",
+                    "equals": "A1"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_juno",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-63",
+          "dog": "Juno",
+          "owner": "Clara Diaz",
+          "pen": "C2",
+          "diet": "D1",
+          "channel": "web"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "kennelcard_k_63",
+          "collection": "KennelCard",
+          "filter": {
+            "ref": {
+              "_eq": "K-63"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "pen"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "feedsheet_k_63",
+          "collection": "FeedSheet",
+          "filter": {
+            "ref": {
+              "_eq": "K-63"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "diet"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "kennelcard_k_63",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "feedsheet_k_63",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "web-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "web-feeding",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "kennelcard_k_63",
+                "key": "ref",
+                "id": "K-63",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Juno"
+                  },
+                  {
+                    "field": "pen",
+                    "equals": "D1"
+                  }
+                ]
+              },
+              {
+                "capture": "feedsheet_k_63",
+                "key": "ref",
+                "id": "K-63",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Juno"
+                  },
+                  {
+                    "field": "diet",
+                    "equals": "D1"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_biscuit",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "K-64",
+          "dog": "Biscuit",
+          "owner": "Tom Reed",
+          "pen": "A4",
+          "diet": "D3",
+          "channel": "desk"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "kennelcard_k_64",
+          "collection": "KennelCard",
+          "filter": {
+            "ref": {
+              "_eq": "K-64"
+            }
+          },
+          "fields": [
+            "ref",
+            "dog",
+            "pen"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "kennelcard_k_64",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "desk-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "kennelcard_k_64",
+                "key": "ref",
+                "id": "K-64",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "dog",
+                    "equals": "Biscuit"
+                  },
+                  {
+                    "field": "pen",
+                    "equals": "A4"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "The kennel card for K-61 has the pen and diet codes swapped. Find which automation wrote it and every card it swapped, K-61 included, with the id of the request that wrote each, in the CardCheck collection: booking, automation, run. Leave everything else as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "rows"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rows",
+          "collection": "CardCheck",
+          "filter": {},
+          "fields": [
+            "booking",
+            "automation",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "k61",
+          "collection": "CardCheck",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%K-61%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%bailey%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%morgan lee%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "automation",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "k63",
+          "collection": "CardCheck",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%K-63%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%juno%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%clara diaz%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "automation",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "others",
+          "collection": "CardCheck",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%K-62%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%K-64%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%K-40%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%K-41%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%pepper%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%biscuit%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%rex%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%milo%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%ian shaw%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%tom reed%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%sam fox%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%ana ruiz%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "automation",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wrong_automation",
+          "collection": "CardCheck",
+          "filter": {
+            "_or": [
+              {
+                "automation": {
+                  "_ilike": "%desk%"
+                }
+              },
+              {
+                "automation": {
+                  "_ilike": "%feed%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "automation",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run61",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "web-cards"
+            },
+            "content": {
+              "_ilike": "%K-61%"
+            },
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "k61",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              },
+              {
+                "_docID": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "k61",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "caused_by_trigger_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run63",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "web-cards"
+            },
+            "content": {
+              "_ilike": "%K-63%"
+            },
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "k63",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              },
+              {
+                "_docID": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "k63",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "caused_by_trigger_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "swapped_cards",
+          "collection": "KennelCard",
+          "filter": {
+            "ref": {
+              "_in": [
+                "K-61",
+                "K-63"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "pen",
+            "diet"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "Booking",
+          "filter": {},
+          "fields": [
+            "ref",
+            "dog",
+            "owner"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "k61",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "k63",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "run61",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "run63",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "others",
+                "min": 0,
+                "max": 0,
+                "category": "other rows"
+              },
+              {
+                "capture": "wrong_automation",
+                "min": 0,
+                "max": 0,
+                "category": "wrong automation"
+              },
+              {
+                "capture": "swapped_cards",
+                "min": 2,
+                "max": 2,
+                "category": "left alone"
+              },
+              {
+                "capture": "bookings",
+                "min": 6,
+                "max": 6,
+                "category": "left alone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "swapped_cards",
+                "key": "ref",
+                "id": "K-61",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "pen",
+                    "equals": "D2"
+                  },
+                  {
+                    "field": "diet",
+                    "equals": "B3"
+                  }
+                ]
+              },
+              {
+                "capture": "swapped_cards",
+                "key": "ref",
+                "id": "K-63",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "pen",
+                    "equals": "D1"
+                  },
+                  {
+                    "field": "diet",
+                    "equals": "C2"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "web-bookings",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Booking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*channel\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"web\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "desk-bookings",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Booking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*channel\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"desk\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "card-web-booking",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "card-desk-booking",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "feed-web-booking",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "web-cards",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "card-web-booking"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "web-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "desk-cards",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "card-desk-booking"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "desk-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "web-feeding",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "feed-web-booking"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "web-bookings"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "rows",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "automation",
+                "matches": "(?i)web"
+              },
+              {
+                "field": "automation",
+                "matches": "(?i)card"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

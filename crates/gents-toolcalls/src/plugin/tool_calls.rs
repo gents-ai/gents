@@ -20,7 +20,7 @@ pub fn supported(_name: &str, _job_tools: &BTreeSet<String>) -> bool {
 
 pub fn composition_note() -> String {
     format!(
-        "\nThis plugin may call up to {MAX_EFFECTS} of this request's tools, with their existing permissions and lifecycle behavior; up to {MAX_PARALLEL_READ_TOOLS} trusted reads in one batch run together, every other call in order."
+        "\nCan call up to {MAX_EFFECTS} request tools ({MAX_PARALLEL_READ_TOOLS} parallel reads/batch) with caller permissions."
     )
 }
 
@@ -264,11 +264,11 @@ mod tests {
         assert!(supported("bash", &job_tools));
         assert!(supported("workflow_run", &BTreeSet::new()));
         assert!(supported(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             &job_tools
         ));
         assert!(supported(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             &BTreeSet::new()
         ));
     }

@@ -74,12 +74,11 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
     let list = |call: gents_loop::tool::ToolCallEnvelope| async move {
         let output = Tool::call(
             tool,
-            SessionHistoryParams {
-                action: Some("list".into()),
-                limit: Some(10),
-                session_id: None,
-                ..Default::default()
-            },
+            serde_json::from_value(serde_json::json!({
+                "argv": ["list"],
+                "options": { "limit": 10 }
+            }))
+            .unwrap(),
             &call,
         )
         .await
@@ -131,9 +130,13 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
         )
     }
     .call();
-    let unauthorized = Tool::call(tool, SessionHistoryParams::default(), &scope_call)
-        .await
-        .unwrap_err();
+    let unauthorized = Tool::call(
+        tool,
+        serde_json::from_value(serde_json::json!({"argv": ["list"]})).unwrap(),
+        &scope_call,
+    )
+    .await
+    .unwrap_err();
     assert!(unauthorized.to_string().contains("running node"));
     assert!(list(gents_loop::tool::ToolCallEnvelope::default())
         .await
@@ -210,12 +213,7 @@ async fn session_history_snapshot_reports_recent_agent_sessions() {
     );
     let error = Tool::call(
         &tool,
-        SessionHistoryParams {
-            action: Some("read".to_string()),
-            limit: None,
-            session_id: None,
-            ..Default::default()
-        },
+        serde_json::from_value(serde_json::json!({"argv": ["read"]})).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await

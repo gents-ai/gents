@@ -2,7 +2,10 @@ use serde_json::{json, Value};
 
 use crate::checks::{failure_feedback, CheckRegistry};
 use crate::runner::executor::{StageEvidence, TrialEvidence};
-use crate::{classify, EvidenceClass, OutcomeKind, ProviderReason};
+use crate::{
+    case_trial_score, classify, latest_verdicts, CaseTrialScore, EvidenceClass, OutcomeKind,
+    ProviderReason, VerdictView,
+};
 use gents_documents::{EvalCase, EvalCheckRef, EvalStage, EvalTier};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +67,31 @@ pub fn grade(
         }
     }
     rows
+}
+
+/// What a trial graded into `rows` scores on `case`, as its report counts it.
+pub fn trial_score(case: &EvalCase, rows: &[VerdictRow]) -> CaseTrialScore {
+    let views = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            Some(VerdictView {
+                verdict_id: index.to_string(),
+                stage_index: case
+                    .stages
+                    .iter()
+                    .position(|stage| stage.stage_id == row.stage_id)?,
+                check: row.check.clone(),
+                tier: row.tier,
+                kind: row.kind,
+                provider_reason: row.provider_reason,
+                score_bp: row.score_bp,
+                weight: row.weight,
+                regrade_of: None,
+            })
+        })
+        .collect();
+    case_trial_score(case.reducer, &latest_verdicts(views))
 }
 
 /// A stage that ended in `kind` must not read as a pass: a passing class with
@@ -177,10 +205,7 @@ mod tests {
     use crate::runner::attempt_retryable;
     use crate::runner::projection::completion;
     use crate::runner::scripted::ScriptedExecutor;
-    use crate::{
-        case_trial_score, classify, CaseTrialScore, EvidenceClass, OutcomeKind, ProviderReason,
-        VerdictView,
-    };
+    use crate::{classify, CaseTrialScore, EvidenceClass, OutcomeKind, ProviderReason};
     use gents_documents::{EvalReducer, EvalSplit};
 
     fn case(stages: &[(&str, &[(&str, Value)])]) -> EvalCase {
@@ -214,23 +239,6 @@ mod tests {
                 .collect(),
             goal: Default::default(),
         }
-    }
-
-    fn views(rows: &[VerdictRow]) -> Vec<VerdictView> {
-        rows.iter()
-            .enumerate()
-            .map(|(index, row)| VerdictView {
-                verdict_id: index.to_string(),
-                stage_index: index,
-                check: row.check.clone(),
-                tier: row.tier,
-                kind: row.kind,
-                provider_reason: row.provider_reason,
-                score_bp: row.score_bp,
-                weight: row.weight,
-                regrade_of: None,
-            })
-            .collect()
     }
 
     #[test]
@@ -396,10 +404,7 @@ mod tests {
             assert_eq!(row.raw["reason_code"], "no_evidence");
             assert_eq!(row.feedback, None);
         }
-        assert_eq!(
-            case_trial_score(EvalReducer::WeightedMean, &views(&rows)),
-            CaseTrialScore::NotEvidence
-        );
+        assert_eq!(trial_score(&case, &rows), CaseTrialScore::NotEvidence);
         assert!(attempt_retryable(&completion(&case, &evidence)));
     }
 

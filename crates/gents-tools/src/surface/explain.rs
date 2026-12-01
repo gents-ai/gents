@@ -1,5 +1,6 @@
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, META_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
+    SESSION_HISTORY_TOOL_NAME,
 };
 use rapidhash::RapidHashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,6 +89,7 @@ impl ToolSurfaceExplanation {
             && tool_names.iter().any(|name| {
                 name == CONTEXT_BUDGET_TOOL_NAME
                     || name == SESSION_HISTORY_TOOL_NAME
+                    || name == MEMORY_TOOL_NAME
                     || name == DEFRA_QUERY_TOOL_NAME
             })
         {
@@ -108,7 +110,7 @@ impl ToolSurfaceExplanation {
         if !inert.is_empty() {
             builder.warn(
                 "hidden_tool_names_inactive",
-                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, config, load_skill, spawn_process), or script is not on this surface"),
+                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, config, load_skill, process), or script is not on this surface"),
             );
         }
         builder.finish(
@@ -319,27 +321,13 @@ fn explain_goals(
     surface: &ToolSurface,
     builder: &mut ExplanationBuilder,
 ) {
-    for name in [
-        gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-    ] {
-        if surface.includes_goal_tools() {
-            builder.include_many("goal", [name.to_string()]);
-        } else if config.goal_tools_requested() {
-            builder.unavailable("goal", name);
-        } else {
-            builder.exclude("goal", name);
-        }
-    }
-    if surface.includes_goal_creation() {
-        builder.include_many(
-            "goal",
-            [gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME.to_string()],
-        );
-    } else if config.goal_creation_requested() {
-        builder.unavailable("goal", gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME);
+    let name = gents_protocol::goal_names::GOAL_TOOL_NAME;
+    if surface.includes_goal_tools() {
+        builder.include_many("goal", [name.to_string()]);
+    } else if config.goal_tools_requested() {
+        builder.unavailable("goal", name);
     } else {
-        builder.exclude("goal", gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME);
+        builder.exclude("goal", name);
     }
 }
 
@@ -357,13 +345,12 @@ fn explain_agents(
         return;
     }
     if config.agent_tools().agent_new_enabled() {
-        builder.unavailable("agent", gents_protocol::tool_names::AGENT_NEW_TOOL_NAME);
         builder.warn(
             "agent_targets_unavailable",
-            "agent_new is configured, but every local target's agent is inactive.",
+            "agent new is configured, but every local target's agent is inactive.",
         );
-    } else {
-        builder.exclude("agent", gents_protocol::tool_names::AGENT_NEW_TOOL_NAME);
+    } else if !surface.agent_tools.tools_enabled() {
+        builder.exclude("agent", gents_protocol::tool_names::AGENT_TOOL_NAME);
     }
 }
 
@@ -376,9 +363,15 @@ fn explain_background(
     if !included.is_empty() {
         builder.include_many("background_process", included);
     } else if config.background_tools().tools_enabled() {
-        builder.unavailable("background_process", "spawn_process");
+        builder.unavailable(
+            "background_process",
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        );
     } else {
-        builder.exclude("background_process", "spawn_process");
+        builder.exclude(
+            "background_process",
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        );
     }
 }
 
@@ -412,6 +405,11 @@ fn explain_builtin_reads(
         builder.include_many("built_in_read", [SESSION_HISTORY_TOOL_NAME.to_string()]);
     } else {
         builder.exclude("built_in_read", SESSION_HISTORY_TOOL_NAME);
+    }
+    if surface.enable_memory_tool {
+        builder.include_many("built_in_read", [MEMORY_TOOL_NAME.to_string()]);
+    } else {
+        builder.exclude("built_in_read", MEMORY_TOOL_NAME);
     }
 
     if surface.enable_defra_query {
@@ -481,6 +479,7 @@ fn policy_summary(policy: &ToolPolicySurface) -> BTreeMap<String, Vec<String>> {
         [
             (policy.context_budget, CONTEXT_BUDGET_TOOL_NAME),
             (policy.session_history, SESSION_HISTORY_TOOL_NAME),
+            (policy.memory, MEMORY_TOOL_NAME),
             (policy.include_defra_query(), DEFRA_QUERY_TOOL_NAME),
         ]
         .into_iter()

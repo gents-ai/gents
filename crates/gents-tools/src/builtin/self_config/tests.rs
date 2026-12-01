@@ -738,6 +738,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
     SelfConfigToolConfig {
         enabled: true,
         agent_did: "beh-test".to_string(),
+        memory_enabled: false,
         categories: categories.iter().map(|c| c.to_string()).collect(),
         no_lockout: false,
         preview: false,
@@ -973,7 +974,7 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
         added: Vec::new(),
         removed: Vec::new(),
         waiting: vec![crate::tools_rebinding::WaitingItem {
-            name: "agent_new".into(),
+            name: "agent".into(),
             reason: "agent disabled".into(),
         }],
     };
@@ -983,5 +984,136 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
             && waiting_effect.contains("do not end your reply")
             && !waiting_effect.contains("your next turn"),
         "{waiting_effect}"
+    );
+}
+
+#[tokio::test]
+async fn config_lists_emit_acp_scope_note_only_when_empty() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-acp-scope-note").await;
+    let mut cfg = config(&[
+        "node",
+        "agent",
+        "tools",
+        "profile",
+        "backend",
+        "automation",
+        "mcp_service",
+        "policy",
+    ]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let call_list = |resource: &'static str| async move {
+        let raw = tool
+            .call(
+                json!({"argv": [resource, "list"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{resource} list failed: {error}"));
+        serde_json::from_str::<Value>(&raw)
+            .unwrap_or_else(|error| panic!("{resource} list invalid json ({error}): {raw}"))
+    };
+
+    for empty_resource in [
+        "task",
+        "trigger",
+        "schedule",
+        "event-source",
+        "execution",
+        "mcp-service",
+        "skill",
+    ] {
+        let output = call_list(empty_resource).await;
+        assert_eq!(output["page"]["total"], 0, "{empty_resource}: {output}");
+        assert_eq!(
+            output["items"].as_array().map(Vec::len),
+            Some(0),
+            "{empty_resource}: {output}"
+        );
+        let scope_note = output["scope_note"].as_str().unwrap_or_else(|| {
+            panic!("{empty_resource} empty list must emit scope_note: {output}")
+        });
+        assert_eq!(scope_note, command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE);
+        assert!(
+            scope_note.contains("ACP")
+                && scope_note.contains("DID")
+                && scope_note.contains(r#"config ["help","policy"]"#)
+                && !scope_note.contains("CLI")
+                && !scope_note.contains("gents "),
+            "{empty_resource} unexpected scope_note: {scope_note}"
+        );
+    }
+
+    for populated_resource in ["agent", "profile", "context"] {
+        let output = call_list(populated_resource).await;
+        assert!(
+            output["page"]["total"].as_u64().unwrap_or(0) > 0,
+            "{populated_resource} should be populated: {output}"
+        );
+        assert!(
+            output.get("scope_note").is_none(),
+            "{populated_resource} non-empty list must omit scope_note: {output}"
+        );
+    }
+
+    // A managed agent with collection-read NAC permission but no ACP read grant
+    // on User-owned agents sees an empty agent list accompanied by scope_note.
+    let guest_binding =
+        gents_store::identity::provision_agent_identity(agent_home.node_identity.as_ref())
+            .expect("provision guest binding");
+    let guest = gents_store::identity::resolve_agent_identity(
+        agent_home.node_identity.as_ref(),
+        &guest_binding,
+    )
+    .expect("resolve guest managed agent identity");
+    let guest_did = identity::Did::new(guest.did()).expect("guest did");
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::CollectionGet,
+    ] {
+        agent_home
+            .user_access
+            .grant_node_permission(&guest_did, permission)
+            .await
+            .expect("grant guest read permission");
+    }
+    let mut guest_cfg = config(&["node", "agent"]);
+    guest_cfg.agent_did = guest.did().to_owned();
+    let guest_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        guest,
+        agent_home.node_identity.clone(),
+        &guest_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build guest self-config tool");
+    let guest_agents_raw = guest_tools[0]
+        .call(
+            json!({"argv": ["agent", "list"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("guest agent list");
+    let guest_agents: Value = serde_json::from_str(&guest_agents_raw).expect("guest agents json");
+    assert_eq!(guest_agents["page"]["total"], 0, "{guest_agents}");
+    assert_eq!(
+        guest_agents["scope_note"].as_str(),
+        Some(command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE),
+        "{guest_agents}"
     );
 }
