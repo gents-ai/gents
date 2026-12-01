@@ -140,13 +140,29 @@ pub(crate) struct InitArgs {
     #[arg(long, value_enum, hide = true, conflicts_with = "identity_only")]
     pub(crate) document_acp: Option<DocumentAcpArg>,
     /// Host Vera on this loopback port, or connect through it when --vera-anchor is given.
-    #[arg(long, conflicts_with = "identity_only")]
+    #[arg(long, conflicts_with_all = ["identity_only", "vera_rpc_urls"])]
     pub(crate) vera_rpc_port: Option<std::num::NonZeroU16>,
+    /// Connect to one or more external standalone Vera JSON-RPC endpoints (repeatable or comma-delimited).
+    #[arg(
+        long = "vera-rpc-url",
+        value_delimiter = ',',
+        value_parser = parse_vera_rpc_url_arg,
+        conflicts_with_all = ["identity_only", "vera_rpc_port"],
+        value_name = "URL"
+    )]
+    pub(crate) vera_rpc_urls: Vec<String>,
+    /// JSON trust root (`{"chain_id", "consensus_key"}`) for bootstrapping the single fleet host onto an external Vera cluster (join additional hosts as followers with --vera-anchor).
+    #[arg(
+        long,
+        requires = "vera_rpc_urls",
+        conflicts_with_all = ["vera_anchor", "create_transport_group", "vera_rpc_port", "identity_only"],
+        value_name = "FILE"
+    )]
+    pub(crate) vera_cluster_trust: Option<std::path::PathBuf>,
     /// JSON deployment anchor copied from the trusted host. Only used for a fresh follower home.
     #[arg(
         long,
-        requires = "vera_rpc_port",
-        conflicts_with = "create_transport_group",
+        conflicts_with_all = ["create_transport_group", "identity_only"],
         value_name = "FILE"
     )]
     pub(crate) vera_anchor: Option<std::path::PathBuf>,
@@ -277,6 +293,10 @@ impl InitArgs {
         self.backend_preset
             .and_then(BackendPresetArg::default_model_name)
     }
+}
+
+fn parse_vera_rpc_url_arg(raw: &str) -> Result<String, String> {
+    gents_store::local::document_acp::parse_rpc_url(raw).map_err(|error| error.to_string())
 }
 
 #[derive(clap::Args)]

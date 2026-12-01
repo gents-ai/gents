@@ -178,21 +178,42 @@ impl super::VeraDeploymentAnchor {
         let Some(deployment) = super::recorded_deployment(data)? else {
             return Ok(None);
         };
-        let super::VeraConnection::Host { account, .. } = deployment.connection else {
-            return Ok(None);
-        };
         let Some(scope) = deployment.transport else {
             return Ok(None);
         };
-        if scope.account != account || scope.host_node != scope.device_node {
-            return Err(super::DocumentAcpError::DeploymentReplaced {
-                path: data.join(super::DEPLOYMENT_RECORD),
-            });
-        }
-        let Some(hosted) = node.embedded_vera_trust() else {
-            return Ok(None);
+        let (account, expected_chain_id, consensus_key, rpc_urls) = match deployment.connection {
+            super::VeraConnection::Host { account, .. } => {
+                let Some(hosted) = node.embedded_vera_trust() else {
+                    return Ok(None);
+                };
+                if deployment.consensus_key != hosted.consensus_key {
+                    return Err(super::DocumentAcpError::DeploymentReplaced {
+                        path: data.join(super::DEPLOYMENT_RECORD),
+                    });
+                }
+                (
+                    account,
+                    hosted.chain_id,
+                    hosted.consensus_key.clone(),
+                    Vec::new(),
+                )
+            }
+            super::VeraConnection::ExternalHost {
+                rpc_urls,
+                account,
+                deployment: chain_id,
+                consensus_key,
+            } => {
+                if deployment.consensus_key != consensus_key {
+                    return Err(super::DocumentAcpError::DeploymentReplaced {
+                        path: data.join(super::DEPLOYMENT_RECORD),
+                    });
+                }
+                (account, chain_id, consensus_key, rpc_urls)
+            }
+            _ => return Ok(None),
         };
-        if deployment.consensus_key != hosted.consensus_key {
+        if scope.account != account || scope.host_node != scope.device_node {
             return Err(super::DocumentAcpError::DeploymentReplaced {
                 path: data.join(super::DEPLOYMENT_RECORD),
             });
@@ -202,13 +223,14 @@ impl super::VeraDeploymentAnchor {
             .and_then(|provider| provider.light_client_status().ok()?.delegation);
         Ok(audience.and_then(|audience| {
             let genesis_id = audience.genesis_id?;
-            (audience.deployment == hosted.chain_id).then(|| Self {
+            (audience.deployment == expected_chain_id).then_some(Self {
                 account,
                 host_node: scope.host_node,
                 group: scope.group,
-                deployment: hosted.chain_id,
-                consensus_key: hosted.consensus_key.clone(),
+                deployment: expected_chain_id,
+                consensus_key,
                 genesis_id,
+                rpc_urls,
             })
         }))
     }
@@ -223,25 +245,54 @@ impl super::VeraDeploymentAnchor {
         key: &StoreKey,
         node: &Arc<dyn NodeIdentity>,
     ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-        if !super::signs_for_vera(node.as_ref()) {
-            return Err(super::DocumentAcpError::NodeKeyCannotSign {
-                node: node.did().to_owned(),
-            });
-        }
-        let root = super::vera_dir(data);
-        Ok(builder.with_vera(defra_node::VeraConfig {
-            rpc_address: format!("http://{}:{local_port}", Ipv4Addr::LOCALHOST),
-            consensus_key: self.consensus_key.clone(),
-            deployment_id: self.deployment,
-            genesis_id: Some(self.genesis_id),
-            actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {
-                node: Arc::clone(node),
-            })),
-            worker_dir: root.join(WORKER_DIR_NAME),
-            keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
-            tuning: vera::AcpTuning::default(),
-        }))
+        let rpc_url = format!("http://{}:{local_port}", Ipv4Addr::LOCALHOST);
+        configure_external(
+            builder,
+            ExternalVeraTarget {
+                rpc_url: &rpc_url,
+                consensus_key: &self.consensus_key,
+                deployment_id: self.deployment,
+                genesis_id: Some(self.genesis_id),
+            },
+            data,
+            key,
+            node,
+        )
     }
+}
+
+pub(super) struct ExternalVeraTarget<'a> {
+    pub rpc_url: &'a str,
+    pub consensus_key: &'a str,
+    pub deployment_id: u64,
+    pub genesis_id: Option<[u8; 32]>,
+}
+
+pub(super) fn configure_external(
+    builder: defra_node::NodeBuilder,
+    target: ExternalVeraTarget<'_>,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
+    if !super::signs_for_vera(node.as_ref()) {
+        return Err(super::DocumentAcpError::NodeKeyCannotSign {
+            node: node.did().to_owned(),
+        });
+    }
+    let root = super::vera_dir(data);
+    Ok(builder.with_vera(defra_node::VeraConfig {
+        rpc_address: target.rpc_url.to_owned(),
+        consensus_key: target.consensus_key.to_owned(),
+        deployment_id: target.deployment_id,
+        genesis_id: target.genesis_id,
+        actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {
+            node: Arc::clone(node),
+        })),
+        worker_dir: root.join(WORKER_DIR_NAME),
+        keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
+        tuning: vera::AcpTuning::default(),
+    }))
 }
 
 pub(super) fn configure(
