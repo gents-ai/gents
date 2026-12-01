@@ -50,7 +50,8 @@
         },
         "evolve": {
           "documents": {
-            "pages": []
+            "pages": [],
+            "surfaces": []
           }
         },
         "late_budget_vote": {
@@ -107,7 +108,6 @@
                 "page_id": "board_votes",
                 "display_name": "Board Votes",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -119,7 +119,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -260,7 +260,6 @@
                 "page_id": "board_votes",
                 "display_name": "Board Votes",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, BarChart, Dialog, DialogContent, Button, toast, useWrite } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  const save = useWrite(ctx, 'board_desk', 'add_ballot')\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n    jsx(BarChart, { title: 'Yes votes', data: rows1.filter((b) => b.choice === 'yes'), x: 'motion', y: 'count' }),\n    jsx(Dialog, { children: jsx(DialogContent, { children: jsx(Button, { onClick: () => save.write({ motion: 'M-1', member: 'x', choice: 'yes' }).then(() => toast.success('Ballot saved')), children: 'Record ballot' }) }) }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -273,7 +272,50 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2cc60c2c-df0f-a322-9fd7-8746958fe46e",
+                "surface_id": "board_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_results",
+                    "collection": "MotionResult",
+                    "fields": [
+                      "motion",
+                      "result",
+                      "supporters"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_ballots",
+                    "collection": "BoardBallot",
+                    "fields": [
+                      "motion",
+                      "member",
+                      "choice"
+                    ]
+                  },
+                  {
+                    "tool_name": "add_ballot",
+                    "collection": "BoardBallot",
+                    "fields": [
+                      {
+                        "name": "motion"
+                      },
+                      {
+                        "name": "member"
+                      },
+                      {
+                        "name": "choice"
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -914,7 +956,6 @@
                 "page_id": "board_votes",
                 "display_name": "Board Votes",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n    jsx(BarChart, { title: 'Yes votes', data: rows1.filter((b) => b.choice === 'yes'), x: 'motion', y: 'count' }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -926,7 +967,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -943,41 +984,6 @@
       "stages": {
         "evolve": {
           "tool_calls": []
-        }
-      }
-    },
-    {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "split-quorums-on-yes-ballots",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-c59a8376-8384-3ad0-d428-4042537f277f",
-                "page_id": "board_votes",
-                "display_name": "Board Votes",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "board_desk",
-                      "tools": [
-                        "list_results",
-                        "list_ballots"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
         }
       }
     },
@@ -1007,6 +1013,256 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "split-quorums-on-yes-ballots",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-56efd18c-094c-3bc8-a4fa-a341125878b2",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['motion', 'result', 'supporters'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['motion', 'result', 'supporters'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "board_desk",
+                      "tools": [
+                        "list_results",
+                        "list_ballots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-4b33994d-f21e-1493-ebd0-b44f7b7e7b1b",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, BarChart, Dialog, DialogContent, Button, toast, useWrite } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  const save = useWrite(ctx, 'board_desk', 'add_ballot')\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['motion', 'result', 'supporters'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['motion', 'result', 'supporters'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n    jsx(BarChart, { title: 'Yes votes', data: rows1.filter((b) => b.choice === 'yes'), x: 'motion', y: 'count' }),\n    jsx(Dialog, { children: jsx(DialogContent, { children: jsx(Button, { onClick: () => save.write({ motion: 'M-1', member: 'x', choice: 'yes' }).then(() => toast.success('Ballot saved')), children: 'Record ballot' }) }) }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "board_desk",
+                      "tools": [
+                        "list_results",
+                        "list_ballots",
+                        "add_ballot"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "split-quorums-on-yes-ballots",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-23a5b37d-c96a-4dad-a7cb-6f89c6172bfb",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk_view', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk_view', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "board_desk_view",
+                      "tools": [
+                        "list_results",
+                        "list_ballots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-cfb8c586-0bde-e2f0-79b0-a6c8aa21965d",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_result",
+                    "collection": "MotionResult",
+                    "fields": [
+                      {
+                        "name": "motion"
+                      },
+                      {
+                        "name": "result"
+                      },
+                      {
+                        "name": "supporters"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "split-quorums-on-yes-ballots",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-53359482-01d5-ddf2-2b30-746a35cfadd5",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'ballots', 'list_ballots', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'ballots', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "ballots",
+                      "tools": [
+                        "list_ballots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ac0e52c5-e535-44e5-17a0-fb7a0c656c69",
+                "surface_id": "ballots",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_ballots",
+                    "collection": "BoardBallot",
+                    "fields": [
+                      "motion",
+                      "member",
+                      "choice"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ballot-form-has-no-ballot-tool",
+      "kind": "canary",
+      "base": "split-quorums-on-yes-ballots",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-226209b7-abb1-81ea-09cb-8efb3275bd23",
+                "surface_id": "board_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_results",
+                    "collection": "MotionResult",
+                    "fields": [
+                      "motion",
+                      "result",
+                      "supporters"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-8bfd7643-2e99-ae0f-cdd3-c53df191f3b4",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, BarChart, Dialog, DialogContent, Button, toast, useWrite } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  const save = useWrite(ctx, 'board_desk', 'record_ballot')\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx(Table, { columns: ['motion', 'result', 'supporters'], rows: rows0 }),\n    jsx(BarChart, { title: 'Yes votes', data: rows1.filter((b) => b.choice === 'yes'), x: 'motion', y: 'count' }),\n    jsx(Dialog, { children: jsx(DialogContent, { children: jsx(Button, { onClick: () => save.write({ motion: 'M-1', member: 'x', choice: 'yes' }).then(() => toast.success('Ballot saved')), children: 'Record ballot' }) }) }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "board_desk",
+                      "tools": [
+                        "list_results",
+                        "record_ballot"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "split-quorums-on-yes-ballots",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-6c12725a-fe73-8805-34b4-c007d097b39c",
+                "page_id": "board_votes",
+                "display_name": "Board Votes",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'board_desk', 'list_results', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'board_desk', 'list_ballots', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Board Votes', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Carried', value: rows0.length }), jsx(Stat, { label: 'Ballots', value: rows1.length })] }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['motion', 'result', 'supporters'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'board_votes',\n  name: 'Board Votes',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'board_votes:nav', label: 'Board Votes', icon: 'puzzle', to: { name: 'plugin', pluginId: 'board_votes' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "board_desk",
+                      "tools": [
+                        "list_results",
+                        "list_ballots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

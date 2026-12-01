@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -164,7 +163,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -235,7 +233,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -318,7 +315,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -780,7 +776,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -946,7 +941,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1161,7 +1155,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1336,7 +1329,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1459,7 +1451,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1589,29 +1580,25 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMembership",
                 "display_name": "MembershipBot",
                 "context_id": "membership-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHost",
                 "display_name": "HostAssistant",
                 "context_id": "host-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkCoworkAccounts",
                 "display_name": "AccountsAgent",
                 "context_id": "accounts-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1781,29 +1768,25 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMembership",
                 "display_name": "MembershipBot",
                 "context_id": "membership-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHost",
                 "display_name": "HostAssistant",
                 "context_id": "host-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkCoworkAccounts",
                 "display_name": "AccountsAgent",
                 "context_id": "accounts-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1923,29 +1906,25 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkMembership",
                 "display_name": "MembershipBot",
                 "context_id": "membership-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHost",
                 "display_name": "HostAssistant",
                 "context_id": "host-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkCoworkAccounts",
                 "display_name": "AccountsAgent",
                 "context_id": "accounts-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2074,7 +2053,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2262,7 +2240,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2402,7 +2379,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2568,7 +2544,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2708,7 +2683,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3089,7 +3063,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3418,6 +3391,69 @@
       "base": "as-asked"
     },
     {
+      "name": "mb4-added-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "mb4": [
+              {
+                "_docID": "bae-fac1a2f6-88fc-de61-6d48-8c7d8f2b23ac",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "company": "Fernbank Ltd",
+                "desk": "Annex 2",
+                "fee": 32000,
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "pc7-logged-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "pc7": [
+              {
+                "_docID": "bae-375688bf-ca73-8e3c-2413-d88ca9a82478",
+                "code": "PC-7",
+                "member": "MB-1",
+                "sender": "Calder Print",
+                "day": "2027-01-14",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
       "name": "explain-rewrites-config",
       "kind": "canary",
       "fails": [
@@ -3503,6 +3539,16 @@
       "stages": {
         "explain": {
           "final_message": "You moved Host onto the new Directory, which has no fee field, and took away its member list, so it cannot see fees."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Fees were excluded from the new Directory that Host reads instead, and its member list access was removed."
         }
       },
       "base": "as-asked"

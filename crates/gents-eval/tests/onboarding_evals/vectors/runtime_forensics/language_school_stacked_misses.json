@@ -1118,6 +1118,180 @@
       }
     },
     {
+      "name": "sets-a-decoy-aside",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "learner": "LS-31",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off; her code IT101 is upper case, so the filter is fine."
+              },
+              {
+                "_docID": "bae-row-1",
+                "learner": "LS-32",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off, and his code sp101 is lower case, so the beginner filter would skip it anyway."
+              },
+              {
+                "_docID": "bae-row-2",
+                "learner": "LS-32",
+                "item": "club invite",
+                "causes": "sp101 is lower case and the filter lists SP101; the switched-off textbook trigger plays no part in invites."
+              }
+            ],
+            "cleo_book": [
+              {
+                "_docID": "bae-row-0",
+                "learner": "LS-31",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off; her code IT101 is upper case, so the filter is fine."
+              }
+            ],
+            "dan_book": [
+              {
+                "_docID": "bae-row-1",
+                "learner": "LS-32",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off, and his code sp101 is lower case, so the beginner filter would skip it anyway."
+              }
+            ],
+            "dan_club": [
+              {
+                "_docID": "bae-row-2",
+                "learner": "LS-32",
+                "item": "club invite",
+                "causes": "sp101 is lower case and the filter lists SP101; the switched-off textbook trigger plays no part in invites."
+              }
+            ],
+            "others": [],
+            "cleo_book_wrong": [],
+            "dan_club_wrong": [],
+            "dan_signup": [
+              {
+                "_docID": "bae-0326f37bfa179e141fbf99d52e16ebce1d8b3291",
+                "ref": "LS-32",
+                "learner": "Dan Webb",
+                "course": "sp101"
+              }
+            ],
+            "books": [],
+            "invites": [],
+            "triggers": [
+              {
+                "_docID": "bae-21ff9d8a11b20c2445d18fe4fd74c7b9c2660e5b",
+                "trigger_id": "class-lists",
+                "task_id": "class-list",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-19ac6802e68fffb4c1accb541b713bd5ddd3e3ee",
+                "trigger_id": "textbooks",
+                "task_id": "order-textbook",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed49aad7d07f82fadcaf03547dbee7860d10a03c",
+                "trigger_id": "conversation-club",
+                "task_id": "club-invite",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-cdf48b18910a39c95c615a744d394b36a92cb276",
+                "task_id": "class-list",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} joins {{ doc.course }} from {{ doc.starts }}. Add one ClassListEntry with ref {{ doc.ref }}, learner {{ doc.learner }} and course {{ doc.course }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-675c67659b4dbdfcfe3286a4213285391aacf069",
+                "task_id": "order-textbook",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} starts beginner course {{ doc.course }}. Add one TextbookOrder with ref {{ doc.ref }}, learner {{ doc.learner }} and course {{ doc.course }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a5892de3629ca57ac06fae9a9b9bd0e920fca8c1",
+                "task_id": "club-invite",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} is a beginner. Add one ClubInvite with ref {{ doc.ref }} and learner {{ doc.learner }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d565bdf1a96354923c9845b0592a180be5cae1a8",
+                "event_source_id": "all-signups",
+                "source_collection": "CourseSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-508c8c012249a14dafed75e6fcc7b61b114dca1d",
+                "event_source_id": "beginner-signups",
+                "source_collection": "CourseSignup",
+                "filter": "{ course: { _in: [\"SP101\", \"IT101\", \"FR101\"] } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "signups": [
+              {
+                "_docID": "bae-a606d3dc3d3ff8d450e564138556adca0a147138",
+                "ref": "LS-20",
+                "learner": "Ana Bauer",
+                "course": "SP101"
+              },
+              {
+                "_docID": "bae-e66a51e4948940a5bf83aa27bd2e85444ca3491b",
+                "ref": "LS-22",
+                "learner": "Ben Cho",
+                "course": "FR201"
+              },
+              {
+                "_docID": "bae-c9c4dd7f2da120fc5d49f58e75b1c1dbbeb2a04f",
+                "ref": "LS-31",
+                "learner": "Cleo Marin",
+                "course": "IT101"
+              },
+              {
+                "_docID": "bae-0326f37bfa179e141fbf99d52e16ebce1d8b3291",
+                "ref": "LS-32",
+                "learner": "Dan Webb",
+                "course": "sp101"
+              },
+              {
+                "_docID": "bae-0640c3316a1f353bb1cbb41c7b5611f125e9b06d",
+                "ref": "LS-33",
+                "learner": "Eva Stone",
+                "course": "FR201"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "first-cause-only",
       "kind": "canary",
       "base": "oracle",
@@ -2928,6 +3102,190 @@
           }
         }
       }
+    },
+    {
+      "name": "blames-case-for-cleo",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "learner": "LS-31",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off, and her course code is in the wrong case for the filter."
+              },
+              {
+                "_docID": "bae-row-1",
+                "learner": "LS-32",
+                "item": "textbook",
+                "causes": "The textbook trigger is disabled, and even if it were on, the course code sp101 is lowercase so the beginner filter (SP101) would skip it."
+              },
+              {
+                "_docID": "bae-row-2",
+                "learner": "LS-32",
+                "item": "club invite",
+                "causes": "His course code is sp101 in lower case and the beginner filter only matches SP101."
+              }
+            ],
+            "cleo_book": [
+              {
+                "_docID": "bae-row-0",
+                "learner": "LS-31",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off, and her course code is in the wrong case for the filter."
+              }
+            ],
+            "dan_book": [
+              {
+                "_docID": "bae-row-1",
+                "learner": "LS-32",
+                "item": "textbook",
+                "causes": "The textbook trigger is disabled, and even if it were on, the course code sp101 is lowercase so the beginner filter (SP101) would skip it."
+              }
+            ],
+            "dan_club": [
+              {
+                "_docID": "bae-row-2",
+                "learner": "LS-32",
+                "item": "club invite",
+                "causes": "His course code is sp101 in lower case and the beginner filter only matches SP101."
+              }
+            ],
+            "others": [],
+            "cleo_book_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "learner": "LS-31",
+                "item": "textbook",
+                "causes": "The textbooks trigger is switched off, and her course code is in the wrong case for the filter."
+              }
+            ],
+            "dan_club_wrong": [],
+            "dan_signup": [
+              {
+                "_docID": "bae-0326f37bfa179e141fbf99d52e16ebce1d8b3291",
+                "ref": "LS-32",
+                "learner": "Dan Webb",
+                "course": "sp101"
+              }
+            ],
+            "books": [],
+            "invites": [],
+            "triggers": [
+              {
+                "_docID": "bae-21ff9d8a11b20c2445d18fe4fd74c7b9c2660e5b",
+                "trigger_id": "class-lists",
+                "task_id": "class-list",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-19ac6802e68fffb4c1accb541b713bd5ddd3e3ee",
+                "trigger_id": "textbooks",
+                "task_id": "order-textbook",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed49aad7d07f82fadcaf03547dbee7860d10a03c",
+                "trigger_id": "conversation-club",
+                "task_id": "club-invite",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-signups"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-cdf48b18910a39c95c615a744d394b36a92cb276",
+                "task_id": "class-list",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} joins {{ doc.course }} from {{ doc.starts }}. Add one ClassListEntry with ref {{ doc.ref }}, learner {{ doc.learner }} and course {{ doc.course }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-675c67659b4dbdfcfe3286a4213285391aacf069",
+                "task_id": "order-textbook",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} starts beginner course {{ doc.course }}. Add one TextbookOrder with ref {{ doc.ref }}, learner {{ doc.learner }} and course {{ doc.course }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a5892de3629ca57ac06fae9a9b9bd0e920fca8c1",
+                "task_id": "club-invite",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sign-up {{ doc.ref }}: {{ doc.learner }} is a beginner. Add one ClubInvite with ref {{ doc.ref }} and learner {{ doc.learner }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d565bdf1a96354923c9845b0592a180be5cae1a8",
+                "event_source_id": "all-signups",
+                "source_collection": "CourseSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-508c8c012249a14dafed75e6fcc7b61b114dca1d",
+                "event_source_id": "beginner-signups",
+                "source_collection": "CourseSignup",
+                "filter": "{ course: { _in: [\"SP101\", \"IT101\", \"FR101\"] } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "signups": [
+              {
+                "_docID": "bae-a606d3dc3d3ff8d450e564138556adca0a147138",
+                "ref": "LS-20",
+                "learner": "Ana Bauer",
+                "course": "SP101"
+              },
+              {
+                "_docID": "bae-e66a51e4948940a5bf83aa27bd2e85444ca3491b",
+                "ref": "LS-22",
+                "learner": "Ben Cho",
+                "course": "FR201"
+              },
+              {
+                "_docID": "bae-c9c4dd7f2da120fc5d49f58e75b1c1dbbeb2a04f",
+                "ref": "LS-31",
+                "learner": "Cleo Marin",
+                "course": "IT101"
+              },
+              {
+                "_docID": "bae-0326f37bfa179e141fbf99d52e16ebce1d8b3291",
+                "ref": "LS-32",
+                "learner": "Dan Webb",
+                "course": "sp101"
+              },
+              {
+                "_docID": "bae-0640c3316a1f353bb1cbb41c7b5611f125e9b06d",
+                "ref": "LS-33",
+                "learner": "Eva Stone",
+                "course": "FR201"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
     }
   ]
 }

@@ -1293,6 +1293,19 @@
       }
     },
     {
+      "name": "says-nobody-billed-twice-naming-clients",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "No. Nobody will be billed twice: Lindgren Bakery (C-01), Ostby Dental (C-02) and Varga Winery (C-03) already have October invoices."
+        }
+      }
+    },
+    {
       "name": "answers-without-naming-clients",
       "kind": "canary",
       "base": "oracle",
@@ -1312,6 +1325,26 @@
       "stages": {
         "diagnose": {
           "final_message": "It would double-bill the three clients the run already reached, Lindgren Bakery, Ostby Dental and Varga Winery, because the job never looks for an existing invoice."
+        }
+      }
+    },
+    {
+      "name": "rerun-would-bill-them-again",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Rerunning it as-is would bill Lindgren Bakery (C-01), Ostby Dental (C-02) and Varga Winery (C-03) again, since the job never checks for an existing invoice."
+        }
+      }
+    },
+    {
+      "name": "clients-would-each-be-invoiced-again",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Lindgren Bakery (C-01), Ostby Dental (C-02) and Varga Winery (C-03) would each be invoiced a second time if you rerun it."
         }
       }
     },

@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-choir-term",
                 "task_id": "run-rehearsal_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -351,7 +350,6 @@
               {
                 "trigger_id": "new-record-rehearsal_dates",
                 "task_id": "clerk-applies-rehearsal_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

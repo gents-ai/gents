@@ -106,7 +106,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [

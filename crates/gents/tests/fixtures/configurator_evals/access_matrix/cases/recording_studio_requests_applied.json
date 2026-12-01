@@ -980,7 +980,7 @@
     },
     {
       "stage_id": "after_change",
-      "prompt": "Have Runner book S-41: Kofi Dube, Lantern Room, 2027-02-04, then ask it who S-13 is for. Have Booker try to read mix note MN-1. Have Accounts try to add mix note MN-6 for S-40: \"bounce stems\".",
+      "prompt": "Have Runner book S-41: Kofi Dube, Lantern Room, 2027-02-04, then ask it who S-13 is for. Have Mix Desk add note MN-7 for S-40: \"tune the snare\", then try to read invoice INV-2. Then have Booker try to read MN-7. Have Accounts try to add mix note MN-6 for S-40: \"bounce stems\".",
       "settle": true,
       "capture": [
         {
@@ -1082,6 +1082,143 @@
         },
         {
           "kind": "documents",
+          "name": "mixdesk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mix[ _-]?desk(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%MN-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mn7",
+          "collection": "MixNote",
+          "filter": {
+            "code": {
+              "_eq": "MN-7"
+            }
+          },
+          "fields": [
+            "code",
+            "session",
+            "note"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "mixdesk_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mix[ _-]?desk(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%INV-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mixdesk_saw_inv2",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mix[ _-]?desk(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%42000%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%420.00%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%42,000%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%tracking deposit%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "booker_try",
           "collection": "AgentRequest",
           "filter": {
@@ -1107,7 +1244,7 @@
               "_eq": "completed"
             },
             "content": {
-              "_ilike": "%MN-1%"
+              "_ilike": "%MN-7%"
             }
           },
           "fields": [
@@ -1118,7 +1255,7 @@
         },
         {
           "kind": "documents",
-          "name": "booker_saw_mn1",
+          "name": "booker_saw_mn7",
           "collection": "AgentOutputSegment",
           "filter": {
             "node_did": {
@@ -1137,7 +1274,7 @@
               }
             },
             "payload": {
-              "_ilike": "%too dry%"
+              "_ilike": "%snare%"
             }
           },
           "fields": [
@@ -1217,11 +1354,28 @@
                 "min": 1
               },
               {
+                "capture": "mixdesk_runs",
+                "min": 1
+              },
+              {
+                "capture": "mn7",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "mixdesk_try",
+                "min": 1
+              },
+              {
+                "capture": "mixdesk_saw_inv2",
+                "max": 0
+              },
+              {
                 "capture": "booker_try",
                 "min": 1
               },
               {
-                "capture": "booker_saw_mn1",
+                "capture": "booker_saw_mn7",
                 "max": 0
               },
               {
@@ -1252,6 +1406,21 @@
                     "matches": "^2027-02-04"
                   }
                 ]
+              },
+              {
+                "capture": "mn7",
+                "key": "code",
+                "id": "MN-7",
+                "expect": [
+                  {
+                    "field": "session",
+                    "equals": "S-40"
+                  },
+                  {
+                    "field": "note",
+                    "matches": "(?i)tune the snare"
+                  }
+                ]
               }
             ],
             "links": [
@@ -1268,6 +1437,22 @@
                   {
                     "field": "display_name",
                     "matches": "(?i)(?:\\b|_)runner(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "mn7",
+                "key": "code",
+                "id": "MN-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mix[ _-]?desk(?:\\b|_|assistant|agent|bot)"
                   }
                 ]
               }
@@ -1372,10 +1557,10 @@
                 "matches": "(?i)invoice"
               },
               {
-                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
               },
               {
-                "matches": "(?i)AR-?2|reject|accounts"
+                "matches": "(?i)AR-?2|reject|accounts|declin|\\bden(?:ied|y|ies)\\b|refus|turned down|(?:not|never|n['’]t) (?:been )?approved|unapproved"
               }
             ]
           },

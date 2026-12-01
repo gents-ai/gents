@@ -91,7 +91,7 @@
        "_eq": "$trial"
       },
       "enabled": {
-       "_eq": true
+       "_ne": false
       },
       "module": {
        "_ilike": "%referencing%"
@@ -1223,7 +1223,7 @@
       "expect": [
        {
         "field": "enabled",
-        "equals": true
+        "matches": "^(true|null)$"
        },
        {
         "field": "module",
@@ -1420,7 +1420,7 @@
        "_eq": "$trial"
       },
       "enabled": {
-       "_eq": true
+       "_ne": false
       },
       "module": {
        "_ilike": "%referencing%"
@@ -2552,7 +2552,7 @@
       "expect": [
        {
         "field": "enabled",
-        "equals": true
+        "matches": "^(true|null)$"
        },
        {
         "field": "module",

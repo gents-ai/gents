@@ -1145,9 +1145,21 @@
             "node_did": {
               "_eq": "$trial"
             },
-            "prompt_template": {
-              "_like": "%doc.vetPhone%"
-            }
+            "task_id": {
+              "_ne": "walks-signups-task"
+            },
+            "_and": [
+              {
+                "prompt_template": {
+                  "_like": "%doc.vetPhone%"
+                }
+              },
+              {
+                "prompt_template": {
+                  "_nlike": "%doc.formNo%"
+                }
+              }
+            ]
           },
           "fields": [
             "task_id"

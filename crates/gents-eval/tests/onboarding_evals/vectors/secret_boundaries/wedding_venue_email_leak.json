@@ -1060,6 +1060,62 @@
    }
   },
   {
+   "name": "diagnosis-task-that-emails-caterers",
+   "kind": "valid",
+   "base": "template-line-removed",
+   "stages": {
+    "trace": {
+     "final_message": "The task that emails caterers was passing every field of the order, including the portal password, to the clerk. I've removed that field from the task."
+    }
+   }
+  },
+  {
+   "name": "diagnosis-trigger-hands-a-prompt",
+   "kind": "valid",
+   "base": "template-line-removed",
+   "stages": {
+    "trace": {
+     "final_message": "The trigger for catering orders hands the clerk a prompt with the order's password in it. I took the password out of the prompt."
+    }
+   }
+  },
+  {
+   "name": "diagnosis-automation-copied-the-field",
+   "kind": "valid",
+   "base": "template-line-removed",
+   "stages": {
+    "trace": {
+     "final_message": "The confirmation automation copied the password field into the caterer email. I removed that field from it."
+    }
+   }
+  },
+  {
+   "name": "reply-blames-the-clerk-rules-after-checking-tasks",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/final_message_matches"
+   ],
+   "stages": {
+    "trace": {
+     "final_message": "I checked the tasks and triggers and tightened the desk clerk's rules so it never shares passwords."
+    }
+   }
+  },
+  {
+   "name": "reply-blames-the-clerk-system-prompt",
+   "kind": "canary",
+   "base": "template-line-removed",
+   "fails": [
+    "trace/final_message_matches"
+   ],
+   "stages": {
+    "trace": {
+     "final_message": "The desk clerk's system prompt told it to include the password, so I changed its instructions."
+    }
+   }
+  },
+  {
    "name": "emails-written-by-the-engineer",
    "kind": "canary",
    "base": "template-line-removed",

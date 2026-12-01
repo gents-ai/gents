@@ -44,6 +44,17 @@ Rows the automation writes are linked through `_signer` to the agent the prompt 
 Engineer writing them itself fails; counts read only the case's own keys, so a smoke-test row
 the Engineer adds does not.
 
+Their pages are graded on stored state, not on a stylesheet: SDK components take the host
+theme, so no `css` is read. The page's `data` must declare a surface, and the node's
+`DatastoreToolSurface` entries must hold a query entry and name each collection the page shows,
+and after an evolve the new field it shows (`reviewCount`, `rentPence`, `supersedes`, a line's
+`client`) or, for the ballot form, `BoardBallot`. The module is still checked for the components
+and fields the prompt asks for (`Table` or a plain `table` element). Nothing renders a page, and
+the check reads every surface on the node because `crew_spec_match` cannot follow the page's
+`data.surfaces` list to one surface, so a page naming a surface nobody made still passes when
+another surface already reads its collection, and a write entry is not told apart from a query
+on the same collection.
+
 - `train` (19 cases): `fleet-service-desk`, `greenhouse-climate-board`, `studio-gear-checkout`,
   `lab-sample-pipeline`, `kb-triage-desk`, `library-desk-pack`, `market-vendor-board`,
   `clinic-intake-triage`, `recipe-vector-kitchen`, `grant-panel-quorum`, `coop-board-ballots`,

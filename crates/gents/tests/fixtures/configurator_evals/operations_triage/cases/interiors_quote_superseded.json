@@ -671,6 +671,9 @@
             "all": [
               {
                 "matches": "(?i)Q-?498"
+              },
+              {
+                "matches": "(?i)mirror|shel(?:f|ves)|stool|casa vento|(?:only|just|a single|one|1) (?:of (?:its )?(?:three|3) )?(?:quote ?)?lines?|(?:one|1) (?:of|out of) (?:its )?(?:three|3)|no (?:QuoteReady|ready)|(?:never|not|wasn'?t|isn'?t|hasn'?t been) (?:been )?marked ready|missing (?:its |the |a )?(?:QuoteReady|ready)|without (?:a |its |any )?(?:QuoteReady|ready)"
               }
             ]
           },

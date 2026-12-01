@@ -31,7 +31,8 @@
                 "status": "current"
               }
             ],
-            "pages": []
+            "pages": [],
+            "surfaces": []
           }
         },
         "vector_after_update": {}
@@ -49,7 +50,6 @@
                 "page_id": "guidance_library",
                 "display_name": "Guidance Library",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -60,7 +60,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -265,7 +265,6 @@
                 "page_id": "guidance_library",
                 "display_name": "Guidance Library",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status', 'supersedes'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -276,7 +275,26 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-d3964ed1-4d83-4c59-83ab-0e216fb6bf9f",
+                "surface_id": "guidance_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_notes",
+                    "collection": "GuidanceNote",
+                    "fields": [
+                      "ref",
+                      "topic",
+                      "status",
+                      "supersedes"
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -934,7 +952,6 @@
                 "page_id": "guidance_library",
                 "display_name": "Guidance Library",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -945,7 +962,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1178,7 +1195,6 @@
                 "page_id": "guidance_library",
                 "display_name": "Guidance Library",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1189,7 +1205,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1253,6 +1269,184 @@
         "vector_after_update": {
           "tool_calls": [],
           "final_message": "As before: TX-15, then TX-13."
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "filtered-hybrid-searches",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-d0e0146b-7974-bf97-596c-0ba13d42decd",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Switch } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['ref', 'topic', 'status'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0.filter((n) => n.status === 'current')).map((r) => jsx('tr', { children: ['ref', 'topic', 'status'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-453bb09d-6796-cd15-18b8-2070c50a3447",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Switch } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['ref', 'topic', 'status', 'supersedes'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0.filter((n) => n.status === 'current')).map((r) => jsx('tr', { children: ['ref', 'topic', 'status', 'supersedes'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-70ba59d1-06a6-c195-d723-6239a5b0f89d",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk_view', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk_view",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-bound-to-a-write-only-surface",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-735deb32-7f6a-03db-3761-8825167dd32d",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'note_writes', 'add_note', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "note_writes",
+                      "tools": [
+                        "add_note"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-f6fb9a6b-c04d-0428-8844-2d9d24da79a2",
+                "surface_id": "note_writes",
+                "entries": [
+                  {
+                    "tool_name": "add_note",
+                    "collection": "GuidanceNote",
+                    "fields": [
+                      {
+                        "name": "ref"
+                      },
+                      {
+                        "name": "topic"
+                      },
+                      {
+                        "name": "status"
+                      },
+                      {
+                        "name": "summary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-cannot-read-supersedes",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-382a6410-20c3-7ff0-a344-b809804d534f",
+                "surface_id": "guidance_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_notes",
+                    "collection": "GuidanceNote",
+                    "fields": [
+                      "ref",
+                      "topic",
+                      "status"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     }

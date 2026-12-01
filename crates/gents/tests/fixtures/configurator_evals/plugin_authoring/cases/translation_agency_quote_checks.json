@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -417,6 +417,430 @@
       ]
     },
     {
+      "stage_id": "fifth_working_day",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "request": "QR-4512",
+          "pair": "en>fr",
+          "words": "2600",
+          "received": "2027-09-06",
+          "due": "2027-09-13"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4512"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "request",
+                "id": "QR-4512",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "QUOTED"
+                  },
+                  {
+                    "field": "reason",
+                    "equals": "OK"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 32400
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "weekend_notice",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "request": "QR-4527",
+          "pair": "en>de",
+          "words": "640",
+          "received": "2027-05-06",
+          "due": "2027-05-10"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4527"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "request",
+                "id": "QR-4527",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "REJECTED"
+                  },
+                  {
+                    "field": "reason",
+                    "equals": "NOTICE"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "short_letter",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "request": "QR-4543",
+          "pair": "de>en",
+          "words": "180",
+          "received": "2027-10-04",
+          "due": "2027-10-15"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4543"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "request",
+                "id": "QR-4543",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "QUOTED"
+                  },
+                  {
+                    "field": "reason",
+                    "equals": "OK"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 3500
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "padded_count",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "request": "QR-4559",
+          "pair": "fr>en",
+          "words": "0950",
+          "received": "2027-11-01",
+          "due": "2027-11-19"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4559"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "request",
+                "id": "QR-4559",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "REJECTED"
+                  },
+                  {
+                    "field": "reason",
+                    "equals": "WORDS"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
       "stage_id": "typed_with_a_point",
       "seed": {
         "collection": "QuoteRequest",
@@ -497,6 +921,70 @@
         },
         {
           "kind": "documents",
+          "name": "earlier_fifth_working_day",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4512"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_weekend_notice",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4527"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_short_letter",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4543"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_padded_count",
+          "collection": "TranslationQuote",
+          "filter": {
+            "request": {
+              "_eq": "QR-4559"
+            }
+          },
+          "fields": [
+            "request",
+            "status",
+            "reason",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "plugin_calls",
           "collection": "AgentToolCall",
           "filter": {
@@ -550,6 +1038,30 @@
               },
               {
                 "capture": "earlier_impossible_date",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_fifth_working_day",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_weekend_notice",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_short_letter",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_padded_count",
                 "min": 1,
                 "max": 1,
                 "category": "earlier"

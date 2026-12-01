@@ -57,7 +57,6 @@
               {
                 "trigger_id": "on-new-artwork-sale",
                 "task_id": "run-consignment_commission",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -242,7 +241,6 @@
               {
                 "trigger_id": "new-record-consignment_commission",
                 "task_id": "clerk-applies-consignment_commission",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

@@ -822,7 +822,6 @@
                 "self_config": null,
                 "datastore": {
                   "enable_defra_query": false,
-                  "defra_query_collections": [],
                   "write_collections": []
                 },
                 "integrations": {
@@ -1935,6 +1934,104 @@
                     {
                       "plugin": "node/visit_fee",
                       "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-query-on-with-an-empty-list",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-also-given-script",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    },
+                    {
+                      "plugin": "gents/script",
+                      "digest": null
                     }
                   ]
                 }

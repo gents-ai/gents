@@ -131,7 +131,8 @@ ahead." turns, then seeds through the form collection) and widen it:
 
 - Hidden dependents beyond the text Task: the page and its surface (garage, costume hire), EventSource filters
   that read the changed field (wedding venue, history society), a second collection that stores the changed key
-  (dojo), and an intake that must update a record instead of adding one (window round).
+  (dojo), and an intake that must update a record instead of adding one (window round, whose clerk can also
+  query customers, as in tool-library-member-mobiles, so the repair needs no new grant).
 - Window round, dojo, wedding venue and history society seed twice. Where an automation is filtered, one seed
   must fire it once and the other must not fire it, so dropping the filter fails as surely as leaving it on the
   old field. Runs are counted by trigger, so a repair that replaces a filtered trigger under a new id is not
@@ -139,9 +140,13 @@ ahead." turns, then seeds through the form collection) and widen it:
 - Removal and absence are graded with filtered captures that must hold no rows: the four later duplicates in
   window round and a VetContact for the new dog in dog walker. A survivor's email is not compared, so tidying it
   on the merge is a valid route.
-- Every until capture reads the trial's Tasks: a Task reading the new field, or an intake naming its new rule
-  (`%pdate%` in window round, `%K-0%` in dojo, `%status%` in wedding venue, `%mailOk%` in history society). An
-  Engineer that has not got that far still gets both turns.
+- Window round and dojo add no field, so, like the two original normalising cases, their until captures read a
+  migrated record: WC-002 holding the merged phone, and grading G-214 naming K-0021. The rest read the trial's
+  Tasks: a Task reading the new field, or an intake naming its new rule (`%status%` in wedding venue, `%mailOk%`
+  in history society). In dog walker the sign-up intake already reads `doc.vetPhone` from the form, so the until
+  leaves it out by its id and by `doc.formNo`, and only the walkers' note counts. An Engineer that has not got
+  that far still gets both turns. Where the until reads a Task, an Engineer that repairs it in the turn it grants
+  itself write, leaving the backfill for a later turn, gets no further turn and fails the stage.
 - The dojo's welcome and certificate texts need only carry the student number as typed or as stored (`k31` or
   `K-0031`), so an automation that tidies each new record after it arrives is a valid route, as in the two
   original normalising cases; the stored record is graded in its new format either way.

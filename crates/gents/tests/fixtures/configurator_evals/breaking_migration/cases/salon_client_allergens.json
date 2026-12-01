@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Client allergies are free text like 'Latex, nickel; PPD'. Make them a list field allergens: split at commas, semicolons and the word 'and', trim, lower-case, keep order, drop repeats, blanks, none and n/a. Keep every client, leave consultation cards alone, and have stylist briefs read allergens.",
+      "prompt": "Client allergies are free text like 'Latex, nickel; PPD'. Make them a list field allergens: split at commas, semicolons and the word 'and', trim, lower-case, keep order, drop repeats, blanks, none, n/a. Keep every client, leave consultation cards as they are, and have stylist briefs read allergens.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

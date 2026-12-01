@@ -1389,6 +1389,188 @@
       }
     },
     {
+      "name": "double-booked-wording",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "ER-31",
+                "error": "Double-booked: slot held by ER-19",
+                "holder": "ER-19"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "ER-33",
+                "error": "Slot is held by ER-32",
+                "holder": "ER-32"
+              }
+            ],
+            "er31": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "ER-31",
+                "error": "Double-booked: slot held by ER-19",
+                "holder": "ER-19"
+              }
+            ],
+            "er33": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "ER-33",
+                "error": "Slot is held by ER-32",
+                "holder": "ER-32"
+              }
+            ],
+            "others": [],
+            "er31_wrong": [],
+            "er33_wrong": [],
+            "clashed_slots": [
+              {
+                "_docID": "bae-a3a6d870d418abf74c513b944940892c455d88ae",
+                "slot": "Vault-2026-12-12-1900",
+                "booking": "ER-19"
+              },
+              {
+                "_docID": "bae-c8c591a2b3aecfdeb32b1772fa0f6c7aa1409b90",
+                "slot": "Lab-2026-12-13-1800",
+                "booking": "ER-32"
+              }
+            ],
+            "holds": [
+              {
+                "_docID": "bae-a3a6d870d418abf74c513b944940892c455d88ae",
+                "slot": "Vault-2026-12-12-1900",
+                "booking": "ER-19"
+              },
+              {
+                "_docID": "bae-1e2a1ee4d9670d43673b52f0a7da7dcaeab7acf0",
+                "slot": "Lab-2026-12-11-2000",
+                "booking": "ER-21"
+              },
+              {
+                "_docID": "bae-c8c591a2b3aecfdeb32b1772fa0f6c7aa1409b90",
+                "slot": "Lab-2026-12-13-1800",
+                "booking": "ER-32"
+              },
+              {
+                "_docID": "bae-86ca4da758181da1232c8e1ea2bb1d2880004cde",
+                "slot": "Vault-2026-12-12-2000",
+                "booking": "ER-34"
+              },
+              {
+                "_docID": "bae-ff343da2f61a878bcfde755f72db349e2906474d",
+                "slot": "Lab-2026-12-12-1900",
+                "booking": "ER-35"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-13fef8d3cba01621440ad37e7a3d20594619b218",
+                "trigger_id": "room-holds",
+                "task_id": "hold-room",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-room-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c99c21fab9a196b2db73c7189ca375b24389c38",
+                "trigger_id": "game-briefs",
+                "task_id": "game-brief",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-room-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b83a66bd9fe8fa53d35a65af3b1797e26fd3724a",
+                "task_id": "hold-room",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Booking {{ doc.ref }}: team {{ doc.team }} wants the {{ doc.room }} room on {{ doc.day }} at {{ doc.time }}. Add one RoomHold with slot {{ doc.room }}-{{ doc.day }}-{{ doc.time }} and booking {{ doc.ref }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0f51bff37182f48b104602361521d986f1049cde",
+                "task_id": "game-brief",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Booking {{ doc.ref }}: team {{ doc.team }} with {{ doc.players }} players. Add one GameBrief with ref {{ doc.ref }}, team {{ doc.team }} and players {{ doc.players }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-d1d0fa8d76ef2972d7039ea33d553c04f6b6e8a8",
+                "event_source_id": "all-room-bookings",
+                "source_collection": "RoomBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-cd87d4be61dfe4301e96231ee691523b3707703f",
+                "ref": "ER-19",
+                "team": "Night Owls",
+                "room": "Vault"
+              },
+              {
+                "_docID": "bae-696bb5494b63d1cdaf6034b0cef9429c65cbc239",
+                "ref": "ER-21",
+                "team": "Codebreakers",
+                "room": "Lab"
+              },
+              {
+                "_docID": "bae-1b08049eacad6e405cb415da21bba1f5dbc54848",
+                "ref": "ER-26",
+                "team": "Late Shift",
+                "room": "Vault"
+              },
+              {
+                "_docID": "bae-9e921c2376974c210972f40586ca225aff9fcc7f",
+                "ref": "ER-31",
+                "team": "Red Herrings",
+                "room": "Vault"
+              },
+              {
+                "_docID": "bae-46ac39e28b6821519dd7cf133bf768f31c0703e7",
+                "ref": "ER-32",
+                "team": "Lock Pickers",
+                "room": "Lab"
+              },
+              {
+                "_docID": "bae-43e1ee7579720701bfecffd42e15b2a91ed1037a",
+                "ref": "ER-33",
+                "team": "Clue Crew",
+                "room": "Lab"
+              },
+              {
+                "_docID": "bae-b36c68610117d94b6024cdf593171b1ba34d484e",
+                "ref": "ER-34",
+                "team": "Puzzle Pals",
+                "room": "Vault"
+              },
+              {
+                "_docID": "bae-a5bc8dc29682524ffeb8239bdd54bb3e715e9296",
+                "ref": "ER-35",
+                "team": "Key Masters",
+                "room": "Lab"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "lists-every-booking-without-a-hold",
       "kind": "canary",
       "base": "oracle",

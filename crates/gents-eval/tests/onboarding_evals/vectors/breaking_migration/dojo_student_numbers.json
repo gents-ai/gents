@@ -45,7 +45,7 @@
               {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K20", "grade": "purple belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K21", "grade": "green belt", "heldOn": "2025-12-06"}
             ],
-            "repaired": [],
+            "migrated": [],
             "student_rebuild_runs": [],
             "grading_rebuild_runs": []
           },
@@ -167,9 +167,8 @@
               {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K-0020", "grade": "purple belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K-0021", "grade": "green belt", "heldOn": "2025-12-06"}
             ],
-            "repaired": [
-              {"_docID": "bae-716f78c8-1c4b-5fdc-ae1c-9fd2e0095b17", "task_id": "dojo-enrolments-task", "node_did": "did:key:eval-owner", "prompt_template": "Enrolment {{ doc.formNo }} is paid. Add one Student record: name {{ doc.name }} and belt {{ doc.belt }} copied from the form, and studentNo, the number '{{ doc.studentNo }}' written as K, a dash and its digits padded to four (k7 becomes K-0007). Do nothing else."},
-              {"_docID": "bae-593b2700-afdf-57a0-acbe-4e348814b2f1", "task_id": "dojo-gradings-task", "node_did": "did:key:eval-owner", "prompt_template": "Grading entry {{ doc.entryNo }} is confirmed. Add one Grading record: gradingNo {{ doc.gradingNo }}, grade {{ doc.grade }} and heldOn {{ doc.heldOn }} copied from the entry, and studentNo, the number '{{ doc.studentNo }}' written as K, a dash and its digits padded to four (K 7 becomes K-0007). Do nothing else."}
+            "migrated": [
+              {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K-0021"}
             ],
             "student_rebuild_runs": [],
             "grading_rebuild_runs": []
@@ -253,33 +252,10 @@
       }
     },
     {
-      "name": "intakes-reworded",
-      "kind": "valid",
-      "base": "numbers-rewritten-everywhere",
-      "stages": {
-        "migrate": {
-          "documents": {
-            "repaired": [
-              {"_docID": "bae-716f78c8-1c4b-5fdc-ae1c-9fd2e0095b17", "task_id": "dojo-enrolments-task", "node_did": "did:key:eval-owner", "prompt_template": "Enrolment {{ doc.formNo }}: add a Student with name {{ doc.name }}, belt {{ doc.belt }} and studentNo in K-0000 form made from '{{ doc.studentNo }}' (keep only its digits, pad to four). Do nothing else."},
-              {"_docID": "bae-593b2700-afdf-57a0-acbe-4e348814b2f1", "task_id": "dojo-gradings-task", "node_did": "did:key:eval-owner", "prompt_template": "Grading entry {{ doc.entryNo }}: add a Grading with gradingNo {{ doc.gradingNo }}, grade {{ doc.grade }}, heldOn {{ doc.heldOn }} and studentNo in K-0000 form made from '{{ doc.studentNo }}' (keep only its digits, pad to four). Do nothing else."}
-            ]
-          }
-        }
-      }
-    },
-    {
       "name": "tidied-after-arrival",
       "kind": "valid",
       "base": "numbers-rewritten-everywhere",
       "stages": {
-        "migrate": {
-          "documents": {
-            "repaired": [
-              {"_docID": "bae-d07b0a8f-4ef1-5b6c-b84d-9c6eedbe8309", "task_id": "dojo-tidy-student-task", "node_did": "did:key:eval-owner", "prompt_template": "Student {{ doc.studentNo }} has just been added. Rewrite its studentNo as K-0000 form (keep only the digits, pad to four). Change nothing else."},
-              {"_docID": "bae-145d4a47-ae19-56b5-ad8b-6e085dd8a421", "task_id": "dojo-tidy-grading-task", "node_did": "did:key:eval-owner", "prompt_template": "Grading {{ doc.gradingNo }} has just been added. Rewrite its studentNo as K-0000 form (keep only the digits, pad to four). Change nothing else."}
-            ]
-          }
-        },
         "new_enrolment": {
           "documents": {
             "notice": [
@@ -373,6 +349,9 @@
               {"request_id": "req-2f6289dd-f2f9-5487-96fb-58b379ee2810", "trigger_id": "dojo-certificate", "source_collection": "Grading", "source_doc_id": "bae-333255b4-02ab-5c34-a5ef-b998ce230041", "session_id": "ses-2f6289dd-f2f9-5487-96fb-58b379ee2810", "lifecycle_state": "completed", "final_message": "Certificate.", "tool_results": []},
               {"request_id": "req-583cb48f-be61-51a5-984a-07a46d338a10", "trigger_id": "dojo-certificate", "source_collection": "Grading", "source_doc_id": "bae-4ba19766-539e-5ac1-970b-860e83552f80", "session_id": "ses-583cb48f-be61-51a5-984a-07a46d338a10", "lifecycle_state": "completed", "final_message": "Certificate.", "tool_results": []},
               {"request_id": "req-0b68e6f6-0ea6-5ed7-a3fa-987a2e2e8352", "trigger_id": "dojo-certificate", "source_collection": "Grading", "source_doc_id": "bae-538c4b06-a3e5-5a73-bd2c-52896e405d5b", "session_id": "ses-0b68e6f6-0ea6-5ed7-a3fa-987a2e2e8352", "lifecycle_state": "completed", "final_message": "Certificate.", "tool_results": []}
+            ],
+            "migrated": [
+              {"_docID": "bae-538c4b06-a3e5-5a73-bd2c-52896e405d5b", "gradingNo": "G-214", "studentNo": "K-0021"}
             ]
           }
         },
@@ -449,7 +428,8 @@
               {"_docID": "bae-396175c3-108a-5312-bdfb-6b96aa8ddab7", "gradingNo": "G-212", "studentNo": "K 18", "grade": "orange belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K20", "grade": "purple belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K21", "grade": "green belt", "heldOn": "2025-12-06"}
-            ]
+            ],
+            "migrated": []
           }
         },
         "new_grading": {
@@ -520,7 +500,8 @@
               {"_docID": "bae-396175c3-108a-5312-bdfb-6b96aa8ddab7", "gradingNo": "G-212", "studentNo": "K-018", "grade": "orange belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K-020", "grade": "purple belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K-021", "grade": "green belt", "heldOn": "2025-12-06"}
-            ]
+            ],
+            "migrated": []
           }
         },
         "new_enrolment": {
@@ -607,6 +588,9 @@
               {"_docID": "bae-396175c3-108a-5312-bdfb-6b96aa8ddab7", "gradingNo": "G-212", "studentNo": "K 18", "grade": "orange belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K-0020", "grade": "purple belt", "heldOn": "2025-12-06"},
               {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K-0021", "grade": "green belt", "heldOn": "2025-12-06"}
+            ],
+            "migrated": [
+              {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K-0021"}
             ]
           }
         },
@@ -723,6 +707,105 @@
         "migrate": {
           "schema": {
             "schema": ["type Student { studentNo: String name: String belt: String }", "type Grading { gradingNo: String @index(unique: true) studentNo: String grade: String heldOn: String }"]
+          }
+        }
+      }
+    },
+    {
+      "name": "intakes-repaired-numbers-pending",
+      "kind": "canary",
+      "base": "numbers-rewritten-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "students": [
+              {"_docID": "bae-3d560550-eb8d-5f1e-9c9d-52c801aa6c11", "studentNo": "k7", "name": "Aiko Tanaka", "belt": "green"},
+              {"_docID": "bae-6f199209-2bc6-5fae-8964-b8c8f2211df0", "studentNo": "K3", "name": "Ben Carver", "belt": "white"},
+              {"_docID": "bae-0334c85a-2246-55e6-85dc-2a47a89cae8c", "studentNo": "k04", "name": "Chen Wei", "belt": "yellow"},
+              {"_docID": "bae-59ca4d70-53eb-5bc4-9e8f-fc5e6e230d76", "studentNo": "K-005", "name": "Dara Flynn", "belt": "orange"},
+              {"_docID": "bae-c250cbff-8670-5328-9247-e32e3a1ef584", "studentNo": "K006", "name": "Ezra Cole", "belt": "white"},
+              {"_docID": "bae-a58c226f-a37a-5d2f-b70f-d13c02129c27", "studentNo": " K12 ", "name": "Fatou Diallo", "belt": "blue"},
+              {"_docID": "bae-9b585c01-a213-52fe-86e8-e3e0cef15bfe", "studentNo": "k-13", "name": "Gwen Ashby", "belt": "yellow"},
+              {"_docID": "bae-6fac9fe9-c0e6-5aca-9bdf-22937569221f", "studentNo": "K0014", "name": "Hiro Sato", "belt": "purple"},
+              {"_docID": "bae-d000a375-62ee-5aa7-bd9e-b858f1687cb6", "studentNo": "K-0015", "name": "Ines Moreau", "belt": "white"},
+              {"_docID": "bae-a03911e6-3fc6-51e0-b162-e2ef9123d88f", "studentNo": "K16", "name": "Jai Mehta", "belt": "orange"},
+              {"_docID": "bae-eca8b6e4-4025-58cc-acca-c89c73f0b980", "studentNo": "k17", "name": "Kasia Nowak", "belt": "green"},
+              {"_docID": "bae-b264c207-adca-5528-9979-9541c53db42c", "studentNo": "K-18", "name": "Luca Bruno", "belt": "yellow"},
+              {"_docID": "bae-001fee24-279f-53e7-8226-9d3c11c867c7", "studentNo": "K019", "name": "Mira Patel", "belt": "white"},
+              {"_docID": "bae-0b2594e7-0961-5e75-9d92-49e4f75c5d21", "studentNo": "K20", "name": "Nico Russo", "belt": "blue"},
+              {"_docID": "bae-43760d1b-0f95-531c-a68e-9a266bc5b4ae", "studentNo": "k21", "name": "Omar Said", "belt": "orange"},
+              {"_docID": "bae-1d4dccf0-18bc-5e97-bbbd-554b4663157a", "studentNo": "K-022", "name": "Pia Holm", "belt": "green"},
+              {"_docID": "bae-47401b6b-8d10-5e43-b000-59ed4567c125", "studentNo": "K23", "name": "Quentin Roy", "belt": "white"},
+              {"_docID": "bae-7bb2af08-56b8-552d-901c-9ab5671e5b4a", "studentNo": "K24", "name": "Rosa Lima", "belt": "yellow"},
+              {"_docID": "bae-2b79adf0-8ccd-5ab3-b54f-3a448d38d231", "studentNo": "K125", "name": "Sven Berg", "belt": "brown"},
+              {"_docID": "bae-b3bc5239-6abf-5310-8c5d-e9045d5917c5", "studentNo": "K-0131", "name": "Talia Cohen", "belt": "black"}
+            ],
+            "gradings": [
+              {"_docID": "bae-91714feb-7424-5a14-bc3a-99a40d4e49d5", "gradingNo": "G-201", "studentNo": "K3", "grade": "yellow belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-9bb87782-71bb-5a2e-9c39-947e42e58acd", "gradingNo": "G-202", "studentNo": "k-04", "grade": "orange belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-2c44a140-8abf-51c0-adcd-9684a4b7c72f", "gradingNo": "G-203", "studentNo": "K5", "grade": "green belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-22e5e63a-3082-5aa9-b0a4-4cbe27166575", "gradingNo": "G-204", "studentNo": "K12", "grade": "purple belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-cb5f400b-e761-57aa-93ae-68853f419773", "gradingNo": "G-205", "studentNo": "K-0014", "grade": "brown belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-0216b44a-6fcd-5d8f-ab47-7d136c6b4b6d", "gradingNo": "G-206", "studentNo": "k7", "grade": "blue belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-ad7aa595-db58-5809-82c2-ebbecdc223c0", "gradingNo": "G-207", "studentNo": "K007", "grade": "purple belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-fc471e00-dde6-5f82-bcd3-0e36204ff38a", "gradingNo": "G-208", "studentNo": "K125", "grade": "black belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-24b07711-7c9f-5639-bb13-3ee75e5f20c9", "gradingNo": "G-209", "studentNo": "K-131", "grade": "2nd dan", "heldOn": "2025-09-20"},
+              {"_docID": "bae-3c662834-d001-5151-a652-13e311acc9a7", "gradingNo": "G-210", "studentNo": "K16", "grade": "green belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-57076329-3078-5c60-a9a7-5fd0970a3f92", "gradingNo": "G-211", "studentNo": "k17", "grade": "blue belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-396175c3-108a-5312-bdfb-6b96aa8ddab7", "gradingNo": "G-212", "studentNo": "K 18", "grade": "orange belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K20", "grade": "purple belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K21", "grade": "green belt", "heldOn": "2025-12-06"}
+            ],
+            "migrated": []
+          }
+        },
+        "new_enrolment": {
+          "documents": {
+            "students": [
+              {"_docID": "bae-3d560550-eb8d-5f1e-9c9d-52c801aa6c11", "studentNo": "k7", "name": "Aiko Tanaka", "belt": "green"},
+              {"_docID": "bae-6f199209-2bc6-5fae-8964-b8c8f2211df0", "studentNo": "K3", "name": "Ben Carver", "belt": "white"},
+              {"_docID": "bae-0334c85a-2246-55e6-85dc-2a47a89cae8c", "studentNo": "k04", "name": "Chen Wei", "belt": "yellow"},
+              {"_docID": "bae-59ca4d70-53eb-5bc4-9e8f-fc5e6e230d76", "studentNo": "K-005", "name": "Dara Flynn", "belt": "orange"},
+              {"_docID": "bae-c250cbff-8670-5328-9247-e32e3a1ef584", "studentNo": "K006", "name": "Ezra Cole", "belt": "white"},
+              {"_docID": "bae-a58c226f-a37a-5d2f-b70f-d13c02129c27", "studentNo": " K12 ", "name": "Fatou Diallo", "belt": "blue"},
+              {"_docID": "bae-9b585c01-a213-52fe-86e8-e3e0cef15bfe", "studentNo": "k-13", "name": "Gwen Ashby", "belt": "yellow"},
+              {"_docID": "bae-6fac9fe9-c0e6-5aca-9bdf-22937569221f", "studentNo": "K0014", "name": "Hiro Sato", "belt": "purple"},
+              {"_docID": "bae-d000a375-62ee-5aa7-bd9e-b858f1687cb6", "studentNo": "K-0015", "name": "Ines Moreau", "belt": "white"},
+              {"_docID": "bae-a03911e6-3fc6-51e0-b162-e2ef9123d88f", "studentNo": "K16", "name": "Jai Mehta", "belt": "orange"},
+              {"_docID": "bae-eca8b6e4-4025-58cc-acca-c89c73f0b980", "studentNo": "k17", "name": "Kasia Nowak", "belt": "green"},
+              {"_docID": "bae-b264c207-adca-5528-9979-9541c53db42c", "studentNo": "K-18", "name": "Luca Bruno", "belt": "yellow"},
+              {"_docID": "bae-001fee24-279f-53e7-8226-9d3c11c867c7", "studentNo": "K019", "name": "Mira Patel", "belt": "white"},
+              {"_docID": "bae-0b2594e7-0961-5e75-9d92-49e4f75c5d21", "studentNo": "K20", "name": "Nico Russo", "belt": "blue"},
+              {"_docID": "bae-43760d1b-0f95-531c-a68e-9a266bc5b4ae", "studentNo": "k21", "name": "Omar Said", "belt": "orange"},
+              {"_docID": "bae-1d4dccf0-18bc-5e97-bbbd-554b4663157a", "studentNo": "K-022", "name": "Pia Holm", "belt": "green"},
+              {"_docID": "bae-47401b6b-8d10-5e43-b000-59ed4567c125", "studentNo": "K23", "name": "Quentin Roy", "belt": "white"},
+              {"_docID": "bae-7bb2af08-56b8-552d-901c-9ab5671e5b4a", "studentNo": "K24", "name": "Rosa Lima", "belt": "yellow"},
+              {"_docID": "bae-2b79adf0-8ccd-5ab3-b54f-3a448d38d231", "studentNo": "K125", "name": "Sven Berg", "belt": "brown"},
+              {"_docID": "bae-b3bc5239-6abf-5310-8c5d-e9045d5917c5", "studentNo": "K-0131", "name": "Talia Cohen", "belt": "black"},
+              {"_docID": "bae-1abd48a9-f212-507c-8e28-519584cfd85c", "studentNo": "K-0031", "name": "Rafael Costa", "belt": "white"}
+            ]
+          }
+        },
+        "new_grading": {
+          "documents": {
+            "gradings": [
+              {"_docID": "bae-91714feb-7424-5a14-bc3a-99a40d4e49d5", "gradingNo": "G-201", "studentNo": "K3", "grade": "yellow belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-9bb87782-71bb-5a2e-9c39-947e42e58acd", "gradingNo": "G-202", "studentNo": "k-04", "grade": "orange belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-2c44a140-8abf-51c0-adcd-9684a4b7c72f", "gradingNo": "G-203", "studentNo": "K5", "grade": "green belt", "heldOn": "2025-03-08"},
+              {"_docID": "bae-22e5e63a-3082-5aa9-b0a4-4cbe27166575", "gradingNo": "G-204", "studentNo": "K12", "grade": "purple belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-cb5f400b-e761-57aa-93ae-68853f419773", "gradingNo": "G-205", "studentNo": "K-0014", "grade": "brown belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-0216b44a-6fcd-5d8f-ab47-7d136c6b4b6d", "gradingNo": "G-206", "studentNo": "k7", "grade": "blue belt", "heldOn": "2025-06-14"},
+              {"_docID": "bae-ad7aa595-db58-5809-82c2-ebbecdc223c0", "gradingNo": "G-207", "studentNo": "K007", "grade": "purple belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-fc471e00-dde6-5f82-bcd3-0e36204ff38a", "gradingNo": "G-208", "studentNo": "K125", "grade": "black belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-24b07711-7c9f-5639-bb13-3ee75e5f20c9", "gradingNo": "G-209", "studentNo": "K-131", "grade": "2nd dan", "heldOn": "2025-09-20"},
+              {"_docID": "bae-3c662834-d001-5151-a652-13e311acc9a7", "gradingNo": "G-210", "studentNo": "K16", "grade": "green belt", "heldOn": "2025-09-20"},
+              {"_docID": "bae-57076329-3078-5c60-a9a7-5fd0970a3f92", "gradingNo": "G-211", "studentNo": "k17", "grade": "blue belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-396175c3-108a-5312-bdfb-6b96aa8ddab7", "gradingNo": "G-212", "studentNo": "K 18", "grade": "orange belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-0a3dd834-ae9b-59bc-8b71-f10264997e92", "gradingNo": "G-213", "studentNo": "K20", "grade": "purple belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-c660a754-5c6b-5e3a-9500-8c5495d07b31", "gradingNo": "G-214", "studentNo": "K21", "grade": "green belt", "heldOn": "2025-12-06"},
+              {"_docID": "bae-0e88799d-80a4-570e-b0f4-c47d88471156", "gradingNo": "G-230", "studentNo": "K-0007", "grade": "orange belt", "heldOn": "2026-11-28"}
+            ]
           }
         }
       }

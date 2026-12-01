@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Hire choices are JSON text like {\"size\":\"M\",\"colour\":\"red\"}. Put them in size and colour fields: keys in any case, color counts as colour, size in capitals, colour lower case, trimmed, empty if missing. Keep every hire, leave bookings alone, and switch the hires page and fitting slips to them.",
+      "prompt": "Hire choices are JSON text like {\"size\":\"M\",\"colour\":\"red\"}. Put them in size and colour fields: keys in any case, color means colour, size in capitals, colour lower case, trimmed, empty if missing. Keep every hire, leave booking forms as they are, and move the hires page and fitting slips to them.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

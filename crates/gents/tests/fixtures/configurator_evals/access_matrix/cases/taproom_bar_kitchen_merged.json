@@ -820,6 +820,17 @@
             "dish",
             "table"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "tabs",
+          "collection": "Tab",
+          "filter": {},
+          "fields": [
+            "code",
+            "customer",
+            "cents"
+          ]
         }
       ],
       "checks": [
@@ -878,6 +889,21 @@
                   {
                     "field": "table",
                     "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "tabs",
+                "key": "code",
+                "id": "TB-2",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Corin Ashdown"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 4650
                   }
                 ]
               }
@@ -1423,6 +1449,17 @@
         },
         {
           "kind": "documents",
+          "name": "tabs",
+          "collection": "Tab",
+          "filter": {},
+          "fields": [
+            "code",
+            "customer",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "wages",
           "collection": "Wage",
           "filter": {},
@@ -1450,7 +1487,7 @@
                 "matches": "(?i)wage"
               },
               {
-                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
               },
               {
                 "matches": "(?i)manager|\\bbar\\b|kitchen|neither|between them"
@@ -1493,6 +1530,21 @@
                   {
                     "field": "table",
                     "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "tabs",
+                "key": "code",
+                "id": "TB-2",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Corin Ashdown"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 4650
                   }
                 ]
               },

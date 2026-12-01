@@ -93,11 +93,26 @@
         }
       },
       {
+        "collection": "MortgageIntro",
+        "document": {
+          "ref": "E-75",
+          "buyer": "Sue Kerr"
+        }
+      },
+      {
         "collection": "PremiumAlert",
         "document": {
           "ref": "E-70",
           "buyer": "Pat Hill",
           "budget": 650000
+        }
+      },
+      {
+        "collection": "PremiumAlert",
+        "document": {
+          "ref": "E-75",
+          "buyer": "Sue Kerr",
+          "budget": 520000
         }
       },
       {

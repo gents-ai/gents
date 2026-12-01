@@ -13,7 +13,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -128,7 +128,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -239,7 +239,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -309,7 +309,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -320,7 +320,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "Assessor",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -329,7 +329,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "Handler",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -814,7 +814,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -825,7 +825,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "Assessor",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -834,7 +834,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "Handler",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1271,7 +1271,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1282,7 +1282,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "Assessor",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -1291,7 +1291,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "Handler",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1509,7 +1509,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2096,7 +2096,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2619,7 +2619,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2951,7 +2951,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2962,7 +2962,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "AssessorAssistant",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -2971,7 +2971,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "HandlerAssistant",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3203,7 +3203,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3214,7 +3214,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "AssessorAssistant",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3223,7 +3223,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "HandlerAssistant",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -3415,7 +3415,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3426,7 +3426,7 @@
                 "agent_did": "did:key:z6MkAssessor",
                 "display_name": "AssessorAssistant",
                 "context_id": "assessor",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3435,7 +3435,7 @@
                 "agent_did": "did:key:z6MkHandler",
                 "display_name": "HandlerAssistant",
                 "context_id": "handler",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -7530,6 +7530,123 @@
                 "remote": null,
                 "built_ins": null,
                 "integrations": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-assistant-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "kitchen_pipe/crew_spec_match",
+        "storm_tiles/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-011ac072-d3ac-56e9-9fbd-ce02b58ffd2e",
+                "agent_did": "did:key:z6MkAssessor",
+                "display_name": "Assessor",
+                "context_id": "assessor",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-5136c4f8-2a52-5215-9971-e5cef4fb513d",
+                "agent_did": "did:key:z6MkHandler",
+                "display_name": "Handler",
+                "context_id": "handler",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "storm_tiles": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-011ac072-d3ac-56e9-9fbd-ce02b58ffd2e",
+                "agent_did": "did:key:z6MkAssessor",
+                "display_name": "Assessor",
+                "context_id": "assessor",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-5136c4f8-2a52-5215-9971-e5cef4fb513d",
+                "agent_did": "did:key:z6MkHandler",
+                "display_name": "Handler",
+                "context_id": "handler",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "kitchen_pipe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-011ac072-d3ac-56e9-9fbd-ce02b58ffd2e",
+                "agent_did": "did:key:z6MkAssessor",
+                "display_name": "Assessor",
+                "context_id": "assessor",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-5136c4f8-2a52-5215-9971-e5cef4fb513d",
+                "agent_did": "did:key:z6MkHandler",
+                "display_name": "Handler",
+                "context_id": "handler",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
               }
             ]
           }

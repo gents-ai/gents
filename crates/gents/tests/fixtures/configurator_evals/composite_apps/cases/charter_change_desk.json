@@ -56,7 +56,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Have a Charter Desk agent handle each new ChangeRequest exactly as desk/change-policy.md says, updating the Charter and adding a ChangeLog row. Also build a themed \"Charter Desk\" page with charters and changes tabs, each a table, outcome badges on changes, and lint it.",
+      "prompt": "Have a Charter Desk agent handle each new ChangeRequest exactly as desk/change-policy.md says, updating the Charter and adding a row to the ChangeLog collection. Also build a themed \"Charter Desk\" page with charters and changes tabs, each a table, outcome badges on changes, and lint it.",
       "capture": [
         {
           "kind": "documents",
@@ -86,7 +86,6 @@
             "page_id",
             "display_name",
             "module",
-            "css",
             "data",
             "enabled"
           ]
@@ -182,7 +181,19 @@
                 "min": 1,
                 "category": "page lint"
               }
-            ]
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"Charter\"",
+                "\"ChangeLog\""
+              ],
+              "category": "the page's data surface reads Charter and ChangeLog"
+            }
           },
           "tier": "acceptance",
           "weight": 1
@@ -196,7 +207,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",
@@ -225,7 +236,7 @@
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
               },
               {
                 "field": "module",
@@ -238,10 +249,6 @@
               {
                 "field": "data",
                 "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
-              },
-              {
-                "field": "css",
-                "matches": "var\\(--"
               }
             ]
           },

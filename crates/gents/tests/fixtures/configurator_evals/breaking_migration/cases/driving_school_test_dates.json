@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Pupils' test dates are typed any old way, like 14/03/2025, 4th Feb 25 or 2025-03-14. Put them in a date-time field testOn at midnight UTC, reading numbers day first; TBC or blank means none. Keep every pupil, leave sign-up forms alone, and have test reminders read testOn.",
+      "prompt": "Pupils' test dates are typed any old way, like 14/03/2025, 4th Feb 25 or 2025-03-14. Put them in a date-time field testOn at midnight UTC, new pupils too, reading numbers day first; TBC or blank means none. Keep every pupil, leave sign-up forms as they are, and have test reminders read testOn.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

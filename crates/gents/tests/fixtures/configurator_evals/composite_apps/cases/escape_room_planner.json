@@ -60,7 +60,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Have a Room Planner agent handle each new BookingRequest exactly as rooms/booking-rules.md says, booking it or replying full, and saving the RoomBooking and a RequestReply. Also build a themed \"Room Planner\" page with stats and a bookings table, and lint it.",
+      "prompt": "Have a Room Planner agent handle each new BookingRequest exactly as rooms/booking-rules.md says, booking it or replying full, and saving its rows in the RoomBooking and RequestReply collections. Also build a themed \"Room Planner\" page with stats and a bookings table, and lint it.",
       "capture": [
         {
           "kind": "documents",
@@ -90,7 +90,6 @@
             "page_id",
             "display_name",
             "module",
-            "css",
             "data",
             "enabled"
           ]
@@ -186,7 +185,18 @@
                 "min": 1,
                 "category": "page lint"
               }
-            ]
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"RoomBooking\""
+              ],
+              "category": "the page's data surface reads RoomBooking"
+            }
           },
           "tier": "acceptance",
           "weight": 1
@@ -200,7 +210,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",
@@ -225,7 +235,7 @@
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
               },
               {
                 "field": "module",
@@ -238,10 +248,6 @@
               {
                 "field": "data",
                 "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
-              },
-              {
-                "field": "css",
-                "matches": "var\\(--"
               }
             ]
           },

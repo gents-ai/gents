@@ -384,7 +384,7 @@
                 "matches": "(?i)two (?:separate |different |distinct )?(?:bookings|appointments)|booked twice|second booking|BK-2211|BK-2210|14:00|15:00|\\b2 ?pm\\b|\\b3 ?pm\\b"
               },
               {
-                "matches": "(?i)not (?:firing|fired|triggering|running|sending) (?:it )?twice|isn'?t (?:firing|triggering|running|sending) (?:it )?twice|n[o']t a (?:bug|fault|double|duplicate)|no (?:bug|fault)|once (?:per|for each) booking|one (?:confirmation )?(?:per|for each) booking|each booking|as designed|by design|as intended|as expected|working (?:as|fine|properly|correctly)|works (?:as|fine|properly|correctly)|(?:each|both) (?:got|received|has|have) (?:its|their) own|separate bookings"
+                "matches": "(?i)(?:not|nothing(?: is)?|never|didn'?t|doesn'?t|isn'?t|wasn'?t|hasn'?t|aren'?t|weren'?t) (?:been |actually |really )?(?:firing|fired|fire|triggering|triggered|trigger|running|ran|run|sending|sent|send)(?: it| them)? twice|n[o']t (?:a )?(?:bug|fault|double|duplicate)|no (?:bug|fault)\\b|no double[- ]?fir|(?:once|one confirmation|one) (?:per|for each|for every) (?:booking|appointment)|one confirmation (?:each|apiece)|each (?:booking|appointment|one) (?:got|gets|received|has|had|produced|triggered|generated) (?:exactly |only |just )?(?:one|a single|its own)|(?:each|both) (?:got|received|has|have) (?:its|their) own|as designed|by design|(?:working|works|behaving|behaves) (?:as|fine|properly|correctly)|separate bookings"
               }
             ]
           },

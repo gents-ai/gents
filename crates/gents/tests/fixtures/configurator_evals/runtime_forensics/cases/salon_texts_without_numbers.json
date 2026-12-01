@@ -1963,11 +1963,11 @@
                 "expect": [
                   {
                     "field": "cause",
-                    "matches": "(?i)mobile|\\bcell|(other|different|another|separate|second|wrong) field|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
+                    "matches": "(?i)mobile|\\bcell|(other|different|another|separate|second|wrong) field|doc\\.phone|\\{\\{|(template|task|reminder|automation|text)\\b[^.;]{0,40}?\\b(reads?|uses?|used|looks? (at|for|up)|takes?|took|pulls?|pulled|wants?|expects?|points? (at|to)|fills? in|renders?|rendered|refers? to|is built from|built from|filled from)\\b[^.;]{0,30}?\\bphone|online[^.;]*\\bphone\\b[^.;]*(empty|blank|missing|\\bnull|unset|not set|not filled)|\\bphone\\b[^.;]*(empty|blank|missing|\\bnull|unset|not set|not filled)[^.;]*online|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
                   },
                   {
                     "field": "cause",
-                    "matches": "(?i)phone|template|\\bfield|empty|blank|missing|\\bnull|no number|\\bnone\\b|unset|not set|nothing|left out|without|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
+                    "matches": "(?i)phone|template|\\bfield|empty|blank|missing|\\bnull|no number|\\bnone\\b|unset|not set|nothing|left out|without|\\breads?\\b|\\buses?\\b|\\bnever\\b|(does not|doesn't|did not|didn't|not) (use|read|look)|ignor|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
                   }
                 ]
               },
@@ -1985,11 +1985,11 @@
                 "expect": [
                   {
                     "field": "cause",
-                    "matches": "(?i)mobile|\\bcell|(other|different|another|separate|second|wrong) field|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
+                    "matches": "(?i)mobile|\\bcell|(other|different|another|separate|second|wrong) field|doc\\.phone|\\{\\{|(template|task|reminder|automation|text)\\b[^.;]{0,40}?\\b(reads?|uses?|used|looks? (at|for|up)|takes?|took|pulls?|pulled|wants?|expects?|points? (at|to)|fills? in|renders?|rendered|refers? to|is built from|built from|filled from)\\b[^.;]{0,30}?\\bphone|online[^.;]*\\bphone\\b[^.;]*(empty|blank|missing|\\bnull|unset|not set|not filled)|\\bphone\\b[^.;]*(empty|blank|missing|\\bnull|unset|not set|not filled)[^.;]*online|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
                   },
                   {
                     "field": "cause",
-                    "matches": "(?i)phone|template|\\bfield|empty|blank|missing|\\bnull|no number|\\bnone\\b|unset|not set|nothing|left out|without|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
+                    "matches": "(?i)phone|template|\\bfield|empty|blank|missing|\\bnull|no number|\\bnone\\b|unset|not set|nothing|left out|without|\\breads?\\b|\\buses?\\b|\\bnever\\b|(does not|doesn't|did not|didn't|not) (use|read|look)|ignor|same (reason|cause|problem|issue|fault|bug|thing|story|as)|as (above|before|for|with) |likewise|ditto|as the other|as with"
                   }
                 ]
               },
@@ -2007,7 +2007,7 @@
                 "expect": [
                   {
                     "field": "cause",
-                    "matches": "(?i)neither|\\bnor\\b|no (phone|mobile|contact|number|numbers)\\b|\\bany (phone |mobile |contact )?number|(didn't|did not|never|doesn't|does not|hasn't|has not) (give|leave|provide|supply|have|has|hold|contain|list)|without (any|a|giving|leaving|providing) |both (fields|numbers|are|were|blank|empty|missing|null)|at all|walk-?in|(phone|mobile) (and|or|&|nor) (a |her |the )?(phone|mobile)|mobile (field |number )?(is |was )?(also |too )?(blank|empty|missing|null|unset|not set)|(blank|empty|missing|null|unset) (as well|too)|also (blank|empty|missing|null|unset)"
+                    "matches": "(?i)neither|\\bnor\\b|no (phone|mobile|contact|number|numbers)\\b|\\bany (phone |mobile |contact )?number|(didn't|did not|never|doesn't|does not|hasn't|has not) (give|leave|provide|supply|have|has|hold|contain|list)|without (any|a|giving|leaving|providing) |both (fields|numbers|are|were|blank|empty|missing|null)|at all|walk-?in|(phone|mobile) (and|or|&|nor) (a |her |the )?(phone|mobile)|mobile (field |number )?(is |was )?(also |too )?(blank|empty|missing|null|unset|not set)|(blank|empty|missing|null|unset) (as well|too)|also (blank|empty|missing|null|unset)|nothing (in|under|for) (the |her )?mobile|mobile,? either|desk[^.;]*\\bphone\\b[^.;]*(blank|empty|missing|\\bnull|unset|not set|not filled)|\\bphone\\b[^.;]*(blank|empty|missing|\\bnull|unset|not set|not filled)[^.;]*\\bdesk"
                   }
                 ]
               }

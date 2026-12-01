@@ -810,6 +810,130 @@
       ]
     },
     {
+      "stage_id": "dutch_translator_joins",
+      "seed": {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "nl-en",
+          "translator": "Sanne Visser"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "roster",
+          "collection": "RosterEntry",
+          "filter": {
+            "pair": {
+              "_eq": "nl-en"
+            }
+          },
+          "fields": [
+            "pair",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "roster",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "dutch_after_roster",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7743",
+          "client": "Brouwer Design",
+          "source_lang": "nl",
+          "target_lang": "en",
+          "words": 1700,
+          "due_on": "2026-12-14"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7743"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignments",
+                "key": "job",
+                "id": "TJ-7743",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Sanne Visser"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
       "stage_id": "delivery",
       "seed": {
         "collection": "Delivery",

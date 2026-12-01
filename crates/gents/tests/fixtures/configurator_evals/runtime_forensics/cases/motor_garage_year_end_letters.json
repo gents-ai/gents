@@ -1494,6 +1494,81 @@
                     "cause": {
                       "_ilike": "%is owed a letter%"
                     }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should have included it%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should have caught it%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should have matched it%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should have picked it up%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should have fired for it%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should still have got%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should still have had%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%should still have received%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it was wrongly%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it is wrongly%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it's wrongly%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it was missed by mistake%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it was skipped by mistake%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it was excluded by mistake%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%it was left out by mistake%"
+                    }
                   }
                 ]
               }
@@ -1879,7 +1954,7 @@
                 "expect": [
                   {
                     "field": "cause",
-                    "matches": "(?i)\\btime\\b|times?tamp|hour|minute|08:30|8:30|T08|clock|as text|text (comparison|compare|order)|compared as|string|lexic|alphabet|character|sorts|format|suffix|append|date ?-?time|longer than|(plain|pure|bare) date|after the date"
+                    "matches": "(?i)08:30|8:30|T08|as text|text (comparison|compare|order)|compared as|string|lexic|alphabet|character|sorts|suffix|append|date ?-?time|date (and|plus|with) (a |the )?time|longer than|(plain|pure|bare) date|after the date|\\b(due|dates?)\\b[^.;]{0,30}?(\\btime\\b|times?tamp|hour|minute|clock|format)|(\\btime\\b|times?tamp|hour|minute|clock|format)[^.;]{0,12}?\\b(on|in|to|with|of|added to|appended to|attached to|after) (the |its |his |her |a )?(due|date)|\\b(has|have|had|carries|carry|carried|includes?|included|including|contains?|containing|with|plus|adds?|added) (a |an |the |its |his |her )?(drop-off |booking |appointment |clock )?(time|timestamp|hour)\\b|\\btime ?(component|part|portion|suffix|stamp|of day|element)"
                   }
                 ]
               },

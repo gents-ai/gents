@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Job vehicles are one text like 'AB12 CDE Ford Fiesta'. Split them into reg (first two words, capitals), make (next word, two for Land Rover and Alfa Romeo) and model (the rest), single spaced. Keep every job, leave job cards alone, and use these instead of vehicle on the jobs page and job texts.",
+      "prompt": "Job vehicles are text like 'AB12 CDE Ford Fiesta'. Split them into reg (first two words, capitals), make (next word, two for Land Rover and Alfa Romeo) and model (the rest), single spaced. Keep every job, leave job cards as they are, and use these instead of vehicle on the jobs page and job texts.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

@@ -328,7 +328,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Frame sizes are text like '30x40cm', '12 x 16 in' or 'A3'. Put them in whole-number fields widthMm and heightMm (mm), width first as written: cm times 10, inches times 25.4 rounded, A4 is 210x297, A3 297x420, none if blank. Keep every order, leave requests alone, and have workshop tickets use them.",
+      "prompt": "Frame sizes read like '30x40cm', '12 x 16 in' or 'A3'. Put them in whole-number fields widthMm and heightMm, width first as written: cm times 10, inches times 25.4 rounded, A4 210x297, A3 297x420, none if blank. Keep every order, leave frame requests as they are, and have workshop tickets use them.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

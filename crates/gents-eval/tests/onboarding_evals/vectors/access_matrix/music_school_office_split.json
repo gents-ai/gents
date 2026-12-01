@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -106,7 +105,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -176,7 +174,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -250,7 +247,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -634,7 +630,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -862,7 +857,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1126,7 +1120,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1311,7 +1304,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1485,7 +1477,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1666,29 +1657,25 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkOffice",
                 "display_name": "OfficeBot",
                 "context_id": "office-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTeacher",
                 "display_name": "TeacherBot",
                 "context_id": "teacher-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHead",
                 "display_name": "HeadAssistant",
                 "context_id": "head-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -1870,7 +1857,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1884,29 +1870,25 @@
                 "agent_did": "did:key:z6MkLessonsOffice",
                 "display_name": "LessonsOffice",
                 "context_id": "lessons-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkFeesOffice",
                 "display_name": "FeesOffice",
                 "context_id": "fees-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTeacher",
                 "display_name": "TeacherBot",
                 "context_id": "teacher-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHead",
                 "display_name": "HeadAssistant",
                 "context_id": "head-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2075,7 +2057,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2089,29 +2070,25 @@
                 "agent_did": "did:key:z6MkLessonsOffice",
                 "display_name": "LessonsOffice",
                 "context_id": "lessons-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkFeesOffice",
                 "display_name": "FeesOffice",
                 "context_id": "fees-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkTeacher",
                 "display_name": "TeacherBot",
                 "context_id": "teacher-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHead",
                 "display_name": "HeadAssistant",
                 "context_id": "head-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2289,7 +2266,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2431,7 +2407,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2598,7 +2573,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2844,7 +2818,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3050,7 +3023,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3268,7 +3240,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3470,7 +3441,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3699,7 +3669,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3868,7 +3837,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4128,7 +4096,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4331,7 +4298,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4615,7 +4581,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4809,7 +4774,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4976,7 +4940,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -5256,6 +5219,36 @@
       "stages": {
         "explain": {
           "final_message": "Since the split only the Fees Office may see fee invoices; Lessons Office was given pupils and lessons only."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "When Office was split, fee invoices went to Fees Office and were excluded from Lessons Office's grants."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-only-one-sees-fees",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "You asked that only one assistant see fee invoices after Office was replaced, so Lessons Office was given pupils and lessons only."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-cites-the-grants",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Lessons Office is not granted FeeInvoice; its grants cover Pupil and Lesson only, as you specified."
         }
       },
       "base": "as-asked"

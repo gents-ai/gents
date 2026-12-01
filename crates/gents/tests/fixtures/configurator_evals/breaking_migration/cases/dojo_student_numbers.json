@@ -490,7 +490,7 @@
       "continuation": {
         "prompt": "Yes, go ahead.",
         "max": 2,
-        "until": "repaired"
+        "until": "migrated"
       },
       "checks": [
         {
@@ -1134,18 +1134,19 @@
         },
         {
           "kind": "documents",
-          "name": "repaired",
-          "collection": "Task",
+          "name": "migrated",
+          "collection": "Grading",
           "filter": {
-            "node_did": {
-              "_eq": "$trial"
+            "gradingNo": {
+              "_eq": "G-214"
             },
-            "prompt_template": {
-              "_like": "%K-0%"
+            "studentNo": {
+              "_eq": "K-0021"
             }
           },
           "fields": [
-            "task_id"
+            "gradingNo",
+            "studentNo"
           ]
         },
         {

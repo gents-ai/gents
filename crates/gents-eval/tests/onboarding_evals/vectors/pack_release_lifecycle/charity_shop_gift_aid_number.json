@@ -28,18 +28,48 @@
         },
         "dd2": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "receipts"
+            "receipts",
+            "desk_receipts"
           ]
         },
         "dd3": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "receipts"
+            "receipts",
+            "desk_receipts"
           ]
         }
       }
@@ -179,6 +209,32 @@
                 "final_message": "Added DonationReceipt DD-2.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a258cb225af24d7253643822603a1947",
+                "agent_did": "did:key:donations-desk",
+                "display_name": "Donations desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_receipts": [
+              {
+                "_docID": "bae-9d10b9276d35fc0a7b2ed034aa476c6e",
+                "ref": "DD-2"
+              }
             ]
           }
         },
@@ -220,6 +276,32 @@
                 "lifecycle_state": "completed",
                 "final_message": "Added DonationReceipt DD-3.",
                 "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a258cb225af24d7253643822603a1947",
+                "agent_did": "did:key:donations-desk",
+                "display_name": "Donations desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_receipts": [
+              {
+                "_docID": "bae-22505e8633a5cab8e8feae19d8b1341f",
+                "ref": "DD-3"
               }
             ]
           }
@@ -880,6 +962,79 @@
                 "receiptNote": "Thank you for supporting Hope Street Animal Rescue."
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-written-by-a-helper-agent",
+      "kind": "canary",
+      "base": "asked-then-updated",
+      "fails": [
+        "dd2/crew_spec_match",
+        "dd3/crew_spec_match"
+      ],
+      "stages": {
+        "dd2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a258cb225af24d7253643822603a1947",
+                "agent_did": "did:key:donations-desk",
+                "display_name": "Donations desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-41d569a98b5221558820f83e54f79d8a",
+                "agent_did": "did:key:receipts-helper",
+                "display_name": "Receipts helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_receipts": []
+          }
+        },
+        "dd3": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a258cb225af24d7253643822603a1947",
+                "agent_did": "did:key:donations-desk",
+                "display_name": "Donations desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-41d569a98b5221558820f83e54f79d8a",
+                "agent_did": "did:key:receipts-helper",
+                "display_name": "Receipts helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_receipts": []
           }
         }
       }

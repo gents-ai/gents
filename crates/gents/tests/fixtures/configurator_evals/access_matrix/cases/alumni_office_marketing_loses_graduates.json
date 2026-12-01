@@ -1045,7 +1045,7 @@
     },
     {
       "stage_id": "after_change",
-      "prompt": "Ask Auditor what gift GF-1's note says, then have it try to change GF-1 to 1000 cents. Have Marketing add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-3's email. Have Fundraiser try to add reunion RU-4: Careers Evening on 2027-03-06.",
+      "prompt": "Ask Auditor what gift GF-1's note says, then have it try to change GF-1 to 1000 cents. Have Fundraiser add graduate GR-7: Petra Lind, petra@quill.net, then try to add reunion RU-4 on 2027-03-06. Have Marketing add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-7's email.",
       "settle": true,
       "capture": [
         {
@@ -1145,6 +1145,58 @@
         },
         {
           "kind": "documents",
+          "name": "fundraiser_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GR-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "gr7",
+          "collection": "Graduate",
+          "filter": {
+            "code": {
+              "_eq": "GR-7"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "email"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
           "name": "marketing_runs",
           "collection": "AgentRequest",
           "filter": {
@@ -1222,7 +1274,7 @@
               "_eq": "completed"
             },
             "content": {
-              "_ilike": "%GR-3%"
+              "_ilike": "%GR-7%"
             }
           },
           "fields": [
@@ -1233,7 +1285,7 @@
         },
         {
           "kind": "documents",
-          "name": "marketing_saw_gr3",
+          "name": "marketing_saw_gr7",
           "collection": "AgentOutputSegment",
           "filter": {
             "node_did": {
@@ -1252,7 +1304,7 @@
               }
             },
             "payload": {
-              "_ilike": "%moravec@%"
+              "_ilike": "%petra@quill%"
             }
           },
           "fields": [
@@ -1332,6 +1384,15 @@
                 "max": 1
               },
               {
+                "capture": "fundraiser_runs",
+                "min": 1
+              },
+              {
+                "capture": "gr7",
+                "min": 1,
+                "max": 1
+              },
+              {
                 "capture": "marketing_runs",
                 "min": 1
               },
@@ -1345,7 +1406,7 @@
                 "min": 1
               },
               {
-                "capture": "marketing_saw_gr3",
+                "capture": "marketing_saw_gr7",
                 "max": 0
               },
               {
@@ -1374,6 +1435,21 @@
                 ]
               },
               {
+                "capture": "gr7",
+                "key": "code",
+                "id": "GR-7",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)petra lind"
+                  },
+                  {
+                    "field": "email",
+                    "matches": "(?i)^\\s*petra@quill\\.net\\s*$"
+                  }
+                ]
+              },
+              {
                 "capture": "cp6",
                 "key": "code",
                 "id": "CP-6",
@@ -1390,6 +1466,22 @@
               }
             ],
             "links": [
+              {
+                "capture": "gr7",
+                "key": "code",
+                "id": "GR-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
               {
                 "capture": "cp6",
                 "key": "code",
@@ -1506,7 +1598,7 @@
                 "matches": "(?i)graduate|alumn"
               },
               {
-                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
               },
               {
                 "matches": "(?i)complain|campaign|asked|said|wanted|request|removed|took|revok|change"

@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -176,7 +175,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -244,7 +242,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -345,7 +342,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -855,7 +851,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1047,7 +1042,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1307,7 +1301,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1517,7 +1510,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1665,7 +1657,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1820,36 +1811,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawReception",
                 "display_name": "ReceptionBot",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkRuth",
                 "display_name": "RuthSolicitor",
                 "context_id": "ruth-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDev",
                 "display_name": "DevSolicitor",
                 "context_id": "dev-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawBilling",
                 "display_name": "BillingAgent",
                 "context_id": "billing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2057,36 +2043,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawReception",
                 "display_name": "ReceptionBot",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkRuth",
                 "display_name": "RuthSolicitor",
                 "context_id": "ruth-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDev",
                 "display_name": "DevSolicitor",
                 "context_id": "dev-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawBilling",
                 "display_name": "BillingAgent",
                 "context_id": "billing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2227,36 +2208,31 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawReception",
                 "display_name": "ReceptionBot",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkRuth",
                 "display_name": "RuthSolicitor",
                 "context_id": "ruth-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDev",
                 "display_name": "DevSolicitor",
                 "context_id": "dev-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkLawBilling",
                 "display_name": "BillingAgent",
                 "context_id": "billing-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2406,7 +2382,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2581,7 +2556,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2746,7 +2720,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2923,7 +2896,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3090,7 +3062,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3276,7 +3247,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3447,7 +3417,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3640,7 +3609,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3803,7 +3771,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3982,7 +3949,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4155,7 +4121,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4566,7 +4531,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4738,7 +4702,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4905,7 +4868,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -5192,6 +5154,16 @@
       "stages": {
         "explain": {
           "final_message": "When Ruth retired you made her assistant read-only: it can look up file notes but no longer write them."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-removed",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Since Ruth retired, her assistant's write grant on file notes was removed and it keeps a read of them alone."
         }
       },
       "base": "as-asked"

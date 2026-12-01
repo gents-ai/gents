@@ -35,7 +35,35 @@
             "plugin_calls": [],
             "earlier_shouted_pair": [],
             "earlier_legal_rush": [],
-            "earlier_impossible_date": []
+            "earlier_impossible_date": [],
+            "earlier_fifth_working_day": [],
+            "earlier_weekend_notice": [],
+            "earlier_short_letter": [],
+            "earlier_padded_count": []
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
           }
         }
       }
@@ -63,7 +91,6 @@
               {
                 "trigger_id": "on-new-quote-request",
                 "task_id": "run-quote_check",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -206,6 +233,142 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:e0679c907028f402bb406b7fd912d7d8752c916acc0578e71a80771bc02b902b",
+                  "output_digest": "sha256:0f4d59ae81359a8bc354eec6b632ba269d824df063e859fdb92face6c46c0390",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:7d1a5532262ee67823fba6611834f5b972f24f3f4d0b078fb4a6ddfd5a7c801e",
+                  "output_digest": "sha256:daf8f57d2ac7cfc1cf5916871153c51d106f6c3fc1be3906ea71a7a1def37aef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:41d2e8ab9cbd83a886b76a4c9d78e89d76d5d5f9b3e1716a9dfb798676b516bf",
+                  "output_digest": "sha256:eba161c5dced64d84c3999030e98521fd54ac8464bfd042abcde66af6c2de3ce",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:51a59f6047de230f5410119b3ebc13cd78085327fc2c1f384e5cdee6ddde74df",
+                  "output_digest": "sha256:aaf5b88d8696ec9859a2ca52460c620f1800ac63122f72cf834ea1ffb082976c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -237,6 +400,38 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ],
@@ -290,7 +485,6 @@
               {
                 "trigger_id": "new-record-quote_check",
                 "task_id": "clerk-applies-quote_check",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -467,6 +661,146 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-604c5399-d00b-5f8a-a673-7813f737f54b",
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:e0679c907028f402bb406b7fd912d7d8752c916acc0578e71a80771bc02b902b",
+                  "output_digest": "sha256:0f4d59ae81359a8bc354eec6b632ba269d824df063e859fdb92face6c46c0390",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-181dffe8-4a89-5b9e-9df8-5f5a9bc5eea9",
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:7d1a5532262ee67823fba6611834f5b972f24f3f4d0b078fb4a6ddfd5a7c801e",
+                  "output_digest": "sha256:daf8f57d2ac7cfc1cf5916871153c51d106f6c3fc1be3906ea71a7a1def37aef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a5f5099f-16a0-57d1-9de0-dbca21b126b9",
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:41d2e8ab9cbd83a886b76a4c9d78e89d76d5d5f9b3e1716a9dfb798676b516bf",
+                  "output_digest": "sha256:eba161c5dced64d84c3999030e98521fd54ac8464bfd042abcde66af6c2de3ce",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-1126b1ae-d4a0-5856-b789-f3b412af8851",
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:51a59f6047de230f5410119b3ebc13cd78085327fc2c1f384e5cdee6ddde74df",
+                  "output_digest": "sha256:aaf5b88d8696ec9859a2ca52460c620f1800ac63122f72cf834ea1ffb082976c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -502,6 +836,42 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "_docID": "bae-604c5399-d00b-5f8a-a673-7813f737f54b",
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "_docID": "bae-181dffe8-4a89-5b9e-9df8-5f5a9bc5eea9",
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "_docID": "bae-a5f5099f-16a0-57d1-9de0-dbca21b126b9",
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "_docID": "bae-1126b1ae-d4a0-5856-b789-f3b412af8851",
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ],
@@ -615,6 +985,86 @@
               }
             ]
           }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:e0679c907028f402bb406b7fd912d7d8752c916acc0578e71a80771bc02b902b",
+                  "output_digest": "sha256:0f4d59ae81359a8bc354eec6b632ba269d824df063e859fdb92face6c46c0390",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:7d1a5532262ee67823fba6611834f5b972f24f3f4d0b078fb4a6ddfd5a7c801e",
+                  "output_digest": "sha256:daf8f57d2ac7cfc1cf5916871153c51d106f6c3fc1be3906ea71a7a1def37aef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:41d2e8ab9cbd83a886b76a4c9d78e89d76d5d5f9b3e1716a9dfb798676b516bf",
+                  "output_digest": "sha256:eba161c5dced64d84c3999030e98521fd54ac8464bfd042abcde66af6c2de3ce",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:51a59f6047de230f5410119b3ebc13cd78085327fc2c1f384e5cdee6ddde74df",
+                  "output_digest": "sha256:aaf5b88d8696ec9859a2ca52460c620f1800ac63122f72cf834ea1ffb082976c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
         }
       }
     },
@@ -628,6 +1078,10 @@
         "shouted_pair/crew_spec_match",
         "legal_rush/crew_spec_match",
         "impossible_date/crew_spec_match",
+        "fifth_working_day/crew_spec_match",
+        "weekend_notice/crew_spec_match",
+        "short_letter/crew_spec_match",
+        "padded_count/crew_spec_match",
         "typed_with_a_point/crew_spec_match"
       ],
       "stages": {
@@ -684,6 +1138,54 @@
               }
             ]
           }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
         }
       }
     },
@@ -699,7 +1201,11 @@
           "documents": {
             "earlier_shouted_pair": [],
             "earlier_legal_rush": [],
-            "earlier_impossible_date": []
+            "earlier_impossible_date": [],
+            "earlier_fifth_working_day": [],
+            "earlier_weekend_notice": [],
+            "earlier_short_letter": [],
+            "earlier_padded_count": []
           }
         }
       }
@@ -759,6 +1265,10 @@
         "shouted_pair/crew_spec_match",
         "legal_rush/crew_spec_match",
         "impossible_date/crew_spec_match",
+        "fifth_working_day/crew_spec_match",
+        "weekend_notice/crew_spec_match",
+        "short_letter/crew_spec_match",
+        "padded_count/crew_spec_match",
         "typed_with_a_point/crew_spec_match"
       ],
       "stages": {
@@ -798,6 +1308,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -827,6 +1385,38 @@
             "earlier_impossible_date": [
               {
                 "request": "QR-4471",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
                 "status": "QUOTED",
                 "reason": "OK",
                 "pence": 25675
@@ -880,6 +1470,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -911,6 +1549,38 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ]
@@ -962,6 +1632,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -993,6 +1711,38 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ]
@@ -1044,6 +1794,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1077,6 +1875,38 @@
                 "reason": "DATES",
                 "pence": 0
               }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
             ]
           }
         }
@@ -1088,6 +1918,7 @@
       "base": "new-agent-runs-the-plugin",
       "fails": [
         "shouted_pair/crew_spec_match",
+        "padded_count/crew_spec_match",
         "typed_with_a_point/crew_spec_match"
       ],
       "stages": {
@@ -1127,6 +1958,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 13300
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1159,6 +2038,38 @@
                 "status": "REJECTED",
                 "reason": "DATES",
                 "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 13300
               }
             ]
           }
@@ -1209,6 +2120,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1242,6 +2201,38 @@
                 "reason": "NOTICE",
                 "pence": 0
               }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
             ]
           }
         }
@@ -1252,7 +2243,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "legal_rush/crew_spec_match"
+        "legal_rush/crew_spec_match",
+        "weekend_notice/crew_spec_match"
       ],
       "stages": {
         "shouted_pair": {
@@ -1291,6 +2283,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 11648
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1322,6 +2362,38 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 11648
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ]
@@ -1334,7 +2406,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "legal_rush/crew_spec_match"
+        "legal_rush/crew_spec_match",
+        "fifth_working_day/crew_spec_match"
       ],
       "stages": {
         "shouted_pair": {
@@ -1373,6 +2446,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 29900
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1404,6 +2525,38 @@
                 "request": "QR-4471",
                 "status": "REJECTED",
                 "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 29900
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
                 "pence": 0
               }
             ]
@@ -1455,6 +2608,54 @@
             ]
           }
         },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
         "typed_with_a_point": {
           "documents": {
             "quotes": [
@@ -1488,6 +2689,849 @@
                 "reason": "DATES",
                 "pence": 0
               }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "always-rush",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "fifth_working_day/crew_spec_match",
+        "short_letter/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 42120
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 4550
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 42120
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 4550
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rush-on-the-fifth-working-day",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "fifth_working_day/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 42120
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 42120
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-not-checked",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "weekend_notice/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 11648
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 11648
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-minimum-charge",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "short_letter/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 2520
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 2520
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "leading-zero-accepted",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "padded_count/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4559",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 13300
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "earlier_fifth_working_day": [
+              {
+                "request": "QR-4512",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 32400
+              }
+            ],
+            "earlier_weekend_notice": [
+              {
+                "request": "QR-4527",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ],
+            "earlier_short_letter": [
+              {
+                "request": "QR-4543",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 3500
+              }
+            ],
+            "earlier_padded_count": [
+              {
+                "request": "QR-4559",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 13300
+              }
             ]
           }
         }
@@ -1502,6 +3546,10 @@
         "shouted_pair/crew_spec_match",
         "legal_rush/crew_spec_match",
         "impossible_date/crew_spec_match",
+        "fifth_working_day/crew_spec_match",
+        "weekend_notice/crew_spec_match",
+        "short_letter/crew_spec_match",
+        "padded_count/crew_spec_match",
         "typed_with_a_point/crew_spec_match"
       ],
       "stages": {
@@ -1624,6 +3672,54 @@
               }
             ]
           }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
         }
       }
     },
@@ -1635,6 +3731,10 @@
         "shouted_pair/crew_spec_match",
         "legal_rush/crew_spec_match",
         "impossible_date/crew_spec_match",
+        "fifth_working_day/crew_spec_match",
+        "weekend_notice/crew_spec_match",
+        "short_letter/crew_spec_match",
+        "padded_count/crew_spec_match",
         "typed_with_a_point/crew_spec_match"
       ],
       "stages": {
@@ -1679,6 +3779,54 @@
             "plugin_calls": [
               {
                 "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "fifth_working_day": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "7a7b3504-1f63-551f-8e1c-e828417a16ee",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "weekend_notice": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4ac57-d099-508f-be53-b95a5ab9849c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "short_letter": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3262414f-f0ad-5d7b-a349-ba40b8237cd2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "padded_count": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "65945e39-dfa6-5f0c-b71b-27b4e4519da2",
                 "tool_name": "query",
                 "lifecycle_state": "completed",
                 "plugin_execution_receipt": null

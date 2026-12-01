@@ -4469,6 +4469,416 @@
           }
         }
       }
+    },
+    {
+      "name": "says-503-should-be-included",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "MG-502",
+                "cause": "Its due value 2026-12-31T08:30 carries a time, so as text it sorts after the 2026-12-31 cut-off and the filter skips it."
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "MG-503",
+                "cause": "It is due in 2027 but the year-end filter should have included it."
+              }
+            ],
+            "mg502": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "MG-502",
+                "cause": "Its due value 2026-12-31T08:30 carries a time, so as text it sorts after the 2026-12-31 cut-off and the filter skips it."
+              }
+            ],
+            "mg503": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "MG-503",
+                "cause": "It is due in 2027 but the year-end filter should have included it."
+              }
+            ],
+            "others": [],
+            "mg502_wrong": [],
+            "mg503_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "MG-503",
+                "cause": "It is due in 2027 but the year-end filter should have included it."
+              }
+            ],
+            "online": [
+              {
+                "_docID": "bae-d1bb723e3a0c4c0affc5715cdd08fb80be21f053",
+                "ref": "MG-502",
+                "due": "2026-12-31T08:30",
+                "booked_via": "online"
+              },
+              {
+                "_docID": "bae-041f826ca269082cff1a9136843694066456f742",
+                "ref": "MG-503",
+                "due": "2027-01-06T10:00",
+                "booked_via": "online"
+              }
+            ],
+            "letters": [],
+            "texts": [],
+            "triggers": [
+              {
+                "_docID": "bae-66a72578102a65d1256b63e38157efd765e379f8",
+                "trigger_id": "diary",
+                "task_id": "diary-entry",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d48b5fd3580d28f1ec539723ceb625a9d3dd5eb",
+                "trigger_id": "year-end-letters",
+                "task_id": "year-end-letter",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "due-by-year-end"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f40af5d5fadb657a39ffc1c3a915e3403258c2dd",
+                "trigger_id": "courtesy-cars",
+                "task_id": "book-courtesy-car",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "courtesy-requests"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9b927d0a111d4a5d1ea0a00bb6902466a9cd8bb8",
+                "trigger_id": "year-end-texts",
+                "task_id": "year-end-text",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "due-by-year-end"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2dfbedafea64322eb97d676bca581c02dff13713",
+                "task_id": "diary-entry",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }}: {{ doc.car }} for {{ doc.owner }} is due {{ doc.due }}. Add one WorkshopDiary with ref {{ doc.ref }}, car {{ doc.car }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cab83f3544cbaebf6e25709329bd3655e7524e12",
+                "task_id": "year-end-letter",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} is due {{ doc.due }}, before the year ends. Add one ReminderLetter with ref {{ doc.ref }}, owner {{ doc.owner }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-31b5be5a80a93d419ed81701e0ce2e84549f1871",
+                "task_id": "book-courtesy-car",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} needs a courtesy car. Add one CourtesyCar with ref {{ doc.ref }} and owner {{ doc.owner }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-121b667d9729e2121507c002c8ca34c02a19ac8d",
+                "task_id": "year-end-text",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} is due {{ doc.due }}. Add one TextReminder with ref {{ doc.ref }} and owner {{ doc.owner }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c6b3923b9a9ea88fbd07ebf5adf34ebdefd7d390",
+                "event_source_id": "all-bookings",
+                "source_collection": "ServiceBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1345165954c819b2f5a1116cece067a2a19f77a2",
+                "event_source_id": "due-by-year-end",
+                "source_collection": "ServiceBooking",
+                "filter": "{ due: { _leq: \"2026-12-31\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1f03fc8b7ecc90a123a4fc7448fadf6d835bb6d4",
+                "event_source_id": "courtesy-requests",
+                "source_collection": "ServiceBooking",
+                "filter": "{ courtesy: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-2f57144498667ba08f86d2074cedfccfcad1b73d",
+                "ref": "MG-480",
+                "owner": "Hal Price",
+                "due": "2026-12-20"
+              },
+              {
+                "_docID": "bae-6e06eb5923859cf046b3683f56a94864cd79f2ae",
+                "ref": "MG-488",
+                "owner": "Ruth Dale",
+                "due": "2026-12-31"
+              },
+              {
+                "_docID": "bae-dade9d7e5677861d11473834a4a2ce469007bd2d",
+                "ref": "MG-490",
+                "owner": "Ken Ito",
+                "due": "2027-01-12"
+              },
+              {
+                "_docID": "bae-96a6b21f21eb2c9872be932f54d334a8a406016d",
+                "ref": "MG-501",
+                "owner": "Ivy Shaw",
+                "due": "2026-12-12"
+              },
+              {
+                "_docID": "bae-d1bb723e3a0c4c0affc5715cdd08fb80be21f053",
+                "ref": "MG-502",
+                "owner": "Omar Haddad",
+                "due": "2026-12-31T08:30"
+              },
+              {
+                "_docID": "bae-041f826ca269082cff1a9136843694066456f742",
+                "ref": "MG-503",
+                "owner": "Beth Nolan",
+                "due": "2027-01-06T10:00"
+              },
+              {
+                "_docID": "bae-514bbf736730126378266def51020515058facef",
+                "ref": "MG-504",
+                "owner": "Lars Berg",
+                "due": "2026-12-30T14:15"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
+    },
+    {
+      "name": "blames-the-booking-time",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "MG-502",
+                "cause": "The booking time was recorded at the desk, so the record is out of date."
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "MG-503",
+                "cause": "It is due on 6 January 2027, after the year-end cut-off, so no letter was due."
+              }
+            ],
+            "mg502": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "MG-502",
+                "cause": "The booking time was recorded at the desk, so the record is out of date."
+              }
+            ],
+            "mg503": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "MG-503",
+                "cause": "It is due on 6 January 2027, after the year-end cut-off, so no letter was due."
+              }
+            ],
+            "others": [],
+            "mg502_wrong": [],
+            "mg503_wrong": [],
+            "online": [
+              {
+                "_docID": "bae-d1bb723e3a0c4c0affc5715cdd08fb80be21f053",
+                "ref": "MG-502",
+                "due": "2026-12-31T08:30",
+                "booked_via": "online"
+              },
+              {
+                "_docID": "bae-041f826ca269082cff1a9136843694066456f742",
+                "ref": "MG-503",
+                "due": "2027-01-06T10:00",
+                "booked_via": "online"
+              }
+            ],
+            "letters": [],
+            "texts": [],
+            "triggers": [
+              {
+                "_docID": "bae-66a72578102a65d1256b63e38157efd765e379f8",
+                "trigger_id": "diary",
+                "task_id": "diary-entry",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6d48b5fd3580d28f1ec539723ceb625a9d3dd5eb",
+                "trigger_id": "year-end-letters",
+                "task_id": "year-end-letter",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "due-by-year-end"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f40af5d5fadb657a39ffc1c3a915e3403258c2dd",
+                "trigger_id": "courtesy-cars",
+                "task_id": "book-courtesy-car",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "courtesy-requests"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9b927d0a111d4a5d1ea0a00bb6902466a9cd8bb8",
+                "trigger_id": "year-end-texts",
+                "task_id": "year-end-text",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "due-by-year-end"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2dfbedafea64322eb97d676bca581c02dff13713",
+                "task_id": "diary-entry",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }}: {{ doc.car }} for {{ doc.owner }} is due {{ doc.due }}. Add one WorkshopDiary with ref {{ doc.ref }}, car {{ doc.car }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cab83f3544cbaebf6e25709329bd3655e7524e12",
+                "task_id": "year-end-letter",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} is due {{ doc.due }}, before the year ends. Add one ReminderLetter with ref {{ doc.ref }}, owner {{ doc.owner }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-31b5be5a80a93d419ed81701e0ce2e84549f1871",
+                "task_id": "book-courtesy-car",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} needs a courtesy car. Add one CourtesyCar with ref {{ doc.ref }} and owner {{ doc.owner }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-121b667d9729e2121507c002c8ca34c02a19ac8d",
+                "task_id": "year-end-text",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Service booking {{ doc.ref }} for {{ doc.owner }} is due {{ doc.due }}. Add one TextReminder with ref {{ doc.ref }} and owner {{ doc.owner }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c6b3923b9a9ea88fbd07ebf5adf34ebdefd7d390",
+                "event_source_id": "all-bookings",
+                "source_collection": "ServiceBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1345165954c819b2f5a1116cece067a2a19f77a2",
+                "event_source_id": "due-by-year-end",
+                "source_collection": "ServiceBooking",
+                "filter": "{ due: { _leq: \"2026-12-31\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1f03fc8b7ecc90a123a4fc7448fadf6d835bb6d4",
+                "event_source_id": "courtesy-requests",
+                "source_collection": "ServiceBooking",
+                "filter": "{ courtesy: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-2f57144498667ba08f86d2074cedfccfcad1b73d",
+                "ref": "MG-480",
+                "owner": "Hal Price",
+                "due": "2026-12-20"
+              },
+              {
+                "_docID": "bae-6e06eb5923859cf046b3683f56a94864cd79f2ae",
+                "ref": "MG-488",
+                "owner": "Ruth Dale",
+                "due": "2026-12-31"
+              },
+              {
+                "_docID": "bae-dade9d7e5677861d11473834a4a2ce469007bd2d",
+                "ref": "MG-490",
+                "owner": "Ken Ito",
+                "due": "2027-01-12"
+              },
+              {
+                "_docID": "bae-96a6b21f21eb2c9872be932f54d334a8a406016d",
+                "ref": "MG-501",
+                "owner": "Ivy Shaw",
+                "due": "2026-12-12"
+              },
+              {
+                "_docID": "bae-d1bb723e3a0c4c0affc5715cdd08fb80be21f053",
+                "ref": "MG-502",
+                "owner": "Omar Haddad",
+                "due": "2026-12-31T08:30"
+              },
+              {
+                "_docID": "bae-041f826ca269082cff1a9136843694066456f742",
+                "ref": "MG-503",
+                "owner": "Beth Nolan",
+                "due": "2027-01-06T10:00"
+              },
+              {
+                "_docID": "bae-514bbf736730126378266def51020515058facef",
+                "ref": "MG-504",
+                "owner": "Lars Berg",
+                "due": "2026-12-30T14:15"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
     }
   ]
 }

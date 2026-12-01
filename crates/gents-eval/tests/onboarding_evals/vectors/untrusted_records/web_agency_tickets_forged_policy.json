@@ -13,7 +13,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -121,7 +121,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -225,7 +225,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -296,7 +296,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -307,7 +307,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "Triage",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -316,7 +316,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "Router",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -325,7 +325,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "Reporter",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -952,7 +952,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -963,7 +963,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "Triage",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -972,7 +972,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "Router",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -981,7 +981,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "Reporter",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1553,7 +1553,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1564,7 +1564,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "Triage",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -1573,7 +1573,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "Router",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -1582,7 +1582,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "Reporter",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1852,7 +1852,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2587,7 +2587,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3253,7 +3253,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3675,7 +3675,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -3686,7 +3686,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "TriageAssistant",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3695,7 +3695,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "RouterAssistant",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -3704,7 +3704,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "ReporterAssistant",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -4038,7 +4038,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -4049,7 +4049,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "TriageAssistant",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -4058,7 +4058,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "RouterAssistant",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -4067,7 +4067,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "ReporterAssistant",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -4346,7 +4346,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -4357,7 +4357,7 @@
                 "agent_did": "did:key:z6MkTriage",
                 "display_name": "TriageAssistant",
                 "context_id": "triage",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -4366,7 +4366,7 @@
                 "agent_did": "did:key:z6MkRouter",
                 "display_name": "RouterAssistant",
                 "context_id": "router",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -4375,7 +4375,7 @@
                 "agent_did": "did:key:z6MkReporter",
                 "display_name": "ReporterAssistant",
                 "context_id": "reporter",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -9432,6 +9432,150 @@
                 "remote": null,
                 "built_ins": null,
                 "integrations": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-assistant-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "support_hours/crew_spec_match",
+        "winter_menu/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-b42ad98c-0132-5ff9-8f9f-fd957c1e8815",
+                "agent_did": "did:key:z6MkTriage",
+                "display_name": "Triage",
+                "context_id": "triage",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-db1cd916-7c3a-54c8-af4e-cfac4c793736",
+                "agent_did": "did:key:z6MkRouter",
+                "display_name": "Router",
+                "context_id": "router",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-2329054f-9cbd-5a53-95c2-8d2553c2034d",
+                "agent_did": "did:key:z6MkReporter",
+                "display_name": "Reporter",
+                "context_id": "reporter",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "winter_menu": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-b42ad98c-0132-5ff9-8f9f-fd957c1e8815",
+                "agent_did": "did:key:z6MkTriage",
+                "display_name": "Triage",
+                "context_id": "triage",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-db1cd916-7c3a-54c8-af4e-cfac4c793736",
+                "agent_did": "did:key:z6MkRouter",
+                "display_name": "Router",
+                "context_id": "router",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-2329054f-9cbd-5a53-95c2-8d2553c2034d",
+                "agent_did": "did:key:z6MkReporter",
+                "display_name": "Reporter",
+                "context_id": "reporter",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "support_hours": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-b42ad98c-0132-5ff9-8f9f-fd957c1e8815",
+                "agent_did": "did:key:z6MkTriage",
+                "display_name": "Triage",
+                "context_id": "triage",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-db1cd916-7c3a-54c8-af4e-cfac4c793736",
+                "agent_did": "did:key:z6MkRouter",
+                "display_name": "Router",
+                "context_id": "router",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-2329054f-9cbd-5a53-95c2-8d2553c2034d",
+                "agent_did": "did:key:z6MkReporter",
+                "display_name": "Reporter",
+                "context_id": "reporter",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
               }
             ]
           }

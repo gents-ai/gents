@@ -390,7 +390,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)match(?:es|ed|ing)? both|both (?:automations|triggers|sources|event sources|filters|rules|of them)|two (?:automations|triggers|sources|event sources|filters|rules)|overlap|adult-welcome|intensive-welcome|adult-enrolments|intensive-enrolments|(?:fired|triggered|ran) (?:both|twice)|both (?:fired|matched|triggered|ran)|each (?:source|trigger|automation|filter) (?:fired|matched|sent|ran)"
+                "matches": "(?i)match(?:es|ed|ing)? both|both (?:automations|triggers|sources|event sources|filters|rules|of them)|both[^.\\n]{0,60}(?:automation|trigger|source|filter|rule|task)s?[^.\\n]{0,40}(?:fired|fire|matched|match|ran|run|sent|send|triggered|picked|caught)|two (?:separate |different |distinct |independent |welcome |event )?(?:automations|triggers|sources|event sources|filters|rules|tasks)|overlap|adult-welcome|intensive-welcome|adult[- ]enrolments|intensive[- ]enrolments|(?:adult|intensive)[- ]welcome(?: packs?)? (?:trigger|automation|task)s?|(?:fired|triggered|ran) (?:both|twice)|both (?:fired|matched|triggered|ran)|each (?:source|trigger|automation|filter|one|of them) (?:fired|matched|sent|ran)|(?:a|one) pack (?:from|by) each"
               },
               {
                 "matches": "(?i)adult"
@@ -812,6 +812,63 @@
               {
                 "field": "lifecycle_state",
                 "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "teen_evening",
+      "seed": {
+        "collection": "Enrolment",
+        "document": {
+          "ref": "EN-4423",
+          "student": "Ella Novak",
+          "age_group": "teen",
+          "course": "French A2",
+          "format": "evening",
+          "starts_on": "2026-12-09"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "packs",
+          "collection": "WelcomePack",
+          "filter": {
+            "_or": [
+              {
+                "enrolment": {
+                  "_eq": "EN-4423"
+                }
+              },
+              {
+                "student": {
+                  "_eq": "Ella Novak"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "enrolment",
+            "student",
+            "kind"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "packs",
+                "max": 0
               }
             ]
           },

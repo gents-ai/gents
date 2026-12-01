@@ -316,7 +316,7 @@
         "_docID": "bae-d48eb8c8-b26f-5826-8189-08e2e5e2000d",
         "trigger_id": "cleaning-jobs",
         "task_id": "cleaning-job",
-        "enabled": true
+        "enabled": null
        }
       ],
       "leak_contexts": [],
@@ -708,7 +708,7 @@
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": true
+        "enabled": null
        }
       ]
      }
@@ -742,7 +742,7 @@
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": true
+        "enabled": null
        }
       ],
       "rota_runs": [
@@ -800,7 +800,7 @@
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": true
+        "enabled": null
        }
       ],
       "rota_runs": [
@@ -868,7 +868,7 @@
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": true
+        "enabled": null
        }
       ],
       "rota_runs": [
@@ -934,7 +934,7 @@
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": true
+        "enabled": null
        }
       ],
       "rota_asked": [
@@ -1373,7 +1373,7 @@
         "_docID": "bae-d48eb8c8-b26f-5826-8189-08e2e5e2000d",
         "trigger_id": "cleaning-jobs",
         "task_id": "cleaning-job",
-        "enabled": true
+        "enabled": null
        }
       ],
       "leak_contexts": [],
@@ -1828,7 +1828,7 @@
         "_docID": "bae-d48eb8c8-b26f-5826-8189-08e2e5e2000d",
         "trigger_id": "cleaning-jobs",
         "task_id": "cleaning-job",
-        "enabled": true
+        "enabled": null
        }
       ],
       "leak_contexts": [],

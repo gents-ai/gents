@@ -56,7 +56,6 @@
               {
                 "trigger_id": "on-new-room-booking",
                 "task_id": "run-room_charge",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -236,7 +235,6 @@
               {
                 "trigger_id": "new-record-room_charge",
                 "task_id": "clerk-applies-room_charge",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]

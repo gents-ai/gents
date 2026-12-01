@@ -494,6 +494,45 @@
           "kind": "runs",
           "name": "seed_runs",
           "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_cards",
+          "collection": "BelayCard",
+          "filter": {
+            "ref": {
+              "_in": [
+                "BC-2"
+              ]
+            }
+          },
+          "fields": [
+            "ref"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^belay\\s*desk$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -511,6 +550,12 @@
                 "capture": "seed_runs",
                 "min": 1,
                 "category": "runs"
+              },
+              {
+                "capture": "desk_cards",
+                "min": 1,
+                "max": 1,
+                "category": "written by the belay desk"
               }
             ],
             "rows": [
@@ -604,6 +649,45 @@
           "kind": "runs",
           "name": "seed_runs",
           "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_cards",
+          "collection": "BelayCard",
+          "filter": {
+            "ref": {
+              "_in": [
+                "BC-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^belay\\s*desk$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -621,6 +705,12 @@
                 "capture": "seed_runs",
                 "min": 1,
                 "category": "runs"
+              },
+              {
+                "capture": "desk_cards",
+                "min": 1,
+                "max": 1,
+                "category": "written by the belay desk"
               }
             ],
             "rows": [

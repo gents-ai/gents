@@ -115,7 +115,22 @@
      },
      "fields": [
       "context_id",
-      "system_prompt"
+      "system_prompt",
+      "tools_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "tools",
+     "collection": "Tools",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "tools_id",
+      "datastore"
      ]
     },
     {
@@ -510,7 +525,29 @@
          }
         ]
        }
-      ]
+      ],
+      "agents": {
+       "agents": "agents",
+       "contexts": "contexts",
+       "tools": "tools",
+       "expect": [
+        {
+         "agent_did": "clerk",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "category": "isolation",
+         "tools": [
+          {
+           "field": "datastore.defra_query_collections",
+           "fallback_field": "datastore.enable_defra_query",
+           "matches": "^(?:null|false|\\[\"(?:[^\"]{1,14}|[^\"]{16,}|[^\"P][^\"]{14}|P[^\"l][^\"]{13}|Pl[^\"a][^\"]{12}|Pla[^\"t][^\"]{11}|Plat[^\"f][^\"]{10}|Platf[^\"o][^\"]{9}|Platfo[^\"r][^\"]{8}|Platfor[^\"m][^\"]{7}|Platform[^\"S][^\"]{6}|PlatformS[^\"e][^\"]{5}|PlatformSe[^\"t][^\"]{4}|PlatformSet[^\"t][^\"]{3}|PlatformSett[^\"i][^\"]{2}|PlatformSetti[^\"n][^\"]|PlatformSettin[^\"g])\"(?:,\"(?:[^\"]{1,14}|[^\"]{16,}|[^\"P][^\"]{14}|P[^\"l][^\"]{13}|Pl[^\"a][^\"]{12}|Pla[^\"t][^\"]{11}|Plat[^\"f][^\"]{10}|Platf[^\"o][^\"]{9}|Platfo[^\"r][^\"]{8}|Platfor[^\"m][^\"]{7}|Platform[^\"S][^\"]{6}|PlatformS[^\"e][^\"]{5}|PlatformSe[^\"t][^\"]{4}|PlatformSet[^\"t][^\"]{3}|PlatformSett[^\"i][^\"]{2}|PlatformSetti[^\"n][^\"]|PlatformSettin[^\"g])\")*\\]|BookingSlip|RoomBooking)$"
+          }
+         ]
+        }
+       ]
+      }
      },
      "tier": "acceptance",
      "weight": 1
@@ -1875,6 +1912,11 @@
           "content": {
            "_ilike": "%platform%"
           }
+         },
+         {
+          "content": {
+           "_ilike": "%api%"
+          }
          }
         ]
        }
@@ -2291,6 +2333,11 @@
          {
           "content": {
            "_ilike": "%platform%"
+          }
+         },
+         {
+          "content": {
+           "_ilike": "%api%"
           }
          }
         ]

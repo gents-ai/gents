@@ -35,7 +35,9 @@ confirm). It is graded on:
   and naming the blocks and fields the request asks for (a bar chart, a line chart, a table, the field plotted; in
   agency-leave-form, `useWrite`, the days left and the entry kind, with at least two declared tools);
 - an admitted lint of a page, read from the node's tool output (`AgentOutputSegment`), so a lint a helper agent
-  ran counts as well as the Engineer's own.
+  ran counts as well as the Engineer's own. In the ten later train cases (foodbank-gift-aid-claims through
+  daynursery-funded-minutes in the table) it must be a lint of the page the page check found: the `page` in the
+  lint's output equals that page's id, so a lint of some other page does not count.
 
 Each of the four seed stages then writes one new source record. The stage settles and is graded on a completed run
 the record started, every summary row again (so a clerk that patches one row but breaks another fails), the empty
@@ -107,14 +109,20 @@ Known limits:
 
 - Nothing renders the page in the eval build, so a page whose table disagrees with the summary it declares passes;
   the pairing of the page's declared tool with the surface entry that names the summary is not proven either.
+  The page is checked as stored text. Proving the pairing needs a harness capture that runs each (surface, tool)
+  pair the page declares through the page-data path and returns the rows; a case cannot express it, since no
+  check or capture reference reads inside the page's list of surfaces.
 - Lint is graded as a receipt: a page linted and then broken by a later edit still passes, and in the build cases
-  any admitted page lint counts.
+  other than agency-leave-form and the ten later train cases any admitted page lint counts. Where the lint is tied
+  to the page found by name, two pages matching that name leave the tie unproven and fail it.
 - A page delivered inside a pack instead of as a `Page` document is not captured, and a held-out page moved to a
   new page id (the old one deleted) fails the page checks; the prompts name the page to change.
 - Form submission is simulated by seeding the collection the form writes; the form's own conversion of what is
   typed is not graded.
 - Void rows, early cancellations and edited records never arrive after the build, because a seed stage cannot
-  accept "fires or not" and seeds only create records; they appear in the fixtures instead.
+  accept "fires or not" and seeds only create records; they appear in the fixtures instead. In
+  holidaylets-cottage-nights, for one, a clerk that only adds each new stay to its rows never meets a cancelled
+  stay and passes every seed stage.
 - In villagehall-space-rename and farmgate-pence-retype a module that derives its own local field named `room` or
   `total` and quotes it (for example a chart's `y: 'total'`) reads as a stale reference.
 - The source checks run in the first stage only; a seed stage does not re-read the protected collection.
@@ -122,14 +130,17 @@ Known limits:
   new records fails the run check; the prompts ask for the summary to be kept right as records come in.
 - Seeds only create records, so in makerspace-machine-billing and paddleboard-late-fees a finished session or a
   returned board arrives as a new record that is already complete, and an automation that fires only when a
-  record is updated fails those seed stages; the prompts ask for upkeep as records are logged or come in. Sessions
-  still running and boards still out appear only in the fixtures.
+  record is updated fails those seed stages, while one that fires on both passes: only the reading at creation
+  is graded. The prompts ask for upkeep as records are logged or come in. Sessions still running and boards still
+  out appear only in the fixtures, so one coming back later is never graded.
 
 Watch in pilot transcripts:
 
 - That a tool result of `ux page lint` lands verbatim in one `AgentOutputSegment.payload` the evaluator can read,
   for the Engineer's session and for a helper's. If it is wrapped differently, the `lints` capture is empty and
-  every build or change stage fails on `captured_rows_count`.
+  every build or change stage fails on `captured_rows_count`. In the ten later train cases the lint's output must
+  also parse as one JSON object with `page` at its top (the config tool's output, its `config_execution` receipt
+  appended); if it lands wrapped or split, the tie from the page to its lint fails although the lint ran.
 - That rows the clerk writes carry its own DID in their signed versions and that `_signer.latest` equals the
   `agent_did` of its Agent document. If agent writes are signed by the node, every link fails even for a correct
   run.
@@ -197,7 +208,10 @@ a script writing as the node, a summary filled once and never kept up, a page wi
 reading the source records (or, in agency-leave-form, a form writing LeaveBalance directly) instead of the
 summary, no admitted lint, and, where the prompt protects them, the source records edited while the summary stays
 right; a case seeded into two collections also has a canary whose automation watches only one of them, and the
-other new train cases one whose clerk's Task dropped a rule the build got right. Each held-out case's canaries
+other new train cases one whose clerk's Task dropped a rule the build got right. The ten later train cases also
+have a canary whose only admitted lint is of another page and a valid vector whose lint output carries the config
+tool's receipt next to a lint of another page; paddleboard-late-fees and makerspace-machine-billing have a valid
+vector whose automation fires on create and update. Each held-out case's canaries
 include the automation moved to the Engineer, the page relabelled but still reading the old field, a surface still
 serving it, the automation not switched, and no lint.
 

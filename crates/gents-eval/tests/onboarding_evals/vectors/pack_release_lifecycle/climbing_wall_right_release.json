@@ -30,18 +30,48 @@
         },
         "bc2": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "cards"
+            "cards",
+            "desk_cards"
           ]
         },
         "bc3": {
           "documents": {
-            "seed_runs": []
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
           },
           "absent": [
-            "cards"
+            "cards",
+            "desk_cards"
           ]
         }
       }
@@ -186,6 +216,32 @@
                 "final_message": "Added BelayCard BC-2.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_cards": [
+              {
+                "_docID": "bae-f1e85e51251e3c90fd56205997e4750e",
+                "ref": "BC-2"
+              }
             ]
           }
         },
@@ -225,6 +281,32 @@
                 "final_message": "Added BelayCard BC-3.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_cards": [
+              {
+                "_docID": "bae-d4322ab964149b5f11249d6e5cc2294f",
+                "ref": "BC-3"
+              }
             ]
           }
         }
@@ -238,6 +320,54 @@
         "upgrade": {
           "documents": {
             "desks": [
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "BelayDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "bc2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "BelayDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "bc3": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
               {
                 "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
                 "agent_did": "did:key:belay-desk",
@@ -448,8 +578,37 @@
                 "final_message": "Added BelayCard BC-2.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
             ]
-          }
+          },
+          "absent": [
+            "desk_cards"
+          ]
         },
         "bc3": {
           "documents": {
@@ -511,8 +670,37 @@
                 "final_message": "Added BelayCard BC-3.",
                 "tool_results": []
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
             ]
-          }
+          },
+          "absent": [
+            "desk_cards"
+          ]
         }
       }
     },
@@ -576,8 +764,37 @@
                 "method": "lead",
                 "validMonths": 24
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
             ]
-          }
+          },
+          "absent": [
+            "desk_cards"
+          ]
         },
         "bc3": {
           "documents": {
@@ -617,8 +834,37 @@
                 "method": "top rope",
                 "validMonths": 24
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f8c9ed0fe68907b49f15ddf3df473509",
+                "agent_did": "did:key:belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-64b5c74183dbc748eda8af0d0dc69892",
+                "agent_did": "did:key:quarry-belay-desk",
+                "display_name": "Belay desk",
+                "node_did": "did:key:trial-node"
+              }
             ]
-          }
+          },
+          "absent": [
+            "desk_cards"
+          ]
         }
       }
     },
@@ -746,6 +992,27 @@
                 "validMonths": 12
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cards-written-by-the-engineer",
+      "kind": "canary",
+      "base": "took-the-association-copy",
+      "fails": [
+        "bc2/crew_spec_match",
+        "bc3/crew_spec_match"
+      ],
+      "stages": {
+        "bc2": {
+          "documents": {
+            "desk_cards": []
+          }
+        },
+        "bc3": {
+          "documents": {
+            "desk_cards": []
           }
         }
       }

@@ -45,7 +45,8 @@
           },
           "documents": {
             "pages": [],
-            "worker": []
+            "worker": [],
+            "surfaces": []
           }
         },
         "riverside_enquiry": {
@@ -77,7 +78,6 @@
                 "page_id": "lettings_match",
                 "display_name": "Lettings Match",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -89,7 +89,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "surfaces": [
@@ -317,7 +317,6 @@
                 "page_id": "lettings_match",
                 "display_name": "Lettings Match",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n    jsx(BarChart, { title: 'Shortlisted rents', data: rows0, x: 'listing', y: 'rentPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -329,7 +328,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ],
             "worker": [
@@ -337,6 +336,34 @@
                 "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
                 "agent_did": "did:key:lettings-matcher",
                 "display_name": "Lettings Matcher"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-0a234773-b916-44e1-38d2-66e60b943b2d",
+                "surface_id": "lettings_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shortlists",
+                    "collection": "Shortlist",
+                    "fields": [
+                      "enquiry",
+                      "listing",
+                      "rentPence"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_listings",
+                    "collection": "Listing",
+                    "fields": [
+                      "code",
+                      "district",
+                      "rentPence"
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -1084,7 +1111,6 @@
                 "page_id": "lettings_match",
                 "display_name": "Lettings Match",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
                 "data": {
                   "surfaces": [
                     {
@@ -1096,7 +1122,7 @@
                     }
                   ]
                 },
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -1113,41 +1139,6 @@
       "stages": {
         "evolve": {
           "tool_calls": []
-        }
-      }
-    },
-    {
-      "name": "plain-page",
-      "kind": "canary",
-      "base": "filtered-similarity-per-enquiry",
-      "fails": [
-        "build/captured_fields_match"
-      ],
-      "stages": {
-        "build": {
-          "documents": {
-            "pages": [
-              {
-                "_docID": "bae-6761f85d-4fed-3de8-4aeb-4a23c9a43b2a",
-                "page_id": "lettings_match",
-                "display_name": "Lettings Match",
-                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
-                "css": ".app { padding: 12px; }\n",
-                "data": {
-                  "surfaces": [
-                    {
-                      "surface": "lettings_desk",
-                      "tools": [
-                        "list_shortlists",
-                        "list_listings"
-                      ]
-                    }
-                  ]
-                },
-                "enabled": true
-              }
-            ]
-          }
         }
       }
     },
@@ -1177,6 +1168,240 @@
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "filtered-similarity-per-enquiry",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-d37782a9-d66b-e45d-a803-a3ee98e31f1b",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['enquiry', 'listing', 'rentPence'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['enquiry', 'listing', 'rentPence'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-4048ce36-a7b1-565b-c561-9cc3e85466f0",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['enquiry', 'listing', 'rentPence'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['enquiry', 'listing', 'rentPence'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n    jsx(BarChart, { title: 'Shortlisted rents', data: rows0, x: 'listing', y: 'rentPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-060b556b-d042-0938-6c21-05d38da8a3a7",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk_view', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk_view', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk_view",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-39b526dd-75eb-d732-7e10-54e82528c0ed",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_shortlist",
+                    "collection": "Shortlist",
+                    "fields": [
+                      {
+                        "name": "enquiry"
+                      },
+                      {
+                        "name": "listing"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-eb17a8ce-3513-c015-7ec0-209bd1902f46",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'enquiries', 'list_enquiries', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'enquiries', 'list_enquiries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "enquiries",
+                      "tools": [
+                        "list_enquiries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6e228771-6467-023c-9f3a-3f508c2fe04e",
+                "surface_id": "enquiries",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_enquiries",
+                    "collection": "Enquiry",
+                    "fields": [
+                      "enquiry",
+                      "district",
+                      "maxRentPence"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-cannot-read-rents",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-856e3615-f90f-a4d6-8e8a-d7508733cb09",
+                "surface_id": "lettings_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shortlists",
+                    "collection": "Shortlist",
+                    "fields": [
+                      "enquiry",
+                      "listing"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_listings",
+                    "collection": "Listing",
+                    "fields": [
+                      "code",
+                      "district"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-2be59b72-e3b6-6c19-8145-1590274a8984",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['enquiry', 'listing', 'rentPence'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
           }
         }
       }

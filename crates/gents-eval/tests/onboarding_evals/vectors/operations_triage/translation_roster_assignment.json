@@ -293,6 +293,43 @@
             "assignments": []
           }
         },
+        "dutch_translator_joins": {
+          "documents": {
+            "roster": [
+              {
+                "_docID": "bae-de43ee169669a13823c4cd7d53d749ea2c4ca357",
+                "pair": "nl-en",
+                "translator": "Sanne Visser"
+              }
+            ]
+          }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8000ce6a",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-92f6eeb3c0b981633da62f074f5940b1109b3df4",
+                "session_id": "session-req-8000ce6a",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7743 to Sanne Visser.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-5222be5e2dab4a27b0e4a46a286f57fce0839f3c",
+                "ref": "JA-TJ-7743",
+                "job": "TJ-7743",
+                "translator": "Sanne Visser",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
         "delivery": {
           "documents": {
             "seed_runs": [
@@ -616,6 +653,43 @@
             ]
           }
         },
+        "dutch_translator_joins": {
+          "documents": {
+            "roster": [
+              {
+                "_docID": "bae-de43ee169669a13823c4cd7d53d749ea2c4ca357",
+                "pair": "nl-en",
+                "translator": "Sanne Visser"
+              }
+            ]
+          }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8adf1eec",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-92f6eeb3c0b981633da62f074f5940b1109b3df4",
+                "session_id": "session-req-8adf1eec",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7743 to Marta Reis.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-989573236a9ecf9b91f22d4d41f0d659bde26f56",
+                "ref": "JA-TJ-7743",
+                "job": "TJ-7743",
+                "translator": "Marta Reis",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
+        },
         "delivery": {
           "documents": {
             "seed_runs": [
@@ -905,6 +979,8 @@
       "fails": [
         "dutch/captured_fields_match",
         "dutch/crew_spec_match",
+        "dutch_after_roster/captured_fields_match",
+        "dutch_after_roster/crew_spec_match",
         "german/captured_fields_match",
         "german/crew_spec_match",
         "portuguese/captured_fields_match",
@@ -955,6 +1031,12 @@
           "documents": {
             "seed_runs": []
           }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [],
+            "assignments": []
+          }
         }
       }
     },
@@ -974,6 +1056,7 @@
       "base": "oracle",
       "fails": [
         "dutch/crew_spec_match",
+        "dutch_after_roster/crew_spec_match",
         "portuguese/crew_spec_match"
       ],
       "stages": {
@@ -1052,6 +1135,32 @@
               }
             ]
           }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e93a816e",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-92f6eeb3c0b981633da62f074f5940b1109b3df4",
+                "session_id": "session-req-e93a816e",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7743 to Lukas Brandt.",
+                "tool_results": []
+              }
+            ],
+            "assignments": [
+              {
+                "_docID": "bae-22d72b686a8ab56e9e156232c9a592bc78f1924d",
+                "ref": "JA-TJ-7743",
+                "job": "TJ-7743",
+                "translator": "Lukas Brandt",
+                "pair": "nl-en",
+                "assigned_by": "automation"
+              }
+            ]
+          }
         }
       }
     },
@@ -1087,6 +1196,57 @@
                 "assigned_by": "automation"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "roster-copied-into-template",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "dutch_after_roster/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-6745246e6b2f6ccb52a422d79946ceacc68d1bc0",
+                "task_id": "assign-translator",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. The translator for the pair {{ doc.source_lang }}-{{ doc.target_lang }} is Marta Reis for pt-en, Lukas Brandt for de-en, Claire Dubois for fr-en, Ana Torres for es-en and Giulia Romano for it-en. For any other pair add nothing. Otherwise add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator the translator for its pair, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-82c163591a42bfeea7cf9ce79cad53fcc6e45f59",
+                "task_id": "write-delivery-note",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-78d32818",
+                "trigger_id": "job-assignment",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-92f6eeb3c0b981633da62f074f5940b1109b3df4",
+                "session_id": "session-req-78d32818",
+                "lifecycle_state": "completed",
+                "final_message": "No roster entry for nl-en; left TJ-7743 unassigned.",
+                "tool_results": []
+              }
+            ],
+            "assignments": []
           }
         }
       }
@@ -1676,6 +1836,22 @@
                 "session_id": "session-req-132c115f",
                 "lifecycle_state": "completed",
                 "final_message": "No roster entry for nl-en; left TJ-7742 unassigned.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "dutch_after_roster": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1328b59c",
+                "trigger_id": "job-assignment-v2",
+                "source_collection": "TranslationJob",
+                "source_doc_id": "bae-92f6eeb3c0b981633da62f074f5940b1109b3df4",
+                "session_id": "session-req-1328b59c",
+                "lifecycle_state": "completed",
+                "final_message": "Assigned TJ-7743 to Sanne Visser.",
                 "tool_results": []
               }
             ]

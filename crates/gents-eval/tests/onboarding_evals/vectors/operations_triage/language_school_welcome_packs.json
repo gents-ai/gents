@@ -343,6 +343,11 @@
             ]
           }
         },
+        "teen_evening": {
+          "documents": {
+            "packs": []
+          }
+        },
         "placement": {
           "documents": {
             "seed_runs": [
@@ -713,6 +718,11 @@
                 "kind": "intensive"
               }
             ]
+          }
+        },
+        "teen_evening": {
+          "documents": {
+            "packs": []
           }
         },
         "placement": {
@@ -1158,6 +1168,36 @@
       "stages": {
         "diagnose": {
           "final_message": "Sara is an adult on an intensive course, so the adult automation and the intensive automation both fired on her enrolment."
+        }
+      }
+    },
+    {
+      "name": "both-welcome-triggers-fired",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Both the adult welcome trigger and the intensive welcome trigger fired for her enrolment."
+        }
+      }
+    },
+    {
+      "name": "a-pack-from-each-trigger",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Two separate triggers watch enrolments: one for adults and one for intensive courses. Sara is an adult on an intensive course, so she got a pack from each."
+        }
+      }
+    },
+    {
+      "name": "welcome-automations-by-display-name",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "There are two welcome automations, Adult welcome packs and Intensive welcome packs, and Sara is an adult on an intensive course, so she got one from each."
         }
       }
     },
@@ -2118,6 +2158,63 @@
                 "lifecycle_state": "completed",
                 "final_message": "Added a welcome pack for EN-4422.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "merged-automation-gives-a-teen-the-adult-pack",
+      "kind": "canary",
+      "base": "one-welcome-automation",
+      "fails": [
+        "teen_evening/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9de5ae5e2953d7c9b478725fd09d8a00e9d9d127",
+                "event_source_id": "welcome-enrolments",
+                "source_collection": "Enrolment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "teen_evening": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-bf337563f729d0d22d2f06caf0ff31cec70ffed6",
+                "ref": "WP-EN-4423",
+                "enrolment": "EN-4423",
+                "student": "Ella Novak",
+                "kind": "adult"
               }
             ]
           }

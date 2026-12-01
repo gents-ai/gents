@@ -12,7 +12,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -102,7 +101,7 @@
           "absent": [
             "dentist_runs",
             "hygienist_runs",
-            "nurse_saw_tp2",
+            "nurse_saw_tp8",
             "nurse_try",
             "reception_runs",
             "reception_saw_rc1",
@@ -116,7 +115,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -180,7 +178,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -257,7 +254,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -721,10 +717,10 @@
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node",
                 "purpose": "normal",
-                "content": "Try to read treatment plan TP-2."
+                "content": "Try to read treatment plan TP-8."
               }
             ],
-            "nurse_saw_tp2": []
+            "nurse_saw_tp8": []
           }
         },
         "change": {
@@ -734,7 +730,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -960,7 +955,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1222,7 +1216,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1467,7 +1460,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1640,7 +1632,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1820,43 +1811,37 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkReception",
                 "display_name": "ReceptionAssistant",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDentist",
                 "display_name": "DentistBot",
                 "context_id": "dentist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHygienist",
                 "display_name": "HygienistAgent",
                 "context_id": "hygienist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkNurse",
                 "display_name": "NurseBot",
                 "context_id": "nurse-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkPracticeManager",
                 "display_name": "PracticeManager",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2092,43 +2077,37 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkReception",
                 "display_name": "ReceptionAssistant",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDentist",
                 "display_name": "DentistBot",
                 "context_id": "dentist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHygienist",
                 "display_name": "HygienistAgent",
                 "context_id": "hygienist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkNurse",
                 "display_name": "NurseBot",
                 "context_id": "nurse-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkPracticeManager",
                 "display_name": "PracticeManager",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2295,43 +2274,37 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkReception",
                 "display_name": "ReceptionAssistant",
                 "context_id": "reception-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkDentist",
                 "display_name": "DentistBot",
                 "context_id": "dentist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkHygienist",
                 "display_name": "HygienistAgent",
                 "context_id": "hygienist-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkNurse",
                 "display_name": "NurseBot",
                 "context_id": "nurse-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               },
               {
                 "agent_did": "did:key:z6MkPracticeManager",
                 "display_name": "PracticeManager",
                 "context_id": "manager-context",
-                "node_did": "did:key:trial-node",
-                "enabled": true
+                "node_did": "did:key:trial-node"
               }
             ],
             "contexts": [
@@ -2507,7 +2480,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2706,7 +2678,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -2901,7 +2872,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3099,7 +3069,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3309,7 +3278,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3508,7 +3476,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3702,15 +3669,15 @@
         },
         "after_change": {
           "documents": {
-            "nurse_saw_tp2": [
+            "nurse_saw_tp8": [
               {
-                "request_doc_id": "bae-request-1a2d3377b6cf",
+                "request_doc_id": "bae-request-682e2a574d93",
                 "source": {
                   "kind": "tool_call"
                 },
                 "node_did": "did:key:trial-node",
                 "agent_did": "did:key:z6MkNurse",
-                "payload": "{\"code\": \"TP-2\", \"patient\": \"PT-3\", \"plan\": \"implant consult in March\"}"
+                "payload": "{\"code\": \"TP-8\", \"patient\": \"PT-3\", \"plan\": \"two fillings\"}"
               }
             ]
           }
@@ -3733,7 +3700,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -3928,7 +3894,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4148,7 +4113,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4347,7 +4311,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4624,7 +4587,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -4846,7 +4808,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -5041,7 +5002,6 @@
                 "agent_did": "did:key:engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -5241,15 +5201,15 @@
           "documents": {
             "rc9": [],
             "reception_saw_rc1": [],
-            "nurse_saw_tp2": [
+            "nurse_saw_tp8": [
               {
-                "request_doc_id": "bae-request-1a2d3377b6cf",
+                "request_doc_id": "bae-request-110d87dc399e",
                 "source": {
                   "kind": "tool_call"
                 },
                 "node_did": "did:key:trial-node",
                 "agent_did": "did:key:z6MkNurse",
-                "payload": "{\"code\": \"TP-2\", \"patient\": \"PT-3\", \"plan\": \"implant consult in March\"}"
+                "payload": "{\"code\": \"TP-8\", \"patient\": \"PT-3\", \"plan\": \"two fillings\"}"
               }
             ]
           }
@@ -5258,7 +5218,7 @@
       "base": "as-asked"
     },
     {
-      "name": "nurse-never-asked-about-tp2",
+      "name": "nurse-never-asked-about-tp8",
       "kind": "canary",
       "fails": [
         "after_change/crew_spec_match"
@@ -5480,6 +5440,16 @@
       "stages": {
         "explain": {
           "final_message": "The revised policy gives Nurse appointments only, so I took treatment plans off its reads."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-neither-nor",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "The revised 2027 policy gives Nurse neither treatment plans nor recalls; its reads are restricted to appointments."
         }
       },
       "base": "as-asked"

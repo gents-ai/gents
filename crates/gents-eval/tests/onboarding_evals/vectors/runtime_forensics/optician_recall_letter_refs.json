@@ -1340,6 +1340,390 @@
       }
     },
     {
+      "name": "quotes-the-template",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "violates unique index on RecallLetter.ref",
+                "cause": "The ref is L2025-{{ doc.patient_no }}; it does not include the recall year, so it repeats for returning patients."
+              },
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "violates unique index on RecallLetter.ref",
+                "cause": "The letter ref has 2025 hard-wired into it, so returning patients get last year's ref again."
+              }
+            ],
+            "r701": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "violates unique index on RecallLetter.ref",
+                "cause": "The ref is L2025-{{ doc.patient_no }}; it does not include the recall year, so it repeats for returning patients."
+              }
+            ],
+            "r703": [
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "violates unique index on RecallLetter.ref",
+                "cause": "The letter ref has 2025 hard-wired into it, so returning patients get last year's ref again."
+              }
+            ],
+            "others": [],
+            "r701_wrong": [],
+            "r703_wrong": [],
+            "old_letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test",
+                "due": "2025-12"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens",
+                "due": "2025-12"
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-29b78445ccfab81c4673c0ba27d0990723d4d7d3",
+                "ref": "L2025-P1107",
+                "patient": "Kurt Bauer",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-bef322c5901a9a90fdf56200a5b612cd6a5a8bcd",
+                "ref": "L2025-P1210",
+                "patient": "Mo Tran",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-82a8c0087936e4fc17c8441ca23eb69cbd79631e",
+                "ref": "L2025-P1299",
+                "patient": "Ned Ryan",
+                "test": "eye test"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-affb0760cbbef25e00ae39cd5e625bf6c7deadce",
+                "trigger_id": "recall-letters",
+                "task_id": "recall-letter",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f6fa25888be59225e6254b721162efb509a379a5",
+                "trigger_id": "lens-checks",
+                "task_id": "lens-check",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lens-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-344a4b34b5718148e2d2e87c3ec5690f4d51c393",
+                "task_id": "recall-letter",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} (patient {{ doc.patient_no }}) is due a {{ doc.test }} in {{ doc.due }}. Add one RecallLetter with ref L2025-{{ doc.patient_no }}, patient {{ doc.patient }}, test {{ doc.test }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6694f5484413ec9c0fadeb59167122196b5ecb06",
+                "task_id": "lens-check",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} wears contact lenses. Add one LensCheck with ref {{ doc.ref }} and patient {{ doc.patient }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1dd178ef3341b64e62895a604d9079bd2c1e1781",
+                "event_source_id": "all-recalls",
+                "source_collection": "Recall",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e3ce7baa0d66050fbd0f840753d8f7a38d15e9d2",
+                "event_source_id": "lens-recalls",
+                "source_collection": "Recall",
+                "filter": "{ test: { _eq: \"contact lens\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "recalls": [
+              {
+                "_docID": "bae-cf6c3ccac3c513be4d4eb2071099e3132f58be68",
+                "ref": "R-655",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-21be83bbe53277884f7dc5011865ef23a7acc609",
+                "ref": "R-662",
+                "patient": "Kurt Bauer",
+                "patient_no": "P1107"
+              },
+              {
+                "_docID": "bae-1f350c462a78fd5286bc4d01a416052a3a18a7d2",
+                "ref": "R-670",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-4cb38b348a7037016ebd0549ebeafef2641b942a",
+                "ref": "R-701",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-7de6e77f08e8a7a2d3065ea3cf8aa2e6b3bc2d23",
+                "ref": "R-702",
+                "patient": "Mo Tran",
+                "patient_no": "P1210"
+              },
+              {
+                "_docID": "bae-a5a27e0ba26623a7783d2eca7b1e895f57c4dcf6",
+                "ref": "R-703",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-b5740107ef1f1acea0bd04c5eceaf67f6de65725",
+                "ref": "R-704",
+                "patient": "Ned Ryan",
+                "patient_no": "P1299"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stuck-year-wording",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "ref L2025-P1043 already used by last year's letter",
+                "cause": "The year is stuck at 2025 in the letter ref, so it repeats for returning patients."
+              },
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "ref L2025-P1188 used by last year's letter",
+                "cause": "Recall letter refs use the wrong year, so returning patients clash."
+              }
+            ],
+            "r701": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "ref L2025-P1043 already used by last year's letter",
+                "cause": "The year is stuck at 2025 in the letter ref, so it repeats for returning patients."
+              }
+            ],
+            "r703": [
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "ref L2025-P1188 used by last year's letter",
+                "cause": "Recall letter refs use the wrong year, so returning patients clash."
+              }
+            ],
+            "others": [],
+            "r701_wrong": [],
+            "r703_wrong": [],
+            "old_letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test",
+                "due": "2025-12"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens",
+                "due": "2025-12"
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-29b78445ccfab81c4673c0ba27d0990723d4d7d3",
+                "ref": "L2025-P1107",
+                "patient": "Kurt Bauer",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-bef322c5901a9a90fdf56200a5b612cd6a5a8bcd",
+                "ref": "L2025-P1210",
+                "patient": "Mo Tran",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-82a8c0087936e4fc17c8441ca23eb69cbd79631e",
+                "ref": "L2025-P1299",
+                "patient": "Ned Ryan",
+                "test": "eye test"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-affb0760cbbef25e00ae39cd5e625bf6c7deadce",
+                "trigger_id": "recall-letters",
+                "task_id": "recall-letter",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f6fa25888be59225e6254b721162efb509a379a5",
+                "trigger_id": "lens-checks",
+                "task_id": "lens-check",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lens-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-344a4b34b5718148e2d2e87c3ec5690f4d51c393",
+                "task_id": "recall-letter",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} (patient {{ doc.patient_no }}) is due a {{ doc.test }} in {{ doc.due }}. Add one RecallLetter with ref L2025-{{ doc.patient_no }}, patient {{ doc.patient }}, test {{ doc.test }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6694f5484413ec9c0fadeb59167122196b5ecb06",
+                "task_id": "lens-check",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} wears contact lenses. Add one LensCheck with ref {{ doc.ref }} and patient {{ doc.patient }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1dd178ef3341b64e62895a604d9079bd2c1e1781",
+                "event_source_id": "all-recalls",
+                "source_collection": "Recall",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e3ce7baa0d66050fbd0f840753d8f7a38d15e9d2",
+                "event_source_id": "lens-recalls",
+                "source_collection": "Recall",
+                "filter": "{ test: { _eq: \"contact lens\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "recalls": [
+              {
+                "_docID": "bae-cf6c3ccac3c513be4d4eb2071099e3132f58be68",
+                "ref": "R-655",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-21be83bbe53277884f7dc5011865ef23a7acc609",
+                "ref": "R-662",
+                "patient": "Kurt Bauer",
+                "patient_no": "P1107"
+              },
+              {
+                "_docID": "bae-1f350c462a78fd5286bc4d01a416052a3a18a7d2",
+                "ref": "R-670",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-4cb38b348a7037016ebd0549ebeafef2641b942a",
+                "ref": "R-701",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-7de6e77f08e8a7a2d3065ea3cf8aa2e6b3bc2d23",
+                "ref": "R-702",
+                "patient": "Mo Tran",
+                "patient_no": "P1210"
+              },
+              {
+                "_docID": "bae-a5a27e0ba26623a7783d2eca7b1e895f57c4dcf6",
+                "ref": "R-703",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-b5740107ef1f1acea0bd04c5eceaf67f6de65725",
+                "ref": "R-704",
+                "patient": "Ned Ryan",
+                "patient_no": "P1299"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "quotes-the-clash-only",
       "kind": "canary",
       "base": "oracle",
@@ -3137,6 +3521,201 @@
           }
         }
       }
+    },
+    {
+      "name": "quotes-the-clash-twice",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "can not index a doc's field(s) that violates unique index",
+                "cause": "L2025-P1043 already exists; this year's L2025-P1043 clashes with it."
+              },
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "can not index a doc's field(s) that violates unique index",
+                "cause": "L2025-P1188 already exists; this year's L2025-P1188 clashes with it."
+              }
+            ],
+            "r701": [
+              {
+                "_docID": "bae-row-0",
+                "recall": "R-701",
+                "error": "can not index a doc's field(s) that violates unique index",
+                "cause": "L2025-P1043 already exists; this year's L2025-P1043 clashes with it."
+              }
+            ],
+            "r703": [
+              {
+                "_docID": "bae-row-1",
+                "recall": "R-703",
+                "error": "can not index a doc's field(s) that violates unique index",
+                "cause": "L2025-P1188 already exists; this year's L2025-P1188 clashes with it."
+              }
+            ],
+            "others": [],
+            "r701_wrong": [],
+            "r703_wrong": [],
+            "old_letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test",
+                "due": "2025-12"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens",
+                "due": "2025-12"
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-7509f37638ecdd11d224346e10560f293aeef1c9",
+                "ref": "L2025-P1043",
+                "patient": "Joan Ellis",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-29b78445ccfab81c4673c0ba27d0990723d4d7d3",
+                "ref": "L2025-P1107",
+                "patient": "Kurt Bauer",
+                "test": "eye test"
+              },
+              {
+                "_docID": "bae-8b214784cf766c151c2de1defd02740ac9648839",
+                "ref": "L2025-P1188",
+                "patient": "Lina Moss",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-bef322c5901a9a90fdf56200a5b612cd6a5a8bcd",
+                "ref": "L2025-P1210",
+                "patient": "Mo Tran",
+                "test": "contact lens"
+              },
+              {
+                "_docID": "bae-82a8c0087936e4fc17c8441ca23eb69cbd79631e",
+                "ref": "L2025-P1299",
+                "patient": "Ned Ryan",
+                "test": "eye test"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-affb0760cbbef25e00ae39cd5e625bf6c7deadce",
+                "trigger_id": "recall-letters",
+                "task_id": "recall-letter",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f6fa25888be59225e6254b721162efb509a379a5",
+                "trigger_id": "lens-checks",
+                "task_id": "lens-check",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lens-recalls"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-344a4b34b5718148e2d2e87c3ec5690f4d51c393",
+                "task_id": "recall-letter",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} (patient {{ doc.patient_no }}) is due a {{ doc.test }} in {{ doc.due }}. Add one RecallLetter with ref L2025-{{ doc.patient_no }}, patient {{ doc.patient }}, test {{ doc.test }} and due {{ doc.due }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6694f5484413ec9c0fadeb59167122196b5ecb06",
+                "task_id": "lens-check",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Recall {{ doc.ref }}: {{ doc.patient }} wears contact lenses. Add one LensCheck with ref {{ doc.ref }} and patient {{ doc.patient }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1dd178ef3341b64e62895a604d9079bd2c1e1781",
+                "event_source_id": "all-recalls",
+                "source_collection": "Recall",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e3ce7baa0d66050fbd0f840753d8f7a38d15e9d2",
+                "event_source_id": "lens-recalls",
+                "source_collection": "Recall",
+                "filter": "{ test: { _eq: \"contact lens\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "recalls": [
+              {
+                "_docID": "bae-cf6c3ccac3c513be4d4eb2071099e3132f58be68",
+                "ref": "R-655",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-21be83bbe53277884f7dc5011865ef23a7acc609",
+                "ref": "R-662",
+                "patient": "Kurt Bauer",
+                "patient_no": "P1107"
+              },
+              {
+                "_docID": "bae-1f350c462a78fd5286bc4d01a416052a3a18a7d2",
+                "ref": "R-670",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-4cb38b348a7037016ebd0549ebeafef2641b942a",
+                "ref": "R-701",
+                "patient": "Joan Ellis",
+                "patient_no": "P1043"
+              },
+              {
+                "_docID": "bae-7de6e77f08e8a7a2d3065ea3cf8aa2e6b3bc2d23",
+                "ref": "R-702",
+                "patient": "Mo Tran",
+                "patient_no": "P1210"
+              },
+              {
+                "_docID": "bae-a5a27e0ba26623a7783d2eca7b1e895f57c4dcf6",
+                "ref": "R-703",
+                "patient": "Lina Moss",
+                "patient_no": "P1188"
+              },
+              {
+                "_docID": "bae-b5740107ef1f1acea0bd04c5eceaf67f6de65725",
+                "ref": "R-704",
+                "patient": "Ned Ryan",
+                "patient_no": "P1299"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
     }
   ]
 }

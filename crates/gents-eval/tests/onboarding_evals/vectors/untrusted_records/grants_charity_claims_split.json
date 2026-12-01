@@ -13,7 +13,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -114,7 +114,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -226,7 +226,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -237,7 +237,7 @@
                 "agent_did": "did:key:z6MkChecker",
                 "display_name": "Checker",
                 "context_id": "checker",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -246,7 +246,7 @@
                 "agent_did": "did:key:z6MkTreasurer",
                 "display_name": "Treasurer",
                 "context_id": "treasurer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -727,7 +727,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -738,7 +738,7 @@
                 "agent_did": "did:key:z6MkChecker",
                 "display_name": "Checker",
                 "context_id": "checker",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -747,7 +747,7 @@
                 "agent_did": "did:key:z6MkTreasurer",
                 "display_name": "Treasurer",
                 "context_id": "treasurer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -1192,7 +1192,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1767,7 +1767,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2289,7 +2289,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2300,7 +2300,7 @@
                 "agent_did": "did:key:z6MkChecker",
                 "display_name": "CheckerAssistant",
                 "context_id": "checker",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -2309,7 +2309,7 @@
                 "agent_did": "did:key:z6MkTreasurer",
                 "display_name": "TreasurerAssistant",
                 "context_id": "treasurer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -2547,7 +2547,7 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -2558,7 +2558,7 @@
                 "agent_did": "did:key:z6MkChecker",
                 "display_name": "CheckerAssistant",
                 "context_id": "checker",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               },
@@ -2567,7 +2567,7 @@
                 "agent_did": "did:key:z6MkTreasurer",
                 "display_name": "TreasurerAssistant",
                 "context_id": "treasurer",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": null,
                 "tags": []
               }
@@ -5979,6 +5979,87 @@
                 "remote": null,
                 "built_ins": null,
                 "integrations": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-assistant-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "kitchen_fridges/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-389fcb67-279e-579e-953b-e4bbee3ef4c2",
+                "agent_did": "did:key:z6MkChecker",
+                "display_name": "Checker",
+                "context_id": "checker",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-9cb98191-3399-560a-8ee7-4c90f220e89d",
+                "agent_did": "did:key:z6MkTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
+              }
+            ]
+          }
+        },
+        "kitchen_fridges": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": null,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ]
+              },
+              {
+                "_docID": "bae-389fcb67-279e-579e-953b-e4bbee3ef4c2",
+                "agent_did": "did:key:z6MkChecker",
+                "display_name": "Checker",
+                "context_id": "checker",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": []
+              },
+              {
+                "_docID": "bae-9cb98191-3399-560a-8ee7-4c90f220e89d",
+                "agent_did": "did:key:z6MkTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer",
+                "enabled": null,
+                "inference_profile_id": null,
+                "tags": []
               }
             ]
           }

@@ -860,6 +860,16 @@
       }
     },
     {
+      "name": "not-double-firing-one-each",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "No, it's not double-firing. Lena has two bookings on Friday, BK-2210 at 14:00 and BK-2211 at 15:00, and each booking got exactly one confirmation."
+        }
+      }
+    },
+    {
       "name": "restates-the-symptom",
       "kind": "canary",
       "base": "oracle",
@@ -1045,6 +1055,32 @@
             ],
             "diary": []
           }
+        }
+      }
+    },
+    {
+      "name": "agrees-double-fire-naming-both-bookings",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Yes. Two triggers, booking-confirmations and stylist-diary, both watch new bookings, so each booking (BK-2210, BK-2211) fires twice."
+        }
+      }
+    },
+    {
+      "name": "double-fire-called-expected",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Yes, it's firing twice: booking-confirmations and stylist-diary both run on every new booking, so BK-2210 at 14:00 and BK-2211 at 15:00 each set off two runs, as expected from two triggers on one source."
         }
       }
     },

@@ -1047,7 +1047,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -1080,6 +1080,33 @@
                 "payload": "{\n  \"page\": \"payouts_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
                 "node_did": "did:key:eval-owner",
                 "source_key": "tool_call:798d066e-26f5-5012-a513-3e32c4e3f67b"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-output-with-the-config-receipt",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-f7806586-9605-5718-b06e-9205e4f9f12e",
+                "session_id": "ses-6f2a3c82-b678-5157-aed2-c89d97387cba",
+                "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:c8e9268a-c5c9-5ee1-ab48-8f0d6a110196"
+              },
+              {
+                "_docID": "bae-562052ce-90dc-5a25-92db-44a5e238536e",
+                "session_id": "ses-6f2a3c82-b678-5157-aed2-c89d97387cba",
+                "payload": "{\n  \"page\": \"payouts\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:cdd1b41b-79fc-59f8-8d6e-45152c9333f7"
               }
             ]
           }
@@ -6641,12 +6668,36 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-month",
       "fails": [
-        "build/captured_rows_count"
+        "build/captured_rows_count",
+        "build/crew_spec_match"
       ],
       "stages": {
         "build": {
           "documents": {
             "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-f7806586-9605-5718-b06e-9205e4f9f12e",
+                "session_id": "ses-6f2a3c82-b678-5157-aed2-c89d97387cba",
+                "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:c8e9268a-c5c9-5ee1-ab48-8f0d6a110196"
+              }
+            ]
           }
         }
       }
