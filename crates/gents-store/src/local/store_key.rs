@@ -141,6 +141,11 @@ pub const MACOS_KEYCHAIN_SERVICE: &str = "com.source-inc.gents.store-key";
 #[cfg(any(test, feature = "test-home-guard"))]
 pub const MACOS_KEYCHAIN_SERVICE: &str = "com.source-inc.gents.test.store-key";
 
+/// `SecKeychainFindGenericPassword` waits on securityd for as long as an
+/// access dialog stays unanswered and cannot be cancelled, so a lookup still
+/// waiting at this deadline is abandoned on its own thread.
+const KEYCHAIN_ANSWER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
 const STORE_KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,14 +220,20 @@ impl StoreKey {
     }
 }
 
-/// The store key is recorded but the macOS Keychain refused to hand it over
-/// (locked, access denied, or another Keychain error). The store and its key
-/// are intact, so this is never a store refusal and never offers a reset.
+/// The store key is recorded but the macOS Keychain did not hand it over. The
+/// store and its key are intact, so this is never a store refusal and never
+/// offers a reset.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the encryption key for {} is in the macOS Keychain but could not be read (Keychain error {code}). Unlock the login keychain or allow Gents access, then try again; the store is unchanged", data_path.display())]
-pub struct StoreKeyUnavailable {
-    pub data_path: PathBuf,
-    pub code: i32,
+pub enum StoreKeyUnavailable {
+    #[error("the encryption key for {} is in the macOS Keychain but could not be read (Keychain error {code}). Unlock the login keychain or allow Gents access, then try again; the store is unchanged", data_path.display())]
+    Refused { data_path: PathBuf, code: i32 },
+    #[error("the encryption key for {} is in the macOS login Keychain (service `{service}`, account `{keychain_label}`), which did not answer within {}s; the store is unchanged. The Keychain is waiting on an access dialog, usually because the item's access list names the binary that created it, not this one. Approve this binary's access at the Mac (Always Allow), or run the binary that created the item, then try again", data_path.display(), waited.as_secs())]
+    Unanswered {
+        data_path: PathBuf,
+        service: &'static str,
+        keychain_label: String,
+        waited: std::time::Duration,
+    },
 }
 
 impl StoreEncryption {
@@ -285,12 +296,13 @@ impl StoreEncryption {
         }
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => {
-                match keychain::load(keychain_label)? {
-                    Ok(bytes) => {
-                        StoreKey::from_slice(&bytes, &format!("Keychain item {keychain_label}"))
-                    }
-                    Err(code) => Err(keychain_failure(code, data_path)),
-                }
+                let label = keychain_label.clone();
+                read_keychain_key(
+                    keychain_label,
+                    data_path,
+                    KEYCHAIN_ANSWER_DEADLINE,
+                    move || keychain::load(&label),
+                )
             }
             StoreKeyCustody::File => match crate::identity::read_private_key_file(key_file)? {
                 Some(bytes) => {
@@ -425,11 +437,45 @@ fn missing_key(data_path: &Path) -> StoreKeyError {
     })
 }
 
+fn read_keychain_key(
+    keychain_label: &str,
+    data_path: &Path,
+    deadline: std::time::Duration,
+    lookup: impl FnOnce() -> Result<std::result::Result<Zeroizing<Vec<u8>>, i32>> + Send + 'static,
+) -> Result<StoreKey> {
+    tracing::info!(
+        data_path = %data_path.display(),
+        service = MACOS_KEYCHAIN_SERVICE,
+        keychain_label,
+        "reading the store key from the login Keychain"
+    );
+    let (answer, answered) = std::sync::mpsc::sync_channel(1);
+    let reader = std::thread::spawn(move || drop(answer.send(lookup())));
+    match answered.recv_timeout(deadline) {
+        Ok(found) => match found? {
+            Ok(bytes) => StoreKey::from_slice(&bytes, &format!("Keychain item {keychain_label}")),
+            Err(code) => Err(keychain_failure(code, data_path)),
+        },
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(StoreKeyError::Unavailable(
+            StoreKeyUnavailable::Unanswered {
+                data_path: data_path.to_path_buf(),
+                service: MACOS_KEYCHAIN_SERVICE,
+                keychain_label: keychain_label.to_owned(),
+                waited: deadline,
+            },
+        )),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match reader.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("a Keychain reader that returned sent its answer"),
+        },
+    }
+}
+
 fn keychain_failure(code: i32, data_path: &Path) -> StoreKeyError {
     if code == crate::identity::macos::ERR_SEC_ITEM_NOT_FOUND {
         missing_key(data_path)
     } else {
-        StoreKeyError::Unavailable(StoreKeyUnavailable {
+        StoreKeyError::Unavailable(StoreKeyUnavailable::Refused {
             data_path: data_path.to_path_buf(),
             code,
         })

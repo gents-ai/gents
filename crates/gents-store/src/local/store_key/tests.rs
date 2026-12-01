@@ -221,8 +221,48 @@ fn only_a_definitely_absent_keychain_item_is_a_missing_key() {
             "Keychain status {code} must not refuse the store"
         );
         let typed = unavailable.unavailable().expect("typed unavailable key");
-        assert_eq!(typed.code, code);
+        assert_eq!(
+            typed,
+            &StoreKeyUnavailable::Refused {
+                data_path: data.to_path_buf(),
+                code
+            }
+        );
         assert!(unavailable.to_string().contains("the store is unchanged"));
+    }
+}
+
+#[test]
+fn an_unanswered_keychain_lookup_is_an_unavailable_key_naming_its_item() {
+    let data = Path::new("/tmp/gents-home/data");
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let waited = std::time::Duration::from_millis(50);
+    let error = read_keychain_key("store-unanswered", data, waited, move || {
+        let _ = held.recv();
+        Ok(Err(crate::identity::macos::ERR_SEC_ITEM_NOT_FOUND))
+    })
+    .unwrap_err();
+    drop(release);
+
+    assert!(incompatible_store(&error, data).is_none());
+    assert_eq!(
+        store_key_unavailable(&error),
+        Some(&StoreKeyUnavailable::Unanswered {
+            data_path: data.to_path_buf(),
+            service: MACOS_KEYCHAIN_SERVICE,
+            keychain_label: "store-unanswered".to_owned(),
+            waited,
+        })
+    );
+    let message = error.to_string();
+    for named in [
+        "/tmp/gents-home/data",
+        MACOS_KEYCHAIN_SERVICE,
+        "store-unanswered",
+        "Always Allow",
+        "the store is unchanged",
+    ] {
+        assert!(message.contains(named), "{message} does not name {named}");
     }
 }
 

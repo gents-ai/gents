@@ -16,10 +16,12 @@ type ControlState = (Arc<KeyIdentity>, SeenCommands, String);
 #[test]
 fn custody_refusals_preserve_key_access_without_reclassifying_authorization() {
     for error in [
-        anyhow::Error::new(gents_store::local::store_key::StoreKeyUnavailable {
-            data_path: std::path::PathBuf::from("fixture/data"),
-            code: -25308,
-        }),
+        anyhow::Error::new(
+            gents_store::local::store_key::StoreKeyUnavailable::Refused {
+                data_path: std::path::PathBuf::from("fixture/data"),
+                code: -25308,
+            },
+        ),
         anyhow::Error::new(gents_store::identity::IdentityKeyUnavailable {
             label: "fixture-identity".to_owned(),
             code: -25308,

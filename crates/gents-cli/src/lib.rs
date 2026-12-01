@@ -70,6 +70,7 @@ const TOKIO_WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 const DEFAULT_LOG_FILTER: &str = concat!(
     "warn,",
     "gents_host::serve=info,",
+    "gents_store::local::store_key=info,",
     "gents::shutdown=info,",
     "gents::runtime::agent::runtime=info,",
     "gents::runtime::agent::daemon=info,",

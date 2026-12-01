@@ -6,6 +6,12 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- Opening a store whose key is in the macOS login Keychain logs the read and
+  waits at most 60 seconds for the Keychain. When the Keychain does not
+  answer (an access dialog for a binary its item does not trust), the command
+  exits 69 with a message naming the item and how to grant access instead of
+  hanging without output (#4408).
+
 ## 1.0.0-rc3 - 2026-11-30
 
 - Embedded core packs ship with the runtime: `pack_builder`, `web`,
