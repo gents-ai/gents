@@ -76,6 +76,8 @@ fn admission_matches_the_lean_model() {
                         keys: Some(super::HeldKeys::Sealed),
                         connection: Default::default(),
                         transport: None,
+                        listen: None,
+                        devices: Vec::new(),
                     },
                 )
                 .unwrap();
@@ -387,6 +389,9 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::KeysUnreadable("unreadable".into()),
         DocumentAcpError::KeysMissing,
         DocumentAcpError::PairingRequired,
+        DocumentAcpError::NotShared,
+        DocumentAcpError::DevicesDamaged,
+        DocumentAcpError::Listener(std::io::Error::other("taken")),
         DocumentAcpError::KeysDamaged,
         DocumentAcpError::KeysNotKept("not kept".into()),
         DocumentAcpError::KeysNotCreated("not created".into()),
@@ -409,6 +414,7 @@ fn what_a_person_reads_names_no_internals() {
         for internal in [
             "vera",
             "defradb",
+            "pinc",
             "acp",
             "delegation",
             "audience",

@@ -1,0 +1,177 @@
+//! A shared home's device list decides which backups its active device
+//! admits, under the device keys the home keeps.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use vera_embedded::DeviceKey;
+use vera_node::{EmbedError, EmbeddedConfig, EmbeddedNode, Switching};
+
+use super::super::{configure, switching, transport_key, Keys, Place, Role};
+use crate::identity::{KeyIdentity, NodeIdentity};
+use crate::local::document_acp::{DevicePart, DocumentAcpError, HomeDevice};
+use crate::local::store_key::StoreKey;
+
+const ACCOUNT: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
+
+fn listed(key: &DeviceKey, address: SocketAddr, part: DevicePart) -> HomeDevice {
+    HomeDevice {
+        key: transport_key(key),
+        address,
+        node: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK".into(),
+        part,
+    }
+}
+
+fn loopback(port: u16) -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+}
+
+#[test]
+fn a_device_switches_between_the_other_listed_devices() {
+    let (own, other) = (
+        DeviceKey::generate().unwrap(),
+        DeviceKey::generate().unwrap(),
+    );
+    assert!(switching(own.clone(), &[]).unwrap().is_none());
+    assert!(switching(
+        own.clone(),
+        &[listed(&own, loopback(1), DevicePart::Active)]
+    )
+    .unwrap()
+    .is_none());
+
+    let devices = [
+        listed(&own, loopback(1), DevicePart::Active),
+        listed(&other, loopback(2), DevicePart::Backup),
+    ];
+    let configured = switching(own.clone(), &devices).unwrap().unwrap();
+    assert_eq!(configured.device_key.public_key(), own.public_key());
+    assert_eq!(configured.devices.len(), 1);
+    assert_eq!(configured.devices[0].key, other.public_key());
+    assert_eq!(configured.devices[0].address, loopback(2));
+}
+
+#[test]
+fn a_list_without_this_device_or_with_a_bad_key_is_damaged() {
+    let (own, other) = (
+        DeviceKey::generate().unwrap(),
+        DeviceKey::generate().unwrap(),
+    );
+    assert!(matches!(
+        switching(
+            own.clone(),
+            &[listed(&other, loopback(2), DevicePart::Active)]
+        ),
+        Err(DocumentAcpError::DevicesDamaged)
+    ));
+    let mut bad = listed(&other, loopback(2), DevicePart::Backup);
+    bad.key = "not hex".into();
+    assert!(matches!(
+        switching(
+            own.clone(),
+            &[listed(&own, loopback(1), DevicePart::Active), bad]
+        ),
+        Err(DocumentAcpError::DevicesDamaged)
+    ));
+}
+
+/// The active device of a shared home whose list names `backups`, started
+/// as the home starts it, and its genesis record.
+async fn active_home(
+    directory: &std::path::Path,
+    backups: &[&DeviceKey],
+) -> anyhow::Result<(defra_node::Node, Vec<u8>, SocketAddr, String)> {
+    let identity_path = directory.join("node.key");
+    let node: Arc<dyn NodeIdentity> = tokio::task::spawn_blocking(move || {
+        Ok::<_, anyhow::Error>(Arc::new(KeyIdentity::load_or_create(identity_path, None)?))
+    })
+    .await??;
+    let account = identity::Did::new(ACCOUNT)?;
+    let own = DeviceKey::generate()?;
+    let listen = super::super::reserve_listen()?;
+    let own_key = transport_key(&own);
+    let mut devices = vec![listed(&own, listen, DevicePart::Active)];
+    for backup in backups {
+        devices.push(listed(backup, loopback(9), DevicePart::Backup));
+    }
+    let builder = configure(
+        defra_node::Node::builder().with_node_identity_did(node.did().to_owned()),
+        &Place {
+            node_dir: &directory.join("vera/node"),
+            root: &directory.join("vera"),
+            listen: Some(listen),
+        },
+        Some(&account),
+        &StoreKey::from_host(&[23; 32])?,
+        &node,
+        Role::Active(Keys::Deal(Box::new(own))),
+        &devices,
+    )?;
+    let active = builder.build().await?;
+    let record = active
+        .embedded_vera()
+        .expect("the home runs its node")
+        .export()
+        .await?
+        .record()
+        .to_vec();
+    Ok((active, record, listen, own_key))
+}
+
+fn backup_of(
+    directory: &std::path::Path,
+    record: Vec<u8>,
+    active: SocketAddr,
+    key: DeviceKey,
+    active_key: &str,
+) -> anyhow::Result<EmbeddedConfig> {
+    use commonware_codec::DecodeExt as _;
+    let mut settings = EmbeddedConfig::backup(directory, record, loopback(0), active)?;
+    settings.switching = Some(Switching::new(
+        key,
+        vec![vera_node::Device {
+            key: vera_embedded::PublicKey::decode(commonware_codec::Copying(
+                hex::decode(active_key)?.as_slice(),
+            ))?,
+            address: active,
+        }],
+    ));
+    settings.catch_up_timeout = Duration::from_secs(5);
+    Ok(settings)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let backup = DeviceKey::generate()?;
+    let (active, record, listen, active_key) = active_home(directory.path(), &[&backup]).await?;
+
+    let listed = EmbeddedNode::start(backup_of(
+        &directory.path().join("listed"),
+        record.clone(),
+        listen,
+        backup,
+        &active_key,
+    )?)
+    .await;
+    let stranger = EmbeddedNode::start(backup_of(
+        &directory.path().join("stranger"),
+        record,
+        listen,
+        DeviceKey::generate()?,
+        &active_key,
+    )?)
+    .await;
+
+    let listed = listed?;
+    listed.stop().await?;
+    assert!(
+        matches!(&stranger, Err(EmbedError::Stopped(reason)) if reason.contains("epoch probe")),
+        "{:?}",
+        stranger.as_ref().err()
+    );
+    active.shutdown().await?;
+    Ok(())
+}

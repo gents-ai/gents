@@ -9,6 +9,7 @@ use crate::identity::NodeIdentity;
 use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
+mod devices;
 #[cfg(feature = "vera")]
 mod embedded_vera;
 mod enrollment;
@@ -17,6 +18,7 @@ mod http_edge;
 #[cfg(test)]
 mod tests;
 
+pub use devices::{list_device, recorded_devices, DevicePart, HomeDevice};
 pub use enrollment::{
     enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,
     EnrollmentRoot,
@@ -225,6 +227,13 @@ pub(crate) struct Deployment {
     pub(super) connection: VeraConnection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) transport: Option<crate::schema::catalog::SharedTransportHome>,
+    /// This device's consensus listener on a shared home, which the
+    /// account's other devices dial.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    listen: Option<std::net::SocketAddr>,
+    /// The account's devices, this one included, on a shared home.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<HomeDevice>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +327,12 @@ pub enum DocumentAcpError {
     KeysNotCreated(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("this device can join a shared home only by pairing with its active device")]
     PairingRequired,
+    #[error("this home is not shared with other devices")]
+    NotShared,
+    #[error("this home's list of devices is damaged. Restore the home from a backup")]
+    DevicesDamaged,
+    #[error("this device could not reserve a local port for the home")]
+    Listener(#[source] std::io::Error),
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -352,6 +367,7 @@ impl DocumentAcpError {
             | Self::DeploymentReplaced { .. }
             | Self::KeysMissing
             | Self::KeysDamaged
+            | Self::DevicesDamaged
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
             | Self::Switch { .. }
@@ -362,6 +378,8 @@ impl DocumentAcpError {
             | Self::TransportMembership(_)
             | Self::TransportGrantsAwaitProvider
             | Self::PairingRequired
+            | Self::NotShared
+            | Self::Listener(_)
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
@@ -698,8 +716,14 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
 }
 
 /// The device key a new Vera home gives this device, kept with what else the
-/// device holds once its node runs. None for a home without Vera.
-pub(crate) struct NewDevice(#[cfg(feature = "vera")] Option<vera_embedded::DeviceKey>);
+/// device holds once its node runs, and on a shared home the consensus
+/// listener the device keeps. None for a home without Vera.
+pub(crate) struct NewDevice {
+    #[cfg(feature = "vera")]
+    key: Option<vera_embedded::DeviceKey>,
+    #[cfg(feature = "vera")]
+    listen: Option<std::net::SocketAddr>,
+}
 
 /// Once the node runs, the device key this device was given and the signing
 /// material it was dealt are kept where the home keeps its store key, before
@@ -725,9 +749,26 @@ pub(crate) async fn created(
                         ..
                     }
                 );
-                let device = device.0.ok_or(DocumentAcpError::Unavailable)?;
+                let key_of_device = device.key.ok_or(DocumentAcpError::Unavailable)?;
+                if let (VeraConnection::Shared { .. }, Some(listen)) = (connection, device.listen) {
+                    deployment.listen = Some(listen);
+                    deployment.devices = vec![HomeDevice {
+                        key: embedded_vera::transport_key(&key_of_device),
+                        address: listen,
+                        node: node
+                            .node_identity_did()
+                            .ok_or(DocumentAcpError::Unavailable)?
+                            .to_owned(),
+                        part: if validates {
+                            DevicePart::Active
+                        } else {
+                            DevicePart::Backup
+                        },
+                    }];
+                }
                 deployment.keys = Some(
-                    embedded_vera::keep_keys(node, device, validates, key, &vera_dir(data)).await?,
+                    embedded_vera::keep_keys(node, key_of_device, validates, key, &vera_dir(data))
+                        .await?,
                 );
             }
             #[cfg(not(feature = "vera"))]
@@ -746,6 +787,19 @@ pub(crate) fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()
         .open(data.join(DEPLOYMENT_RECORD))?;
     file.write_all(&serde_json::to_vec(deployment)?)?;
     file.sync_all()?;
+    #[cfg(unix)]
+    std::fs::File::open(data)?.sync_all()?;
+    Ok(())
+}
+
+/// Replace the record [`record`] wrote, whole or not at all.
+fn rewrite(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let staged = data.join(format!("{DEPLOYMENT_RECORD}.new"));
+    let mut file = std::fs::File::create(&staged)?;
+    file.write_all(&serde_json::to_vec(deployment)?)?;
+    file.sync_all()?;
+    std::fs::rename(&staged, data.join(DEPLOYMENT_RECORD))?;
     #[cfg(unix)]
     std::fs::File::open(data)?.sync_all()?;
     Ok(())
@@ -789,6 +843,8 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             keys: None,
             connection: connection.clone(),
             transport: None,
+            listen: None,
+            devices: Vec::new(),
         })
     }
     #[cfg(not(feature = "vera"))]
@@ -983,23 +1039,38 @@ async fn apply(
         }
         DocumentAcp::Local => Ok((
             builder,
-            NewDevice(
+            NewDevice {
                 #[cfg(feature = "vera")]
-                None,
-            ),
+                key: None,
+                #[cfg(feature = "vera")]
+                listen: None,
+            },
         )),
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
             let recorded;
-            let (connection, held) = match open {
-                Open::Fresh(connection) => (connection, None),
+            let (connection, held, listen, devices) = match open {
+                Open::Fresh(connection) => (
+                    connection,
+                    None,
+                    match connection {
+                        VeraConnection::Shared { .. } => Some(embedded_vera::reserve_listen()?),
+                        VeraConnection::Solo => None,
+                    },
+                    &[][..],
+                ),
                 Open::Preflight | Open::Serve => {
                     recorded = recorded_deployment(data)?.ok_or_else(|| {
                         DocumentAcpError::DeploymentMissing {
                             path: data.join(DEPLOYMENT_RECORD),
                         }
                     })?;
-                    (&recorded.connection, Some(recorded.keys))
+                    (
+                        &recorded.connection,
+                        Some(recorded.keys),
+                        recorded.listen,
+                        &recorded.devices[..],
+                    )
                 }
             };
             connection.validate()?;
@@ -1065,8 +1136,9 @@ async fn apply(
                     keys: held,
                 },
                 (_, None) => {
-                    new_device = Some(embedded_vera::new_device()?);
-                    embedded_vera::Role::Active(embedded_vera::Keys::Deal)
+                    let device = embedded_vera::new_device()?;
+                    new_device = Some(device.clone());
+                    embedded_vera::Role::Active(embedded_vera::Keys::Deal(Box::new(device)))
                 }
                 (_, Some(Some(held))) => {
                     embedded_vera::Role::Active(embedded_vera::Keys::Held(held))
@@ -1079,14 +1151,24 @@ async fn apply(
             let account = connection.shared_account();
             let builder = embedded_vera::configure(
                 builder,
-                &node_dir(data),
-                &vera_dir(data),
+                &embedded_vera::Place {
+                    node_dir: &node_dir(data),
+                    root: &vera_dir(data),
+                    listen,
+                },
                 account,
                 key,
                 node,
                 role,
+                devices,
             )?;
-            Ok((builder, NewDevice(new_device)))
+            Ok((
+                builder,
+                NewDevice {
+                    key: new_device,
+                    listen,
+                },
+            ))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {

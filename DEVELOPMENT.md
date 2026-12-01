@@ -75,7 +75,14 @@ A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
 its store key: in the login keychain beside a keychain store key, and
 otherwise sealed under the store key in `data/vera/signing`. The node
-directory holds neither.
+directory holds none of them.
+
+A shared home's record lists the account's devices: each device's key, the
+address its node listens on and its part. The active device admits every
+other listed device as a backup, and a backup follows the listed active
+device. The list is configuration read when the node starts, so a device
+added to it is admitted after the active device restarts. A new shared home
+keeps its node on a loopback port chosen at creation.
 
 ## Read the documents assigned to a node
 

@@ -10,9 +10,10 @@ use defra_node::{
 };
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
-use vera_embedded::DeviceKey;
+use vera_embedded::{Device, DeviceKey, Switching};
 use zeroize::Zeroizing;
 
+use super::HomeDevice;
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
 
@@ -262,8 +263,9 @@ pub(super) fn configure_external(
 
 /// Where the embedded node's signing material comes from.
 pub(super) enum Keys {
-    /// Dealt for a new home, and kept by [`keep_keys`] once the node runs.
-    Deal,
+    /// Dealt for a new home, whose device was given `device`, and kept by
+    /// [`keep_keys`] once the node runs.
+    Deal(Box<DeviceKey>),
     /// Read from where the home keeps it.
     Held(super::HeldKeys),
 }
@@ -281,52 +283,123 @@ pub(super) enum Role {
     },
 }
 
+/// Where a home's node keeps its state and listens.
+pub(super) struct Place<'a> {
+    pub(super) node_dir: &'a Path,
+    /// The home's Vera directory.
+    pub(super) root: &'a Path,
+    /// The consensus listener a shared home's device keeps; a home on one
+    /// device listens on loopback at a port the system picks.
+    pub(super) listen: Option<SocketAddr>,
+}
+
+/// A loopback address for a new shared home's consensus listener. The node
+/// reports no address it bound, and the account's other devices dial this
+/// one at a fixed address, so the port is chosen here and kept in the home's
+/// record; another program may take it before the node binds it, and then
+/// the node does not start.
+pub(super) fn reserve_listen() -> Result<SocketAddr, super::DocumentAcpError> {
+    std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .and_then(|listener| listener.local_addr())
+        .map_err(super::DocumentAcpError::Listener)
+}
+
+/// The transport key of `device` as a home's device list names it.
+pub(super) fn transport_key(device: &DeviceKey) -> String {
+    use commonware_codec::Encode as _;
+    hex::encode(device.public_key().encode())
+}
+
+/// The account's devices, under this device's `device` key, as its node
+/// switches between them: the listed devices other than this one. A list
+/// that does not name this device, or names a key that does not decode, is
+/// damaged. `None` when no other device is listed.
+fn switching(
+    device: DeviceKey,
+    devices: &[HomeDevice],
+) -> Result<Option<Switching>, super::DocumentAcpError> {
+    use commonware_codec::DecodeExt as _;
+    if devices.is_empty() {
+        return Ok(None);
+    }
+    let own = transport_key(&device);
+    if !devices.iter().any(|listed| listed.key == own) {
+        return Err(super::DocumentAcpError::DevicesDamaged);
+    }
+    let others = devices
+        .iter()
+        .filter(|listed| listed.key != own)
+        .map(|listed| {
+            let key = hex::decode(&listed.key)
+                .ok()
+                .and_then(|bytes| {
+                    vera_embedded::PublicKey::decode(commonware_codec::Copying(bytes.as_slice()))
+                        .ok()
+                })
+                .ok_or(super::DocumentAcpError::DevicesDamaged)?;
+            Ok(Device {
+                key,
+                address: listed.address,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((!others.is_empty()).then(|| Switching::new(device, others)))
+}
+
 /// A new device key for a new home's device.
 pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
     DeviceKey::generate()
         .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))
 }
 
+/// `devices` is the home's device list: the node of a device that validates
+/// the home admits every other listed device as a backup, and a backup
+/// follows the listed active device under its own device key.
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
-    node_dir: &Path,
-    root: &Path,
+    place: &Place<'_>,
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
     role: Role,
+    devices: &[HomeDevice],
 ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-    let listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let (node_dir, root) = (place.node_dir, place.root);
+    let listen = place
+        .listen
+        .unwrap_or(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
     let identity = deployment(node.did(), account);
     let device = match role {
-        Role::Active(Keys::Deal) => EmbeddedVeraDevice::Active {
+        Role::Active(Keys::Deal(device)) => EmbeddedVeraDevice::Active {
             deployment: Box::new(
                 identity
                     .deal(listen)
                     .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
             ),
-            switching: None,
+            switching: switching(*device, devices)?,
         },
-        Role::Active(Keys::Held(held)) => EmbeddedVeraDevice::Active {
-            deployment: Box::new(
-                held_keys::load(held, key, root)?
-                    .deployment
-                    .ok_or(super::DocumentAcpError::KeysMissing)?,
-            ),
-            switching: None,
-        },
+        Role::Active(Keys::Held(held)) => {
+            let held = held_keys::load(held, key, root)?;
+            EmbeddedVeraDevice::Active {
+                deployment: Box::new(
+                    held.deployment
+                        .ok_or(super::DocumentAcpError::KeysMissing)?,
+                ),
+                switching: switching(held.device, devices)?,
+            }
+        }
         Role::Backup {
             record,
             active,
             keys,
-        } => {
-            held_keys::load(keys, key, root)?;
-            EmbeddedVeraDevice::Backup {
-                record,
-                active,
-                switching: None,
-            }
-        }
+        } => EmbeddedVeraDevice::Backup {
+            record,
+            active,
+            switching: Some(
+                switching(held_keys::load(keys, key, root)?.device, devices)?
+                    .ok_or(super::DocumentAcpError::DevicesDamaged)?,
+            ),
+        },
     };
     Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),

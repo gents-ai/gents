@@ -1,0 +1,72 @@
+use std::net::SocketAddr;
+
+use super::{list_device, recorded_devices, DevicePart, HomeDevice};
+use crate::local::document_acp::{
+    record, Deployment, DocumentAcpError, SharedDevice, VeraConnection,
+};
+
+fn device(key: &str, port: u16, part: DevicePart) -> HomeDevice {
+    HomeDevice {
+        key: key.into(),
+        address: SocketAddr::from(([127, 0, 0, 1], port)),
+        node: format!("did:key:z6Mk{key}"),
+        part,
+    }
+}
+
+fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::TempDir {
+    let data = tempfile::tempdir().unwrap();
+    record(
+        data.path(),
+        &Deployment {
+            consensus_key: "recorded".into(),
+            keys: Some(crate::local::document_acp::HeldKeys::Sealed),
+            connection,
+            transport: None,
+            listen: devices.first().map(|device| device.address),
+            devices,
+        },
+    )
+    .unwrap();
+    data
+}
+
+#[test]
+fn a_shared_home_lists_each_device_once() {
+    let data = recorded(
+        VeraConnection::Shared {
+            account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
+                .unwrap(),
+            device: SharedDevice::Active,
+        },
+        vec![device("aa", 4000, DevicePart::Active)],
+    );
+    list_device(data.path(), device("bb", 4001, DevicePart::Backup)).unwrap();
+    list_device(data.path(), device("bb", 4002, DevicePart::Backup)).unwrap();
+
+    assert_eq!(
+        recorded_devices(data.path()).unwrap(),
+        vec![
+            device("aa", 4000, DevicePart::Active),
+            device("bb", 4002, DevicePart::Backup),
+        ]
+    );
+    assert!(std::fs::read_dir(data.path()).unwrap().all(|entry| !entry
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .ends_with(".new")));
+}
+
+#[test]
+fn a_home_on_one_device_lists_none() {
+    let data = recorded(VeraConnection::Solo, Vec::new());
+    assert!(recorded_devices(data.path()).unwrap().is_empty());
+    assert!(matches!(
+        list_device(data.path(), device("bb", 4001, DevicePart::Backup)),
+        Err(DocumentAcpError::NotShared)
+    ));
+    assert!(recorded_devices(tempfile::tempdir().unwrap().path())
+        .unwrap()
+        .is_empty());
+}

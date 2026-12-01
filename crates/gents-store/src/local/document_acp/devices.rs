@@ -1,0 +1,60 @@
+//! The account's devices a shared home names in its record: configuration
+//! the host keeps, not state of the home. Each device's node reads it when it
+//! starts, so a change takes effect when the node starts again.
+
+use std::net::SocketAddr;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::{recorded_deployment, DocumentAcpError, Result, DEPLOYMENT_RECORD};
+
+/// One device of a shared home.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HomeDevice {
+    /// The device's transport key, the 32-byte Ed25519 public key in
+    /// lowercase hexadecimal. The other devices and term certificates name
+    /// the device by it.
+    pub key: String,
+    /// Where the device's consensus listener is reached while it validates
+    /// the home.
+    pub address: SocketAddr,
+    /// The device's Node identity.
+    pub node: String,
+    /// The part the device took when it was listed.
+    pub part: DevicePart,
+}
+
+/// Whether a listed device validates the home or follows the one that does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DevicePart {
+    Active,
+    Backup,
+}
+
+/// The devices the shared home at `data` lists, this device included; none
+/// for a home that is not shared.
+pub fn recorded_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+    Ok(recorded_deployment(data)?
+        .map(|deployment| deployment.devices)
+        .unwrap_or_default())
+}
+
+/// List `device` in the shared home at `data`, replacing an entry with the
+/// same key. The home's node uses the list from its next start.
+pub fn list_device(data: &Path, device: HomeDevice) -> Result<()> {
+    let path = data.join(DEPLOYMENT_RECORD);
+    let mut deployment = recorded_deployment(data)?
+        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+    if deployment.devices.is_empty() {
+        return Err(DocumentAcpError::NotShared);
+    }
+    deployment.devices.retain(|listed| listed.key != device.key);
+    deployment.devices.push(device);
+    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+}
+
+#[cfg(test)]
+mod tests;

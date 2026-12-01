@@ -84,6 +84,9 @@ repository = "https://github.com/gents-ai/gents"
 
 [workspace.dependencies]
 gents-eval = { path = "crates/gents-eval" }
+# The encoding of the embedded Vera node's transport keys; the version its
+# vera-node uses.
+commonware-codec = "2026.10.0"
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"

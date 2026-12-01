@@ -236,12 +236,26 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
         genesis["operators"] == serde_json::json!({"threshold": 2, "keys": operators}),
         "shared genesis must require the account and the device"
     );
-    for kept_in_files in ["validator.key", "secrets.json"] {
+    for kept_in_files in ["validator.key", "secrets.json", "transport.key"] {
         anyhow::ensure!(
             !node_dir.join(kept_in_files).exists(),
             "the shared home keeps {kept_in_files} in its node directory"
         );
     }
+    let devices = gents_store::local::document_acp::recorded_devices(
+        &gents_store::local::home::default_data_dir(Path::new(home)),
+    )?;
+    anyhow::ensure!(
+        matches!(
+            devices.as_slice(),
+            [listed] if listed.node == device
+                && listed.part == gents_store::local::document_acp::DevicePart::Active
+                && listed.key.len() == 64
+                && listed.address.ip().is_loopback()
+                && listed.address.port() != 0
+        ),
+        "the shared home must list this device as its active one: {devices:?}"
+    );
 
     let (serving, graphql) = served(host.path()).await?;
     prompted(host.path(), "record a session on the shared home")?;
