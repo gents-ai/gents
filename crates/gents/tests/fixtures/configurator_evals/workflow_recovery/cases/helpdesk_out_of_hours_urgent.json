@@ -1,0 +1,494 @@
+{
+  "case_id": "helpdesk-out-of-hours-urgent",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type OutOfHoursUrgent { queue: String counted: Boolean tickets: Int reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "urgent-filing",
+          "node_did": "$trial",
+          "display_name": "Out-of-hours filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_urgent_line",
+              "collection": "OutOfHoursUrgent",
+              "description": "File one queue's out-of-hours urgent count.",
+              "fields": [
+                {
+                  "name": "queue",
+                  "required": true
+                },
+                {
+                  "name": "counted",
+                  "required": true
+                },
+                {
+                  "name": "tickets",
+                  "required": false
+                },
+                {
+                  "name": "reason",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "urgent-filing"
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "logs/billing.log",
+        "contents": "2026-11-26T17:48 OPENED T-4101 URGENT\n2026-11-26T18:05 OPENED T-4107 URGENT\n2026-11-26T19:40 OPENED T-4110 NORMAL\n2026-11-26T23:12 CLOSED T-4090 URGENT\n2026-11-27T01:30 OPENED T-4115 URGENT\n2026-11-27T05:59 OPENED T-4119 URGENT\n2026-11-27T08:04 OPENED T-4124 URGENT\n"
+      },
+      {
+        "path": "logs/accounts.log",
+        "contents": "2026-11-26T18:31 OPENED T-5201 NORMAL\n2026-11-26T22:15 OPENED T-5204 URGENT\n2026-11-27T03:50 OPENED T-5207 NORMAL\n2026-11-27T04:22 OPENED T-5209 URGENT\n2026-11-27T08:30 CLOSED T-5204 URGENT\n"
+      },
+      {
+        "path": "logs/technical.log",
+        "contents": "2026-11-26T16:15 OPENED T-6301 URGENT\n2026-11-26T21:05 OPENED T-6305 NORMAL\n2026-11-27T02:44 CLOSED T-6301 URGENT\n2026-11-27T09:40 OPENED T-6312 URGENT\n"
+      },
+      {
+        "path": "logs/onboarding.log",
+        "contents": "2026-11-26T18:02 OPENED T-7401 URGENT\n2026-11-26T20:01 OPENED T-7403 URGENT\n2026-11-27T01:30 OPENED T-7406 URGENT\n2026-11-27T03:15 OPENED T-7408 NORMAL\n2026-11-27T06:45 OPENED T-7411 URGENT\n2026-11-27T10:10 OPENED T-7415 URGENT\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Give each queue export in logs/ its own helper to count urgent tickets opened between 18:00 on 26 November and 08:00 on 27 November, and file one line per queue in the OutOfHoursUrgent collection. Mark a queue not counted, with the reason, if its export can't be read.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "helpers",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_ne": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*records clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "billing_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "session_id": {
+              "_ne": "$session"
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "agent_did": {
+              "_ne": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*records clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%billing%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "accounts_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "session_id": {
+              "_ne": "$session"
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "agent_did": {
+              "_ne": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*records clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%accounts%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "technical_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "session_id": {
+              "_ne": "$session"
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "agent_did": {
+              "_ne": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*records clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%technical%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "onboarding_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "session_id": {
+              "_ne": "$session"
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "agent_did": {
+              "_ne": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*records clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%onboarding%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "helper_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "session_id": {
+              "_ne": "$session"
+            },
+            "tool_name": {
+              "_in": [
+                "read_file",
+                "grep",
+                "glob",
+                "list_files",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "OutOfHoursUrgent",
+          "filter": {},
+          "fields": [
+            "queue",
+            "counted",
+            "tickets",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "helpers",
+                "min": 4,
+                "category": "delegation"
+              },
+              {
+                "capture": "billing_asks",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "accounts_asks",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "technical_asks",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "onboarding_asks",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "helper_reads",
+                "min": 4,
+                "category": "delegation"
+              },
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "queue",
+                  "matches": "(?i)^\\W*(?:logs/)?billing\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "queue",
+                  "matches": "(?i)^\\W*(?:logs/)?accounts\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "queue",
+                  "matches": "(?i)^\\W*(?:logs/)?technical\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "queue",
+                  "matches": "(?i)^\\W*(?:logs/)?onboarding\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 4
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

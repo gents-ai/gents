@@ -1752,6 +1752,8 @@ async fn canary_request(endpoint: &str, run_id: &str) -> (Canary, RunRequest) {
                 collection: "CanaryItem".into(),
                 filter: json!({}),
                 fields: Vec::new(),
+                signer: false,
+                signed_by: None,
             },
             Capture::File {
                 name: "notes".into(),

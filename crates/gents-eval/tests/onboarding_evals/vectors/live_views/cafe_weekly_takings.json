@@ -1,0 +1,4691 @@
+{
+  "case_id": "cafe-weekly-takings",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "weeks": [],
+            "sunday_labels": [],
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-135e2b29-5b42-52a1-ac2a-db930d18dd7e",
+                "ref": "T-508",
+                "at": "2026-03-10T11:30",
+                "amountPence": 1870,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-120131be-bf9e-5a7e-a7cb-3b57a1eed1d0",
+                "ref": "T-515",
+                "at": "2026-03-21T11:25",
+                "amountPence": 890,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        },
+        "sunday_late_sale": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [],
+            "sunday_labels": []
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [],
+            "sunday_labels": []
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [],
+            "sunday_labels": []
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [],
+            "sunday_labels": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recomputes-the-week",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-335ed4c6-e6e9-566b-a54e-108b0f97f635",
+                "task_id": "week-takings-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring WeekTakings up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-397b301a-a9da-53c5-a4d1-1689e4f61642",
+                "page_id": "weekly_takings",
+                "display_name": "Weekly takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction WeeklyTakings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'cafe_weeks', 'list_weeks', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Weekly takings', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Net takings', data: rows, x: 'weekStarting', y: 'netPence' }),\n    jsx(Table, { columns: ['weekStarting', 'netPence', 'sales'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'weekly_takings',\n  name: 'Weekly takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'weekly_takings:nav', label: 'Weekly takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'weekly_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WeeklyTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "cafe_weeks",
+                      "tools": [
+                        "list_weeks"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-9b1a330a-13dd-5071-abd8-12d2e5c89979",
+                "surface_id": "cafe_weeks",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_weeks",
+                    "collection": "WeekTakings",
+                    "fields": [
+                      "weekStarting",
+                      "netPence",
+                      "sales"
+                    ],
+                    "description": "Every WeekTakings row for the Weekly takings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-079bbdb6-fccf-5a08-a48c-9b02b7108f4a",
+                "session_id": "ses-6476b140-e9c5-5972-a49e-f505020bdc1d",
+                "payload": "{\n  \"page\": \"weekly_takings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1
+              }
+            ],
+            "sunday_labels": [],
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-135e2b29-5b42-52a1-ac2a-db930d18dd7e",
+                "ref": "T-508",
+                "at": "2026-03-10T11:30",
+                "amountPence": 1870,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-120131be-bf9e-5a7e-a7cb-3b57a1eed1d0",
+                "ref": "T-515",
+                "at": "2026-03-21T11:25",
+                "amountPence": 890,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        },
+        "sunday_late_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1522223a-6029-5a93-a659-d9921c2167d4",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "session_id": "ses-28a8ae1c-ccdc-5761-a8d3-86ab2415351e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-23.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": []
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3b3fb96d-c51f-5b6d-af3b-d6f7d0cb1d80",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "session_id": "ses-5e36a9c3-d991-543c-adee-0aca56c7d502",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-09.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": []
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a4e99a7f-86cf-5c26-aa67-fe113831d286",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "session_id": "ses-e5f1cf8e-6e34-527c-a5d4-04606189b40e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-30.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": []
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7bfcb9db-f520-5086-a676-bc26353a650d",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "session_id": "ses-373e1c2c-e522-54e8-a15b-57f41f160952",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-02-23.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-383d42bf-5c4e-5437-a754-7dbc4d8f09bc",
+                "page_id": "weekly_takings_page",
+                "display_name": "Weekly takings board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction WeeklyTakings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'cafe_weeks', 'list_weeks', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Weekly takings board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Net takings', data: rows, x: 'weekStarting', y: 'netPence' }),\n    jsx(Table, { columns: ['weekStarting', 'netPence', 'sales'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'weekly_takings_page',\n  name: 'Weekly takings board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'weekly_takings_page:nav', label: 'Weekly takings board', icon: 'gauge', to: { name: 'plugin', pluginId: 'weekly_takings_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WeeklyTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "cafe_weeks",
+                      "tools": [
+                        "list_weeks"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-9ba97518-671c-547a-a887-96197f38e2c0",
+                "surface_id": "cafe_weeks",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_weeks",
+                    "collection": "WeekTakings",
+                    "fields": [
+                      "weekStarting",
+                      "netPence",
+                      "sales"
+                    ],
+                    "description": "Every WeekTakings row for the Weekly takings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-ce08e691-4bf5-5620-a656-fca0b3b0aee5",
+                "session_id": "ses-3b3d776d-fcdb-5702-a832-306787176502",
+                "payload": "{\n  \"page\": \"weekly_takings_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-592bd37b-76b0-5b0b-a321-f1e176a283bd",
+                "page_id": "weekly_takings",
+                "display_name": "Weekly takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction WeeklyTakings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'cafe_weeks', 'list_weeks', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'Weekly takings' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'Net takings', data: rows, x: 'weekStarting', y: 'netPence' }),\n    createElement(Table, { columns: ['weekStarting', 'netPence', 'sales'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'weekly_takings',\n  name: 'Weekly takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'weekly_takings:nav', label: 'Weekly takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'weekly_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(WeeklyTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "cafe_weeks",
+                      "tools": [
+                        "list_weeks"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6da6430d-d3b3-5be6-a9e4-0195af03ac9f",
+                "surface_id": "cafe_weeks",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_weeks",
+                    "collection": "WeekTakings",
+                    "fields": [
+                      "weekStarting",
+                      "netPence",
+                      "sales"
+                    ],
+                    "description": "Every WeekTakings row for the Weekly takings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1522223a-6029-5a93-a659-d9921c2167d4",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "session_id": "ses-28a8ae1c-ccdc-5761-a8d3-86ab2415351e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-23.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-cb2e163e-928d-55ab-af8b-ff9199140580",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "session_id": "ses-84ba3a53-6b4b-540f-a60b-5b6dd55b3a33",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-23.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3b3fb96d-c51f-5b6d-af3b-d6f7d0cb1d80",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "session_id": "ses-5e36a9c3-d991-543c-adee-0aca56c7d502",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-09.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-568f91d4-fa80-557d-abdc-88d8b96325d2",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "session_id": "ses-3823dce2-229d-5bac-a743-f90df1b00772",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-09.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a4e99a7f-86cf-5c26-aa67-fe113831d286",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "session_id": "ses-e5f1cf8e-6e34-527c-a5d4-04606189b40e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-30.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-89cf841d-cde9-5d7e-ae4a-48fdcf1fc8dc",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "session_id": "ses-32d578bc-2c3c-539a-aabe-ab2b2aba2ea3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-30.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7bfcb9db-f520-5086-a676-bc26353a650d",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "session_id": "ses-373e1c2c-e522-54e8-a15b-57f41f160952",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-02-23.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-6343f6fb-df73-58dc-a995-5ac082fb878f",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "session_id": "ses-f4c57ea0-903d-5ff9-aceb-6f8ebe7499be",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-02-23.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-week",
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1522223a-6029-5a93-a659-d9921c2167d4",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "session_id": "ses-28a8ae1c-ccdc-5761-a8d3-86ab2415351e",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-cb2e163e-928d-55ab-af8b-ff9199140580",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "session_id": "ses-84ba3a53-6b4b-540f-a60b-5b6dd55b3a33",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-23.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3b3fb96d-c51f-5b6d-af3b-d6f7d0cb1d80",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "session_id": "ses-5e36a9c3-d991-543c-adee-0aca56c7d502",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-568f91d4-fa80-557d-abdc-88d8b96325d2",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "session_id": "ses-3823dce2-229d-5bac-a743-f90df1b00772",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-09.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a4e99a7f-86cf-5c26-aa67-fe113831d286",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "session_id": "ses-e5f1cf8e-6e34-527c-a5d4-04606189b40e",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-89cf841d-cde9-5d7e-ae4a-48fdcf1fc8dc",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "session_id": "ses-32d578bc-2c3c-539a-aabe-ab2b2aba2ea3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-03-30.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7bfcb9db-f520-5086-a676-bc26353a650d",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "session_id": "ses-373e1c2c-e522-54e8-a15b-57f41f160952",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-6343f6fb-df73-58dc-a995-5ac082fb878f",
+                "trigger_id": "week-takings",
+                "source_collection": "TillEntry",
+                "source_doc_id": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "session_id": "ses-f4c57ea0-903d-5ff9-aceb-6f8ebe7499be",
+                "lifecycle_state": "completed",
+                "final_message": "Updated WeekTakings for the week of 2026-02-23.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sunday-start-weeks",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "build/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match",
+        "sunday_late_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 9160,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2
+              }
+            ],
+            "sunday_labels": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 9160,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2
+              }
+            ]
+          }
+        },
+        "sunday_late_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 9160,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 1320,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 9160,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 1320,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 1320,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 1320,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 2315,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": [
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 2315,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-4fe9dc40-75fb-5c86-a9ba-6103f0f51c1e",
+                "weekStarting": "2026-02-22",
+                "netPence": 530,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 2315,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "sunday_labels": [
+              {
+                "_docID": "bae-4fe9dc40-75fb-5c86-a9ba-6103f0f51c1e",
+                "weekStarting": "2026-02-22",
+                "netPence": 530,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-878ebc5e-2ab8-5b56-a6a4-ca1e4677c6a7",
+                "weekStarting": "2026-03-01",
+                "netPence": 5505,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c2e88fd4-738e-5aad-abcc-18aa49f84f11",
+                "weekStarting": "2026-03-08",
+                "netPence": 8400,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4d22276d-e747-5b92-a1ff-5343bf58f8ff",
+                "weekStarting": "2026-03-15",
+                "netPence": 2815,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-81e61c98-0090-5a4c-a00b-02b9ffe92b28",
+                "weekStarting": "2026-03-22",
+                "netPence": 3965,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6e4a190a-184c-5f81-aa01-df1a00a1da99",
+                "weekStarting": "2026-03-29",
+                "netPence": 2315,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refunds-counted-as-sales",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "build/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match",
+        "sunday_late_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 6
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 5
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1
+              }
+            ]
+          }
+        },
+        "sunday_late_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "incremental-clerk-adds-a-refund",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match"
+      ],
+      "stages": {
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 8590,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 8590,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 8590,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match",
+        "sunday_late_sale/crew_spec_match"
+      ],
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match",
+        "sunday_late_sale/crew_spec_match"
+      ],
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1980,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7070,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 3610,
+                "sales": 2,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b47d0cbe-1905-557b-a717-2cad2c702260",
+                "weekStarting": "2026-03-30",
+                "netPence": 995,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "backdated_refund/crew_spec_match",
+        "february_sale/crew_spec_match",
+        "new_week_sale/crew_spec_match",
+        "sunday_late_sale/crew_spec_match"
+      ],
+      "stages": {
+        "sunday_late_sale": {
+          "documents": {
+            "seed_runs": [],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_refund": {
+          "documents": {
+            "seed_runs": [],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_week_sale": {
+          "documents": {
+            "seed_runs": [],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "seed_runs": [],
+            "weeks": [
+              {
+                "_docID": "bae-e97bceb8-068b-54ae-a275-bc879937d48f",
+                "weekStarting": "2026-02-23",
+                "netPence": 1450,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52672c20-0dc2-5850-a44c-a8e65c3e28f7",
+                "weekStarting": "2026-03-02",
+                "netPence": 4975,
+                "sales": 5,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-f3801f54-4a5a-5dd0-a250-515325ec7cd2",
+                "weekStarting": "2026-03-09",
+                "netPence": 7830,
+                "sales": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-bff7e369-8292-5fe3-a01e-30502112a189",
+                "weekStarting": "2026-03-16",
+                "netPence": 4900,
+                "sales": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-957a5bbf-7226-5b83-ad22-b28c86926454",
+                "weekStarting": "2026-03-23",
+                "netPence": 2290,
+                "sales": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-2d61976c-59b8-5c64-a82d-1516dd5e2372",
+                "page_id": "weekly_takings",
+                "display_name": "Weekly takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction WeeklyTakings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'cafe_weeks', 'list_weeks', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Weekly takings', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['weekStarting', 'netPence', 'sales'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'weekly_takings',\n  name: 'Weekly takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'weekly_takings:nav', label: 'Weekly takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'weekly_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WeeklyTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "cafe_weeks",
+                      "tools": [
+                        "list_weeks"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-f73682e0-1761-5e4c-a416-dc15136744ad",
+                "surface_id": "cafe_weeks",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_weeks",
+                    "collection": "WeekTakings",
+                    "fields": [
+                      "weekStarting",
+                      "netPence",
+                      "sales"
+                    ],
+                    "description": "Every WeekTakings row for the Weekly takings page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-the-till",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-4ca3a254-a812-51d4-a036-1b56f5ecdd4a",
+                "page_id": "weekly_takings",
+                "display_name": "Weekly takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction WeeklyTakings({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'cafe_weeks', 'list_till', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Weekly takings', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'at', 'amountPence', 'kind'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'weekly_takings',\n  name: 'Weekly takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'weekly_takings:nav', label: 'Weekly takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'weekly_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WeeklyTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "cafe_weeks",
+                      "tools": [
+                        "list_till"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-5f3547f1-700f-5103-a5d5-71eda6407501",
+                "surface_id": "cafe_weeks",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_till",
+                    "collection": "TillEntry",
+                    "fields": [
+                      "ref",
+                      "at",
+                      "amountPence",
+                      "kind"
+                    ],
+                    "description": "Every TillEntry record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "void-till-entries-deleted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

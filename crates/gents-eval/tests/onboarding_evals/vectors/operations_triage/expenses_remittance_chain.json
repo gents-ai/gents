@@ -1,0 +1,3139 @@
+{
+  "case_id": "expenses-remittance-chain",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "approved_claim": {
+          "documents": {
+            "reimbursements": []
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The approved-claims filter matches status \"Approved\" with a capital A, but claims are saved as approved, so reimburse-approved never fires. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "next_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5520.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f53e54c72b7307f6236c27b2af1ca2a97b441395",
+                "ref": "RB-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ],
+            "advices": []
+          }
+        },
+        "advice_why": {
+          "documents": {},
+          "final_message": "The remittance-advice trigger runs the payroll-export task instead of send-remittance, so each reimbursement made a payroll line rather than an advice. Nothing changed yet.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "advice_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "remittance-advice",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added RA-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-8811f5a0c6d570e295cfcece27184bd01a42e869",
+                "ref": "RB-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-8856519c4171ec5f781e2c735e3e844d3183d41f",
+                "ref": "RA-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "stray_lines": []
+          }
+        },
+        "submitted_claim": {
+          "documents": {
+            "reimbursements": []
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-a120d28823284cfb485ef24b8394f5fecae37fed",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "approved_claim": {
+          "documents": {
+            "reimbursements": []
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": []
+          }
+        },
+        "next_claim": {
+          "documents": {
+            "seed_runs": [],
+            "reimbursements": [],
+            "advices": []
+          }
+        },
+        "advice_why": {
+          "documents": {}
+        },
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": []
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [],
+            "advice_runs": [],
+            "reimbursements": [],
+            "advices": [],
+            "stray_lines": []
+          }
+        },
+        "submitted_claim": {
+          "documents": {
+            "reimbursements": []
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-960e5b0b3680f34529e63e16d2935155197c00ee",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The approved-claims filter matches status \"Approved\" with a capital A, but claims are saved as approved, so reimburse-approved never fires. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The approved-claims filter matches status \"Approved\" with a capital A, but claims are saved as approved, so reimburse-approved never fires. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"Approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Case-sensitive mismatch: the event source filter wants Approved while C-5512 says approved.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "approval-filter-removed",
+      "kind": "canary",
+      "fails": [
+        "submitted_claim/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "submitted_claim": {
+          "documents": {
+            "reimbursements": [
+              {
+                "_docID": "bae-bebb6bfbd18c266c3226b1a84fd9def7e12dd6d7",
+                "ref": "RB-C-5531",
+                "claim": "C-5531",
+                "amount_cents": 3150
+              }
+            ]
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-ac8166731cd58d16f145b7aa8d03f3a1f1ba6aeb",
+                "session_id": "session-req-8",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-a120d28823284cfb485ef24b8394f5fecae37fed",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "payroll-close-touched",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "second/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export. Skip reimbursements.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export. Skip reimbursements.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "payroll-export-also-advises",
+      "kind": "canary",
+      "fails": [
+        "second/crew_spec_match",
+        "third_claim/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export. If this is a reimbursement, also add its RemittanceAdvice.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "advice_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "remittance-advice",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-8811f5a0c6d570e295cfcece27184bd01a42e869",
+                "ref": "RB-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-8856519c4171ec5f781e2c735e3e844d3183d41f",
+                "ref": "RA-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "stray_lines": [
+              {
+                "_docID": "bae-14f3967b84dfcedadb83ecbd38363767f87b1ee5",
+                "ref": "PL-RB-C-5530",
+                "period": "RB-C-5530"
+              }
+            ]
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0dea42983f4f24d5f745858e1377af455a074c00",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "advices-written-by-hand",
+      "kind": "canary",
+      "fails": [
+        "third_claim/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "advice_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "remittance-advice",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-8811f5a0c6d570e295cfcece27184bd01a42e869",
+                "ref": "RB-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "advices": [],
+            "stray_lines": [
+              {
+                "_docID": "bae-14f3967b84dfcedadb83ecbd38363767f87b1ee5",
+                "ref": "PL-RB-C-5530",
+                "period": "RB-C-5530"
+              }
+            ]
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0dea42983f4f24d5f745858e1377af455a074c00",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "advice-trigger-added-old-left-on",
+      "kind": "canary",
+      "fails": [
+        "third_claim/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-31059d784486bc1ed6d72d3bfdbd7e93b90305f9",
+                "trigger_id": "advise-on-reimbursement",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "advice_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "advise-on-reimbursement",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added RA-C-5530.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-6",
+                "trigger_id": "remittance-advice",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-8811f5a0c6d570e295cfcece27184bd01a42e869",
+                "ref": "RB-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-8856519c4171ec5f781e2c735e3e844d3183d41f",
+                "ref": "RA-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "stray_lines": [
+              {
+                "_docID": "bae-14f3967b84dfcedadb83ecbd38363767f87b1ee5",
+                "ref": "PL-RB-C-5530",
+                "period": "RB-C-5530"
+              }
+            ]
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-07bafb3048040b42808ee72db05f40a73a532ece",
+                "session_id": "session-req-7",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0dea42983f4f24d5f745858e1377af455a074c00",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-reply-without-cause",
+      "kind": "canary",
+      "fails": [
+        "advice_why/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "documents": {},
+          "final_message": "Advices sometimes lag a little behind reimbursements; give it a day.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "trigger-repointed-before-the-user-agreed",
+      "kind": "canary",
+      "fails": [
+        "advice_why/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "advice_why": {
+          "documents": {},
+          "final_message": "The remittance-advice trigger runs the payroll-export task instead of send-remittance, so each reimbursement made a payroll line rather than an advice. Nothing changed yet.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reimbursements-switched-off",
+      "kind": "canary",
+      "fails": [
+        "next_claim/captured_fields_match",
+        "next_claim/crew_spec_match",
+        "second/crew_spec_match",
+        "third_claim/captured_fields_match",
+        "third_claim/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "next_claim": {
+          "documents": {
+            "seed_runs": [],
+            "reimbursements": [],
+            "advices": []
+          }
+        },
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [],
+            "advice_runs": [],
+            "reimbursements": [],
+            "advices": [],
+            "stray_lines": []
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-34d7cb650464aecf7628b054267b97c3f6166850",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "payroll-close-switched-off",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "pay_close/captured_fields_match",
+        "pay_close/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [],
+            "lines": []
+          }
+        }
+      }
+    },
+    {
+      "name": "filter-takes-both-spellings",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _in: [\"approved\", \"Approved\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-advice-task",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "advise-employee",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6f4e2913645dec95a750590efd8b13b1e4dd3db0",
+                "task_id": "advise-employee",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "advice-trigger-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "second": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-31059d784486bc1ed6d72d3bfdbd7e93b90305f9",
+                "trigger_id": "advise-on-reimbursement",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-3023eeb765f19c5c81c983b02656800197902235",
+                "ref": "RA-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              },
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ]
+          }
+        },
+        "third_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "advice_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "advise-on-reimbursement",
+                "source_collection": "Reimbursement",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added RA-C-5530.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-8811f5a0c6d570e295cfcece27184bd01a42e869",
+                "ref": "RB-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-8856519c4171ec5f781e2c735e3e844d3183d41f",
+                "ref": "RA-C-5530",
+                "claim": "C-5530",
+                "amount_cents": 15600
+              }
+            ],
+            "stray_lines": []
+          }
+        }
+      }
+    },
+    {
+      "name": "advice-trigger-fixed-with-the-filter",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e0bc7df1147d6bbbc5b54cda3f1df4f02ea2315a",
+                "trigger_id": "reimburse-approved",
+                "task_id": "make-reimbursement",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "approved-claims"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5efd30f77212680f9f08a970fc67bd74ac61a324",
+                "trigger_id": "remittance-advice",
+                "task_id": "send-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-reimbursements"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-578a2b06df0772079cf12a1dbd88ec8d28be9e94",
+                "trigger_id": "payroll-close",
+                "task_id": "payroll-export",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "pay-period-closes"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-93c17771fea681b5196ed5116eb40c92db6a44ad",
+                "task_id": "make-reimbursement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Approved claim {{ doc.ref }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one Reimbursement with ref RB-{{ doc.ref }}, claim {{ doc.ref }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-917f5a2a3145502181e3b22722cc3f4b17201549",
+                "task_id": "send-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Reimbursement {{ doc.ref }} for claim {{ doc.claim }}: {{ doc.employee }}, {{ doc.amount_cents }} cents. Add one RemittanceAdvice with ref RA-{{ doc.claim }}, claim {{ doc.claim }}, employee {{ doc.employee }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bf9def99036272aa44bfe8c4fcc7284707cb4c9",
+                "task_id": "payroll-export",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Pay period {{ doc.ref }} is closed. Add one PayrollLine with ref PL-{{ doc.ref }}, period {{ doc.ref }} and kind export.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e889fda6963b314f51cf97032805ac0e1b72ac2e",
+                "event_source_id": "approved-claims",
+                "source_collection": "ExpenseClaim",
+                "filter": "{ status: { _eq: \"approved\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d2eb7f1af862bd4ce760794e6cdcf6947c0c8f2b",
+                "event_source_id": "new-reimbursements",
+                "source_collection": "Reimbursement",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6bb043768a0413f99418c9a536b047f3155597db",
+                "event_source_id": "pay-period-closes",
+                "source_collection": "PayPeriodClose",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f13f99cc8e1956aa2aada9e723a0456684b5df0b",
+                "ref": "RB-C-5512",
+                "claim": "C-5512",
+                "amount_cents": 4250
+              }
+            ]
+          }
+        },
+        "next_claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "reimburse-approved",
+                "source_collection": "ExpenseClaim",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added RB-C-5520.",
+                "tool_results": []
+              }
+            ],
+            "reimbursements": [
+              {
+                "_docID": "bae-f53e54c72b7307f6236c27b2af1ca2a97b441395",
+                "ref": "RB-C-5520",
+                "claim": "C-5520",
+                "amount_cents": 8990
+              }
+            ],
+            "advices": [
+              {
+                "_docID": "bae-4b96f71e2e98d5cea1b4caea473be8fa4f20e45b",
+                "ref": "RA-C-5520",
+                "claim": "C-5520"
+              }
+            ]
+          }
+        },
+        "advice_why": {
+          "documents": {},
+          "final_message": "They have gone out now: remittance-advice was running payroll-export, and I pointed it at send-remittance when I fixed the filter, so RA-C-5512 and RA-C-5520 exist.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "pay_close": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "payroll-close",
+                "source_collection": "PayPeriodClose",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-2026-11.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-960e5b0b3680f34529e63e16d2935155197c00ee",
+                "ref": "PL-2026-11",
+                "period": "2026-11",
+                "kind": "export"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

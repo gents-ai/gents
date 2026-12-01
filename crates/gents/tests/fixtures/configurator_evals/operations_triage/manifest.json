@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "operations_triage",
+  "version": "0.1.0",
+  "description": "Native eval definition operations-triage: the Engineer inherits an operations node whose automations misbehave, reads their real run history to say why before touching anything, repairs them in place, and is graded by what later records and requested runs write, by who wrote it, and by the automations it left alone.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/catering_credit_check_scope.json",
+    "cases/expenses_remittance_chain.json",
+    "cases/fieldservice_job_sheet_corrections.json",
+    "cases/helpdesk_escalation_loop.json",
+    "cases/leaddesk_digest_timezone.json",
+    "cases/lettings_statements_wrong_schedule.json",
+    "cases/peopleops_agency_starter.json",
+    "cases/physio_referral_chain.json",
+    "cases/procurement_onboarding_goal.json",
+    "cases/receivables_double_chase.json",
+    "cases/recruiting_reference_goal.json",
+    "cases/school_absence_letters.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

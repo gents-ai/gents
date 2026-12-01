@@ -969,6 +969,8 @@ async fn freeze_persists_request_captures_and_refuses_a_changed_list() {
         collection: "ExperimentFinding".into(),
         filter: json!({}),
         fields: vec!["finding_id".into()],
+        signer: false,
+        signed_by: None,
     }];
 
     let frozen = freeze(&launching.access, &request, Isolation::Embedded)

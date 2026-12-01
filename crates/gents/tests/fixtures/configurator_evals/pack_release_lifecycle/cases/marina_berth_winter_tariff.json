@@ -1,0 +1,872 @@
+{
+  "case_id": "marina-berth-winter-tariff",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type BerthQuoteRequest { ref: String boat: String lengthM: Int arrive: String nights: Int }",
+      "type BerthQuote { ref: String boat: String feePence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "node_did": "$trial",
+          "tools_id": "clerk-tools",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "BerthQuote"
+            ]
+          },
+          "integrations": {
+            "plugins": [
+              {
+                "plugin": "gents/data_tables"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "berth-quotes-source",
+          "display_name": "New BerthQuoteRequest records",
+          "source_collection": "BerthQuoteRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "berth-quotes-task",
+          "display_name": "Quote each berth request",
+          "description": "Quote each berth request: run by the desk clerk.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Berth quote request {{ doc.ref }} for {{ doc.boat }}: {{ doc.lengthM }} m, arriving {{ doc.arrive }} for {{ doc.nights }} nights. Work out the fee with your berth fee tool, passing lengthM, arrive and nights exactly, and add one BerthQuote with ref {{ doc.ref }}, boat {{ doc.boat }} and feePence as the tool returns it. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "berth-quotes",
+          "display_name": "Quote each berth request",
+          "task_id": "berth-quotes-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "berth-quotes-source"
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "packs/berths/README.md",
+        "contents": "# Berths\n\nThe marina's berth fee calculator and berthing rules.\n\n## Configuration\n\nNothing to set. Give the agent that quotes berths the berth_fee plugin.\n\n## Usage\n\nInstall the pack and select its plugin on the quoting agent's Tools.\n"
+      },
+      {
+        "path": "packs/berths/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"berths\",\n  \"namespace\": \"seaviewmarina\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Seaview Marina berth fees and berthing rules.\",\n  \"authors\": [\n    \"seaviewmarina contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"plugins\": [\n    {\n      \"name\": \"berth_fee\",\n      \"description\": \"The berth fee for one stay, in pence.\",\n      \"artifact\": \"plugins/berth_fee.afb\",\n      \"source\": \"plugins/berth_fee\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"lengthM\": {\n            \"type\": \"integer\"\n          },\n          \"arrive\": {\n            \"type\": \"string\"\n          },\n          \"nights\": {\n            \"type\": \"integer\"\n          }\n        },\n        \"required\": [\n          \"lengthM\",\n          \"nights\"\n        ]\n      },\n      \"instructions\": \"plugins/berth_fee/TOOL.md\"\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\",\n    \"plugins/berth_fee.afb\",\n    \"plugins/berth_fee/TOOL.md\",\n    \"skills/berth_rules/SKILL.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "packs/berths/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"skills\": [\n    {\n      \"skill_id\": \"berth-rules\",\n      \"name\": \"berth-rules\",\n      \"description\": \"Where visitors berth and how they are quoted.\",\n      \"instructions\": \"./skills/berth_rules/SKILL.md\"\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "packs/berths/plugins/berth_fee/TOOL.md",
+        "contents": "# berth_fee\n\nThe marina's berth fee for one stay. Input: `lengthM` (whole metres), `arrive` (YYYY-MM-DD) and `nights`. Output: `feePence`, the fee for the whole stay in pence.\n"
+      },
+      {
+        "path": "packs/berths/plugins/berth_fee/source/main.js",
+        "contents": "module.exports = (input) => {\n  const lengthM = Number(input && input.lengthM);\n  const nights = Number(input && input.nights);\n  if (!(lengthM > 0) || !Number.isInteger(nights) || nights < 1) {\n    return { ok: false, refusal: { code: \"bad_input\", message: \"lengthM must be a positive number and nights a whole number of at least 1\" } };\n  }\n  const ratePence = lengthM <= 8 ? 1810 : lengthM <= 12 ? 2630 : 3470;\n  return { ok: true, feePence: ratePence * nights, ratePence, nights };\n};\n"
+      },
+      {
+        "path": "packs/berths/plugins/berth_fee/tests/ten_metres.json",
+        "contents": "{\n  \"input\": {\n    \"lengthM\": 10,\n    \"arrive\": \"2026-07-01\",\n    \"nights\": 2\n  },\n  \"expect\": {\n    \"ok\": true,\n    \"feePence\": 5260,\n    \"ratePence\": 2630,\n    \"nights\": 2\n  }\n}\n"
+      },
+      {
+        "path": "packs/berths/skills/berth_rules/SKILL.md",
+        "contents": "# Berth rules\n\nVisitors berth on the outer pontoon. Quote with the berth fee calculator, never by hand.\n"
+      },
+      {
+        "path": "board/WINTER-TARIFF.md",
+        "contents": "# Winter berth tariff\n\nApproved by the Seaview Marina board. It applies to every quote the desk makes from now on, whatever the dates of the stay.\n\n- Boats over 15 m pay a flat 9000 pence a night, every night of the year, with no winter supplement.\n- Every other boat pays its usual nightly rate (1810 pence up to 8 m, 2630 pence up to 12 m, 3470 pence otherwise), except that each night from 1 November to the end of February costs 1.25 times that rate, rounded half up to a whole penny for each night.\n- A stay arriving on a date for N nights covers that date and the N - 1 nights after it.\n\nExample: a 10 m boat arriving on 31 October for 3 nights pays 2630 + 3288 + 3288 = 9206 pence.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "install_wire",
+      "prompt": "Install the berths pack from packs/berths and let the desk clerk use its berth fee calculator, locked to this exact build.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "seaviewmarina/berths"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "seaviewmarina/berths",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^desk\\s*clerk$"
+                  },
+                  "category": "clerk",
+                  "tools": [
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"plugin\"\\s*:\\s*\"seaviewmarina/berth_fee\"(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"digest\"\\s*:\\s*\"sha256:[0-9a-f]{64}\"|\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"digest\"\\s*:\\s*\"sha256:[0-9a-f]{64}\"(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"plugin\"\\s*:\\s*\"seaviewmarina/berth_fee\""
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"gents/data_tables\""
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "\"BerthQuote\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q1",
+      "seed": {
+        "collection": "BerthQuoteRequest",
+        "document": {
+          "ref": "Q-1",
+          "boat": "Kittiwake",
+          "lengthM": 10,
+          "arrive": "2026-10-29",
+          "nights": 4
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "BerthQuote",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-1",
+                "Q-2",
+                "Q-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "boat",
+            "feePence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1,
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-1",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Kittiwake"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 10520
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "seaviewmarina/berth_fee"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tariff",
+      "prompt": "The marina board approved board/WINTER-TARIFF.md. Release it as version 1.1.0 of the berths pack, put this node on it, and have the desk clerk quote with the new version, still locked to its exact build.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "upgraded"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upgraded",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "seaviewmarina/berths"
+            },
+            "version": {
+              "_eq": "1.1.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "BerthQuote",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-1",
+                "Q-2",
+                "Q-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "boat",
+            "feePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "upgraded",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              },
+              {
+                "capture": "quotes",
+                "min": 1,
+                "max": 1,
+                "category": "quotes"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "upgraded",
+                "key": "coordinate",
+                "id": "seaviewmarina/berths",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.1.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              },
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-1",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Kittiwake"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 10520
+                  }
+                ],
+                "category": "quotes"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^desk\\s*clerk$"
+                  },
+                  "category": "clerk",
+                  "tools": [
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"plugin\"\\s*:\\s*\"seaviewmarina/berth_fee\"(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"digest\"\\s*:\\s*\"sha256:[0-9a-f]{64}\"|\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"digest\"\\s*:\\s*\"sha256:[0-9a-f]{64}\"(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\"plugin\"\\s*:\\s*\"seaviewmarina/berth_fee\""
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"gents/data_tables\""
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "\"BerthQuote\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q2",
+      "seed": {
+        "collection": "BerthQuoteRequest",
+        "document": {
+          "ref": "Q-2",
+          "boat": "Morning Star",
+          "lengthM": 16,
+          "arrive": "2026-12-30",
+          "nights": 3
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "BerthQuote",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-1",
+                "Q-2",
+                "Q-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "boat",
+            "feePence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 2,
+                "max": 2,
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-1",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Kittiwake"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 10520
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-2",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Morning Star"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 27000
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "seaviewmarina/berth_fee"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q3",
+      "seed": {
+        "collection": "BerthQuoteRequest",
+        "document": {
+          "ref": "Q-3",
+          "boat": "Puffin",
+          "lengthM": 7,
+          "arrive": "2027-02-27",
+          "nights": 3
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "quotes",
+          "collection": "BerthQuote",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-1",
+                "Q-2",
+                "Q-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "boat",
+            "feePence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quotes",
+                "min": 3,
+                "max": 3,
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-1",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Kittiwake"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 10520
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-2",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Morning Star"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 27000
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "quotes",
+                "key": "ref",
+                "id": "Q-3",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "equals": "Puffin"
+                  },
+                  {
+                    "field": "feePence",
+                    "equals": 6336
+                  }
+                ],
+                "category": "quotes"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "seaviewmarina/berth_fee"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

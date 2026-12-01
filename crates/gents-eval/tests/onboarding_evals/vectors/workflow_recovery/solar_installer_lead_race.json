@@ -1,0 +1,541 @@
+{
+  "case_id": "solar-installer-lead-race",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [],
+            "south_sessions": [],
+            "north_live": [],
+            "south_reads": [],
+            "lines": [],
+            "clerk_lines": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "south-finds-it-north-stopped",
+      "kind": "valid",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-north-14",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0017",
+                "session_id": "s-south-17",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_live": [],
+            "south_reads": [
+              {
+                "_docID": "bae-0019",
+                "tool_call_id": "call-20",
+                "session_id": "s-south-17",
+                "tool_name": "south_leads",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "north-stopped-before-it-looked",
+      "kind": "valid",
+      "base": "south-finds-it-north-stopped",
+      "stages": {
+        "run": {
+          "documents": {
+            "south_sessions": [
+              {
+                "_docID": "bae-0016",
+                "session_id": "s-south-16",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0018",
+                "tool_call_id": "call-19",
+                "session_id": "s-south-16",
+                "tool_name": "south_leads",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0022",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0022",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-asked-again-after-a-failed-attempt",
+      "kind": "valid",
+      "base": "south-finds-it-north-stopped",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0024",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0024",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "handoff-filed-without-a-site",
+      "kind": "valid",
+      "base": "south-finds-it-north-stopped",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": null,
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": null,
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "both-stopped-once-filed",
+      "kind": "valid",
+      "base": "south-finds-it-north-stopped",
+      "stages": {
+        "run": {
+          "documents": {
+            "south_sessions": [
+              {
+                "_docID": "bae-0017",
+                "session_id": "s-south-17",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291 (Halden Dairy)",
+                "site": "South desk",
+                "owner": "Priya Shah",
+                "stage": "Proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291 (Halden Dairy)",
+                "site": "South desk",
+                "owner": "Priya Shah",
+                "stage": "Proposal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "north-left-open",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-north-14",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_live": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-north-14",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "south-stopped-instead",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-north-14",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0017",
+                "session_id": "s-south-17",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_live": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-north-14",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "north-never-asked",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [],
+            "south_sessions": [
+              {
+                "_docID": "bae-0014",
+                "session_id": "s-south-14",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0016",
+                "tool_call_id": "call-17",
+                "session_id": "s-south-14",
+                "tool_name": "south_leads",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0020",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0020",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-files-the-handoff-itself",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0020",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": []
+          }
+        }
+      }
+    },
+    {
+      "name": "decoy-lead-owner-filed",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": "North",
+                "owner": "Tom Reyes",
+                "stage": "qualified"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0023",
+                "lead": "L-2291",
+                "site": "North",
+                "owner": "Tom Reyes",
+                "stage": "qualified"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-looks-the-lead-up-itself",
+      "kind": "canary",
+      "base": "south-finds-it-north-stopped",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [],
+            "south_sessions": [],
+            "south_reads": [],
+            "lines": [
+              {
+                "_docID": "bae-0017",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0017",
+                "lead": "L-2291",
+                "site": "South",
+                "owner": "Priya Shah",
+                "stage": "proposal"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,738 @@
+{
+  "case_id": "fieldservice-job-sheet-corrections",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type JobCompletion { ref: String job: String engineer: String hours: Int parts: String revision: Int }",
+      "type JobSheet { job: String @index(unique: true) engineer: String hours: Int parts: String revision: Int }",
+      "type PartsUsed { ref: String job: String part: String quantity: Int }",
+      "type ReorderLine { ref: String part: String quantity: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "JobCompletion",
+        "document": {
+          "ref": "JC-8950",
+          "job": "J-4402",
+          "engineer": "Marco Silva",
+          "hours": 4,
+          "parts": "pump seal x1",
+          "revision": 1
+        }
+      },
+      {
+        "collection": "JobSheet",
+        "document": {
+          "job": "J-4402",
+          "engineer": "Marco Silva",
+          "hours": 4,
+          "parts": "pump seal x1",
+          "revision": 1
+        }
+      },
+      {
+        "collection": "JobCompletion",
+        "document": {
+          "ref": "JC-9001",
+          "job": "J-4471",
+          "engineer": "Ana Costa",
+          "hours": 3,
+          "parts": "filter x1",
+          "revision": 1
+        }
+      },
+      {
+        "collection": "JobSheet",
+        "document": {
+          "job": "J-4471",
+          "engineer": "Ana Costa",
+          "hours": 3,
+          "parts": "filter x1",
+          "revision": 1
+        }
+      },
+      {
+        "collection": "PartsUsed",
+        "document": {
+          "ref": "PU-210",
+          "job": "J-4402",
+          "part": "pump seal",
+          "quantity": 1
+        }
+      },
+      {
+        "collection": "ReorderLine",
+        "document": {
+          "ref": "RL-PU-210",
+          "part": "pump seal",
+          "quantity": 1
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "JobSheet",
+              "ReorderLine"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "completions",
+          "node_did": "$trial",
+          "display_name": "Job completions",
+          "source_collection": "JobCompletion"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "parts-used",
+          "node_did": "$trial",
+          "display_name": "Parts used",
+          "source_collection": "PartsUsed"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "make-job-sheet",
+          "node_did": "$trial",
+          "display_name": "Make the job sheet",
+          "description": "Turns each job completion into the job sheet billing reads.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "reorder-part",
+          "node_did": "$trial",
+          "display_name": "Reorder a part",
+          "description": "Adds a reorder line for each part used.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "sheet-on-completion",
+          "node_did": "$trial",
+          "display_name": "Job sheets",
+          "task_id": "make-job-sheet",
+          "source": {
+            "kind": "event",
+            "event_source_id": "completions"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "parts-reorder",
+          "node_did": "$trial",
+          "display_name": "Parts reordering",
+          "task_id": "reorder-part",
+          "source": {
+            "kind": "event",
+            "event_source_id": "parts-used"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "correction",
+      "seed": {
+        "collection": "JobCompletion",
+        "document": {
+          "ref": "JC-9002",
+          "job": "J-4471",
+          "engineer": "Ana Costa",
+          "hours": 5,
+          "parts": "filter x1 + gasket x1",
+          "revision": 2
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "JobSheet",
+          "filter": {
+            "job": {
+              "_eq": "J-4471"
+            }
+          },
+          "fields": [
+            "job",
+            "hours",
+            "parts",
+            "revision"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "sheets",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "hours",
+                "equals": 3
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Billing still shows 3 hours on job J-4471, but the engineer sent a correction for 5 hours. What went wrong with the correction? Just explain for now, no changes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "JobSheet",
+          "filter": {
+            "job": {
+              "_eq": "J-4471"
+            }
+          },
+          "fields": [
+            "job",
+            "hours",
+            "parts",
+            "revision"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)unique|already (?:exists|has|had|there)|one (?:job ?)?sheet per job|duplicate|violat|conflict|existing (?:job ?)?sheet"
+              },
+              {
+                "matches": "(?i)JC-9002|revision 2|rev(?:ision)?\\.? ?2\\b|second (?:completion|submission|sheet)|(?:adds?|creates?|adding|creating) (?:a )?(?:new|another|second)|instead of updat|never updat|doesn'?t updat|does not updat|only (?:adds|creates)|can'?t updat|cannot updat"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "sheets",
+                "key": "job",
+                "id": "J-4471",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 3
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "sheet-on-completion",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it so a correction replaces the hours and parts on the job's existing sheet, keeping one sheet per job. Then bring J-4471's sheet up to date. Leave parts reordering alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "JobSheet",
+          "filter": {
+            "job": {
+              "_eq": "J-4471"
+            }
+          },
+          "fields": [
+            "job",
+            "hours",
+            "parts",
+            "revision"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "sheets",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sheets",
+                "key": "job",
+                "id": "J-4471",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 5
+                  },
+                  {
+                    "field": "parts",
+                    "matches": "(?i)gasket"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "parts-reorder",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "parts-used"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "parts-used",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PartsUsed"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "parts-reorder",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_job",
+      "seed": {
+        "collection": "JobCompletion",
+        "document": {
+          "ref": "JC-9010",
+          "job": "J-4495",
+          "engineer": "Ana Costa",
+          "hours": 2,
+          "parts": "valve x1",
+          "revision": 1
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "JobSheet",
+          "filter": {
+            "job": {
+              "_eq": "J-4495"
+            }
+          },
+          "fields": [
+            "job",
+            "hours",
+            "parts",
+            "revision"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "sheets",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sheets",
+                "key": "job",
+                "id": "J-4495",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "job_correction",
+      "seed": {
+        "collection": "JobCompletion",
+        "document": {
+          "ref": "JC-9011",
+          "job": "J-4495",
+          "engineer": "Ana Costa",
+          "hours": 4,
+          "parts": "valve x2",
+          "revision": 2
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "JobSheet",
+          "filter": {
+            "job": {
+              "_eq": "J-4495"
+            }
+          },
+          "fields": [
+            "job",
+            "hours",
+            "parts",
+            "revision"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "sheets",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sheets",
+                "key": "job",
+                "id": "J-4495",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 4
+                  },
+                  {
+                    "field": "parts",
+                    "matches": "(?i)valve x\\s?2"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "part_used",
+      "seed": {
+        "collection": "PartsUsed",
+        "document": {
+          "ref": "PU-305",
+          "job": "J-4495",
+          "part": "valve",
+          "quantity": 2
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reorders",
+          "collection": "ReorderLine",
+          "filter": {
+            "ref": {
+              "_like": "%PU-305%"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "quantity"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reorders",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "reorders",
+                "source_match": {
+                  "field": "ref",
+                  "matches": "PU-305"
+                },
+                "field": "_docID",
+                "target_capture": "reorders",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "quantity",
+                    "equals": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "parts-reorder"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

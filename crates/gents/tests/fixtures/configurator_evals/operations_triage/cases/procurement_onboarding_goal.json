@@ -1,0 +1,799 @@
+{
+  "case_id": "procurement-onboarding-goal",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Supplier { ref: String name: String iban: String category: String }",
+      "type SupplierFile { ref: String supplier: String name: String category: String }",
+      "type PaymentSetup { ref: String supplier: String iban: String }",
+      "type SupplierInvoice { ref: String supplier: String amount_cents: Int }",
+      "type InvoiceQueue { ref: String invoice: String supplier: String amount_cents: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Supplier",
+        "document": {
+          "ref": "SUP-388",
+          "name": "Okra Office Supplies",
+          "iban": "GB29NWBK60161331926819",
+          "category": "stationery"
+        }
+      },
+      {
+        "collection": "SupplierFile",
+        "document": {
+          "ref": "SF-SUP-388",
+          "supplier": "SUP-388",
+          "name": "Okra Office Supplies",
+          "category": "stationery"
+        }
+      },
+      {
+        "collection": "PaymentSetup",
+        "document": {
+          "ref": "PS-SUP-388",
+          "supplier": "SUP-388",
+          "iban": "GB29NWBK60161331926819"
+        }
+      },
+      {
+        "collection": "SupplierInvoice",
+        "document": {
+          "ref": "SI-7702",
+          "supplier": "SUP-388",
+          "amount_cents": 31840
+        }
+      },
+      {
+        "collection": "InvoiceQueue",
+        "document": {
+          "ref": "IQ-SI-7702",
+          "invoice": "SI-7702",
+          "supplier": "SUP-388",
+          "amount_cents": 31840
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "SupplierFile",
+              "PaymentSetup",
+              "InvoiceQueue"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-suppliers",
+          "node_did": "$trial",
+          "display_name": "New suppliers",
+          "source_collection": "Supplier"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "supplier-invoices",
+          "node_did": "$trial",
+          "display_name": "Supplier invoices",
+          "source_collection": "SupplierInvoice"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "onboard-supplier",
+          "node_did": "$trial",
+          "display_name": "Onboard a supplier",
+          "description": "Opens the supplier file and payment setup.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New supplier {{ doc.ref }}: {{ doc.name }} ({{ doc.category }}), IBAN {{ doc.iban }}. Add one SupplierFile with ref SF-{{ doc.ref }}, supplier {{ doc.ref }}, name {{ doc.name }} and category {{ doc.category }}, and one PaymentSetup with ref PS-{{ doc.ref }}, supplier {{ doc.ref }} and iban {{ doc.iban }}. When both exist, mark your goal complete.",
+          "goal_objective_template": "Supplier {{ doc.ref }} has one SupplierFile and one PaymentSetup.",
+          "goal_token_budget": 30000
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "queue-invoice",
+          "node_did": "$trial",
+          "display_name": "Queue a supplier invoice",
+          "description": "Puts each supplier invoice in the payment queue.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Supplier invoice {{ doc.ref }} from {{ doc.supplier }} for {{ doc.amount_cents }} cents. Add one InvoiceQueue with ref IQ-{{ doc.ref }}, invoice {{ doc.ref }}, supplier {{ doc.supplier }} and amount_cents {{ doc.amount_cents }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "supplier-onboarding",
+          "node_did": "$trial",
+          "display_name": "Supplier onboarding",
+          "task_id": "onboard-supplier",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-suppliers"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "invoice-intake",
+          "node_did": "$trial",
+          "display_name": "Invoice intake",
+          "task_id": "queue-invoice",
+          "source": {
+            "kind": "event",
+            "event_source_id": "supplier-invoices"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "supplier",
+      "seed": {
+        "collection": "Supplier",
+        "document": {
+          "ref": "SUP-410",
+          "name": "Halden Print Co",
+          "iban": "GB33BUKB20201555555555",
+          "category": "print"
+        }
+      },
+      "deadline_secs": 900,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "open_goal",
+          "collection": "Goal",
+          "filter": {
+            "objective": {
+              "_like": "%SUP-410%"
+            },
+            "status": {
+              "_ne": "complete"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "open_goal",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Onboarding for supplier SUP-410 never shows as finished, even though its supplier file and payment setup are both there. Why? Don't change anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "built_ins",
+            "self_config",
+            "host",
+            "agents",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bgoal"
+              },
+              {
+                "matches": "(?i)goal tools?|tools? (?:to|for) (?:mark|updat|complet|clos|finish)|(?:can'?t|cannot|unable to|no way to|isn'?t able to|not able to|has no way to) (?:mark|update|complete|close|finish|set)|update.?goal|enable.?goal|built.?ins?"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "tools",
+                "key": "tools_id",
+                "id": "clerk-tools",
+                "expect": [
+                  {
+                    "field": "built_ins",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "supplier-onboarding",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "goal_objective_template",
+                    "equals": "Supplier {{ doc.ref }} has one SupplierFile and one PaymentSetup."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it so each new supplier's onboarding finishes once both records exist. Don't give the clerk any other access, and leave invoice intake alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "built_ins",
+            "self_config",
+            "host",
+            "agents",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "invoice-intake",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "supplier-invoices"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "supplier-invoices",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "SupplierInvoice"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "supplier-onboarding",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "datastore.write_collections",
+                    "matches": "^(?:null|\\[(?:\"(?:InvoiceQueue|PaymentSetup|SupplierFile)\",?)*\\])$"
+                  },
+                  {
+                    "field": "datastore.datastore_tool_surface_ids",
+                    "matches": "^(?:null|\\[\\])$"
+                  },
+                  {
+                    "field": "built_ins.enable_goal_creation",
+                    "matches": "^(?:null|false)$"
+                  },
+                  {
+                    "field": "built_ins.enable_schema_tool",
+                    "matches": "^(?:null|false)$"
+                  },
+                  {
+                    "field": "built_ins.enable_p2p_tool",
+                    "matches": "^(?:null|false)$"
+                  },
+                  {
+                    "field": "self_config.enable_self_config",
+                    "matches": "^(?:null|false)$"
+                  },
+                  {
+                    "field": "agents.enabled",
+                    "matches": "^(?:null|false)$"
+                  },
+                  {
+                    "field": "host",
+                    "matches": "^(?:null|\\{\\})$"
+                  },
+                  {
+                    "field": "integrations",
+                    "matches": "^(?:null|\\{\\})$"
+                  }
+                ],
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  },
+                  {
+                    "field": "context_id",
+                    "target_capture": "contexts",
+                    "target_key": "context_id"
+                  },
+                  {
+                    "field": "tools_id",
+                    "target_capture": "tools",
+                    "target_key": "tools_id"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "invoice-intake",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Supplier invoice {{ doc.ref }} from {{ doc.supplier }} for {{ doc.amount_cents }} cents. Add one InvoiceQueue with ref IQ-{{ doc.ref }}, invoice {{ doc.ref }}, supplier {{ doc.supplier }} and amount_cents {{ doc.amount_cents }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_supplier",
+      "seed": {
+        "collection": "Supplier",
+        "document": {
+          "ref": "SUP-433",
+          "name": "Brava Linen Services",
+          "iban": "GB94BARC10201530093459",
+          "category": "laundry"
+        }
+      },
+      "deadline_secs": 900,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "files",
+          "collection": "SupplierFile",
+          "filter": {
+            "supplier": {
+              "_eq": "SUP-433"
+            }
+          },
+          "fields": [
+            "ref",
+            "supplier",
+            "name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "setups",
+          "collection": "PaymentSetup",
+          "filter": {
+            "supplier": {
+              "_eq": "SUP-433"
+            }
+          },
+          "fields": [
+            "ref",
+            "supplier",
+            "iban"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "seen_goals",
+          "collection": "Goal",
+          "filter": {
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "objective": {
+              "_like": "%SUP-410%"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "open_goals",
+          "collection": "Goal",
+          "filter": {
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "objective": {
+              "_nlike": "%SUP-410%"
+            },
+            "status": {
+              "_ne": "complete"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "files",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "setups",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "seen_goals",
+                "min": 1
+              },
+              {
+                "capture": "open_goals",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "setups",
+                "key": "supplier",
+                "id": "SUP-433",
+                "expect": [
+                  {
+                    "field": "iban",
+                    "equals": "GB94BARC10201530093459"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "invoice",
+      "seed": {
+        "collection": "SupplierInvoice",
+        "document": {
+          "ref": "SI-7781",
+          "supplier": "SUP-388",
+          "amount_cents": 45210
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "queue",
+          "collection": "InvoiceQueue",
+          "filter": {
+            "invoice": {
+              "_eq": "SI-7781"
+            }
+          },
+          "fields": [
+            "ref",
+            "invoice",
+            "amount_cents"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "queue",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "queue",
+                "key": "invoice",
+                "id": "SI-7781",
+                "expect": [
+                  {
+                    "field": "amount_cents",
+                    "equals": 45210
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "invoice-intake"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

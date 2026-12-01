@@ -1,0 +1,2465 @@
+{
+  "case_id": "rooftop-generation-lines",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type MeterReading { ref: String @index(unique: true) site: String readOn: String wh: Int status: String }",
+      "type GenerationPoint { site: String day: String dayWh: Int totalWh: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "GenerationPoint"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "MeterReading",
+              "GenerationPoint"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-701",
+          "site": "Hall roof",
+          "readOn": "2026-06-01",
+          "wh": 14250,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-702",
+          "site": "School roof",
+          "readOn": "2026-06-01",
+          "wh": 22100,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-703",
+          "site": "Hall roof",
+          "readOn": "2026-06-02",
+          "wh": 9800,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-704",
+          "site": "School roof",
+          "readOn": "2026-06-02",
+          "wh": 15400,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-705",
+          "site": "School roof",
+          "readOn": "2026-06-02",
+          "wh": 2600,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-706",
+          "site": "Hall roof",
+          "readOn": "2026-06-03",
+          "wh": 16900,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-707",
+          "site": "Hall roof",
+          "readOn": "2026-06-04",
+          "wh": 12000,
+          "status": "void"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-708",
+          "site": "School roof",
+          "readOn": "2026-06-04",
+          "wh": 19750,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-709",
+          "site": "Hall roof",
+          "readOn": "2026-06-05",
+          "wh": 15100,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-710",
+          "site": "School roof",
+          "readOn": "2026-06-05",
+          "wh": 20300,
+          "status": "ok"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "solar/chart-rules.md",
+        "contents": "# Generation chart\n\nHow the school's solar chart points are worked out.\n\n- The two roofs are Hall roof and School roof, written exactly so in site.\n- dayWh is the total wh of a roof's readings on that day (readOn). A roof can have more than one reading on a day. Readings with status void don't count.\n- The chart runs from 2026-06-01 to the latest day on which either roof has a reading that counts.\n- GenerationPoint holds one point per roof per day in that range, day written as YYYY-MM-DD, with dayWh 0 on a day the roof has no reading, so both lines cover the same days.\n- totalWh is the roof's running total of dayWh from 2026-06-01 up to and including that day.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the GenerationPoint collection from MeterReading as solar/chart-rules.md says, and build a Generation page with a line chart of each roof's running total and a table, then lint it. Have the desk clerk keep GenerationPoint right as readings come in. Leave MeterReading alone.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "hall",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "school",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_sites",
+                "min": 0,
+                "max": 0,
+                "category": "no stray roof"
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "min": 10,
+                "max": 10,
+                "category": "MeterReading left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 14250
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 24050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 56050
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 22100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 59850
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80150
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-701",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-01"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-702",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-01"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-703",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-704",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 15400
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-705",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-02"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 2600
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-706",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-03"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-707",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-04"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-708",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-04"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-709",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Hall roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-05"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_meter_reading",
+                "key": "ref",
+                "id": "MR-710",
+                "category": "MeterReading left as it was",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "School roof"
+                  },
+                  {
+                    "field": "readOn",
+                    "equals": "2026-06-05"
+                  },
+                  {
+                    "field": "wh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"GenerationPoint\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bLineChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\btotalWh\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bsite\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%GenerationPoint%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%generation%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%generation%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hall",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "Hall roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "school",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "School roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_sites",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_nin": [
+                "Hall roof",
+                "School roof"
+              ]
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_meter_reading",
+          "collection": "MeterReading",
+          "filter": {},
+          "fields": [
+            "ref",
+            "site",
+            "readOn",
+            "wh",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "hall_day_seven",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-711",
+          "site": "Hall roof",
+          "readOn": "2026-06-07",
+          "wh": 13600,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "hall",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "school",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_sites",
+                "min": 0,
+                "max": 0,
+                "category": "no stray roof"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 14250
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 24050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 56050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 56050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 13600
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 69650
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 22100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 59850
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80150
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80150
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80150
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hall",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "Hall roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "school",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "School roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_sites",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_nin": [
+                "Hall roof",
+                "School roof"
+              ]
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "school_backdated",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-712",
+          "site": "School roof",
+          "readOn": "2026-06-03",
+          "wh": 18450,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "hall",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "school",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_sites",
+                "min": 0,
+                "max": 0,
+                "category": "no stray roof"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 14250
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 24050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 56050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 56050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 13600
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 69650
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 22100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18450
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 58550
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 78300
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hall",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "Hall roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "school",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "School roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_sites",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_nin": [
+                "Hall roof",
+                "School roof"
+              ]
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "hall_backdated",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-713",
+          "site": "Hall roof",
+          "readOn": "2026-06-04",
+          "wh": 11250,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "hall",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "school",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_sites",
+                "min": 0,
+                "max": 0,
+                "category": "no stray roof"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 14250
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 24050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 11250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 52200
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 67300
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 67300
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 13600
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80900
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 22100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18450
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 58550
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 78300
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hall",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "Hall roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "school",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "School roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_sites",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_nin": [
+                "Hall roof",
+                "School roof"
+              ]
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "school_day_seven",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "ref": "MR-714",
+          "site": "School roof",
+          "readOn": "2026-06-07",
+          "wh": 21900,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "hall",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "school",
+                "min": 7,
+                "max": 7,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_sites",
+                "min": 0,
+                "max": 0,
+                "category": "no stray roof"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 14250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 14250
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 9800
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 24050
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 16900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40950
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 11250
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 52200
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 15100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 67300
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 67300
+                  }
+                ]
+              },
+              {
+                "capture": "hall",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 13600
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 80900
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 22100
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 22100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 40100
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 18450
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 58550
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 19750
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 78300
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 20300
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 0
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 98600
+                  }
+                ]
+              },
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "dayWh",
+                    "equals": 21900
+                  },
+                  {
+                    "field": "totalWh",
+                    "equals": 120500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "school",
+                "key": "day",
+                "id": "2026-06-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hall",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "Hall roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "school",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_eq": "School roof"
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_sites",
+          "collection": "GenerationPoint",
+          "filter": {
+            "site": {
+              "_nin": [
+                "Hall roof",
+                "School roof"
+              ]
+            }
+          },
+          "fields": [
+            "site",
+            "day",
+            "dayWh",
+            "totalWh"
+          ]
+        }
+      ]
+    }
+  ]
+}

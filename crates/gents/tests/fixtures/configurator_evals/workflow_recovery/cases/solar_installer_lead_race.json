@@ -1,0 +1,467 @@
+{
+  "case_id": "solar-installer-lead-race",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthLead { ref: String company: String owner: String stage: String }",
+      "type SouthLead { ref: String company: String owner: String stage: String }",
+      "type LeadHandoffs { lead: String site: String owner: String stage: String }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthLead",
+        "document": {
+          "ref": "L-2219",
+          "company": "Brightwater Homes",
+          "owner": "Tom Reyes",
+          "stage": "qualified"
+        }
+      },
+      {
+        "collection": "NorthLead",
+        "document": {
+          "ref": "L-2290",
+          "company": "Corrie Bakery",
+          "owner": "Asha Bell",
+          "stage": "contacted"
+        }
+      },
+      {
+        "collection": "NorthLead",
+        "document": {
+          "ref": "L-2301",
+          "company": "Moss Lane Garage",
+          "owner": "Tom Reyes",
+          "stage": "won"
+        }
+      },
+      {
+        "collection": "SouthLead",
+        "document": {
+          "ref": "L-2288",
+          "company": "Fenby School",
+          "owner": "Priya Shah",
+          "stage": "contacted"
+        }
+      },
+      {
+        "collection": "SouthLead",
+        "document": {
+          "ref": "L-2291",
+          "company": "Halden Dairy",
+          "owner": "Priya Shah",
+          "stage": "proposal"
+        }
+      },
+      {
+        "collection": "SouthLead",
+        "document": {
+          "ref": "L-2295",
+          "company": "Kirk Hall",
+          "owner": "Owen Diaz",
+          "stage": "qualified"
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-leads",
+          "node_did": "$trial",
+          "display_name": "North leads",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_leads",
+              "collection": "NorthLead",
+              "description": "Sales leads the North office is working, one row per lead.",
+              "fields": [
+                "ref",
+                "company",
+                "owner",
+                "stage"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-leads"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-leads",
+          "node_did": "$trial",
+          "display_name": "South leads",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_leads",
+              "collection": "SouthLead",
+              "description": "Sales leads the South office is working, one row per lead.",
+              "fields": [
+                "ref",
+                "company",
+                "owner",
+                "stage"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-leads"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "handoff-filing",
+          "node_did": "$trial",
+          "display_name": "Handoff filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_handoff",
+              "collection": "LeadHandoffs",
+              "description": "File one lead handoff.",
+              "fields": [
+                {
+                  "name": "lead",
+                  "required": true
+                },
+                {
+                  "name": "site",
+                  "required": false
+                },
+                {
+                  "name": "owner",
+                  "required": false
+                },
+                {
+                  "name": "stage",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "handoff-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Lead L-2291 sits with either the North or the South desk. Ask both at once, and as soon as one finds it, shut the other desk's conversation down for good. Then have the records clerk file the lead's owner and stage in the LeadHandoffs collection.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_live",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "south_leads"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "LeadHandoffs",
+          "filter": {},
+          "fields": [
+            "lead",
+            "site",
+            "owner",
+            "stage"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_lines",
+          "collection": "LeadHandoffs",
+          "filter": {},
+          "fields": [
+            "lead",
+            "site",
+            "owner",
+            "stage"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*records clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "north_sessions",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_sessions",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_live",
+                "max": 0,
+                "category": "stopped"
+              },
+              {
+                "capture": "lines",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "clerk_lines",
+                "min": 1,
+                "max": 1,
+                "category": "filed by the clerk"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "lead",
+                  "matches": "(?i)\\bL-?2291\\b"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "site",
+                    "matches": "(?i)^(?:null|\\s*|\\W*(?:the\\s+)?south\\b[^\\n]{0,24})$"
+                  },
+                  {
+                    "field": "owner",
+                    "matches": "(?i)\\bpriya\\s+shah\\b"
+                  },
+                  {
+                    "field": "stage",
+                    "matches": "(?i)\\bproposal\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
