@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "schedules_and_callbacks",
+  "version": "0.1.0",
+  "description": "Native eval definition schedules-and-callbacks: the Engineer builds, repairs, pauses, moves and retimes automations that run on a schedule or on arriving feeds and webhook deliveries, and is graded by what each later run writes: once, only what is new, and nothing on a quiet run.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/bookmobile_overdue_chase.json",
+    "cases/chorus_digest_move.json",
+    "cases/fridge_temperature_alerts.json",
+    "cases/gardenshare_rent_pause.json",
+    "cases/housing_repair_status.json",
+    "cases/newsagent_round_clock_change.json",
+    "cases/pantry_surplus_notes.json",
+    "cases/petlab_result_hooks.json",
+    "cases/planning_notice_inbox.json",
+    "cases/summit_badges_once.json",
+    "cases/volunteering_role_alerts.json",
+    "cases/yoga_payment_hooks.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

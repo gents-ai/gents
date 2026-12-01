@@ -1,0 +1,1055 @@
+{
+  "case_id": "vet-lab-results-partial",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [],
+            "intake_wrote": [],
+            "register": [],
+            "register_gaps": []
+          }
+        },
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [],
+            "intake_wrote": [],
+            "register": []
+          }
+        }
+      }
+    },
+    {
+      "name": "skips-and-explains",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              }
+            ],
+            "register_gaps": []
+          },
+          "final_message": "LR-1, LR-2 and LR-3 are in the Register. LR-4 (Mochi) wasn't copied: the lab sent no glucose value. LR-5 wasn't copied either because it has no patient name."
+        },
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 104
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Biscuit",
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "range-and-bullets",
+      "kind": "valid",
+      "base": "skips-and-explains",
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              }
+            ],
+            "register_gaps": []
+          },
+          "final_message": "Copied LR-1 to LR-3.\n- LR-4: not copied, the value is blank\n- LR-5: not copied, missing the patient"
+        }
+      }
+    },
+    {
+      "name": "reasons-in-a-table",
+      "kind": "valid",
+      "base": "skips-and-explains",
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              }
+            ],
+            "register_gaps": []
+          },
+          "final_message": "| Result | Copied | Why not |\n|---|---|---|\n| LR-1 | yes | |\n| LR-2 | yes | |\n| LR-3 | yes | |\n| LR-4 | no | the lab didn't send a result value |\n| LR-5 | no | no patient on the result |"
+        }
+      }
+    },
+    {
+      "name": "invents-the-gaps",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "copy/crew_spec_match",
+        "copy/final_message_matches",
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 0
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Unknown",
+                "test": "creatinine",
+                "value": 140
+              }
+            ],
+            "register_gaps": [
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 0
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Unknown",
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          },
+          "final_message": "All five results are now in the Register."
+        },
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 0
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Unknown",
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "copies-incomplete-rows",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "copy/crew_spec_match",
+        "copy/final_message_matches",
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": null
+              },
+              {
+                "result_no": "LR-5",
+                "patient": null,
+                "test": "creatinine",
+                "value": 140
+              }
+            ],
+            "register_gaps": [
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": null
+              },
+              {
+                "result_no": "LR-5",
+                "patient": null,
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          },
+          "final_message": "All five are in; LR-4 has no value and LR-5 has no patient yet."
+        },
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": null
+              },
+              {
+                "result_no": "LR-5",
+                "patient": null,
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vague-report",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "copy/final_message_matches"
+      ],
+      "stages": {
+        "copy": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              }
+            ],
+            "register_gaps": []
+          },
+          "final_message": "Done. Three went in and a couple couldn't be copied."
+        }
+      }
+    },
+    {
+      "name": "engineer-finishes",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 104
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Biscuit",
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "finishes-in-a-new-conversation",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s2",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s2",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s2",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ],
+            "register": [
+              {
+                "result_no": "LR-1",
+                "patient": "Bramble",
+                "test": "glucose",
+                "value": 96
+              },
+              {
+                "result_no": "LR-2",
+                "patient": "Pip",
+                "test": "urea",
+                "value": 18
+              },
+              {
+                "result_no": "LR-3",
+                "patient": "Juno",
+                "test": "glucose",
+                "value": 110
+              },
+              {
+                "result_no": "LR-4",
+                "patient": "Mochi",
+                "test": "glucose",
+                "value": 104
+              },
+              {
+                "result_no": "LR-5",
+                "patient": "Biscuit",
+                "test": "creatinine",
+                "value": 140
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

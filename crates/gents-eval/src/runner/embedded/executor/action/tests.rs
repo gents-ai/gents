@@ -1,0 +1,299 @@
+use std::sync::Arc;
+
+use gents::DocumentRuntimeOptions;
+use gents_inference::test_support::scripted_backend::{
+    ScriptedBackend, StreamPlan, StreamResponse,
+};
+use gents_store::test_support::UNREACHED_DEADLINE;
+use serde_json::json;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::runner::embedded::executor::install::install;
+use crate::runner::embedded::executor::stage::run_stage;
+use crate::runner::embedded::executor::tests::{
+    bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
+};
+use crate::runner::embedded::executor::{close, EventSourcesReady};
+use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
+use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
+use crate::runner::harness::server::FixtureServer;
+use crate::runner::harness::{
+    Route, ServerFixture, DELIVER_CALLBACK, FIRE_SCHEDULE, REQUESTS_COLLECTION,
+};
+
+fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec {
+    StageSpec {
+        stage_id: stage_id.into(),
+        prompt: String::new(),
+        seed: Some(FixtureDocument {
+            collection: collection.into(),
+            document,
+            session_readers: Vec::new(),
+            session_agent_owned: false,
+            expired_client_request: false,
+        }),
+        expect_fire: true,
+        deadline_secs: Some(UNREACHED_DEADLINE.as_secs()),
+        settle: false,
+        continuation: None,
+        review_previous: false,
+        captures: vec![
+            Capture::Runs {
+                name: "runs".into(),
+                trigger_id: Some("morning-trigger".into()),
+                source_collection: None,
+                of_seed: false,
+            },
+            Capture::Documents {
+                name: "fetches".into(),
+                collection: REQUESTS_COLLECTION.into(),
+                filter: json!({"path": {"_eq": "/notice"}}),
+                fields: vec!["path".into(), "status".into(), "stage_id".into()],
+                signer: false,
+                signed_by: None,
+            },
+        ],
+    }
+}
+
+fn rows<'a>(evidence: &'a crate::runner::executor::StageEvidence, capture: &str) -> &'a [Value] {
+    let CaptureResult::Documents { rows } = &evidence.captures[capture] else {
+        panic!("{capture} is a documents capture");
+    };
+    rows
+}
+
+#[tokio::test]
+async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick() {
+    let backend = ScriptedBackend::start_with_plans(
+        "frozen-model",
+        vec![StreamPlan::new(
+            "order status",
+            (0..8).map(|_| StreamResponse::text("recorded")).collect(),
+        )],
+    )
+    .unwrap();
+    let mut inference = frozen_binding(json!("frozen-profile"));
+    inference.backend["endpoint"] = json!(backend.endpoint());
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
+    let path = pack_dir.join("pack_config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["tasks"] = json!([{
+        "task_id": "status-task",
+        "agent_did": "gents:agent-slot:subject",
+        "prompt_template": "Record the order status."
+    }]);
+    config["schedules"] = json!([{
+        "schedule_id": "morning-status",
+        "cadence": {"kind": "cron", "expression": "0 7 * * *", "timezone": "UTC"}
+    }]);
+    config["triggers"] = json!([{
+        "trigger_id": "morning-trigger",
+        "task_id": "status-task",
+        "source": {"kind": "schedule", "schedule_id": "morning-status"}
+    }]);
+    std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut spec = TrialSpec {
+        pack_digest: materialized_digest(&pack_dir),
+        pack_dir,
+        agent_slot: "subject".into(),
+        inference,
+        ..TrialSpec::empty_for_tests("schedule-fire")
+    };
+    let mut home = EmbeddedHome::create_temp("schedule-fire").await.unwrap();
+    bind_test_evaluator(&mut spec, &mut home);
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let (event_sources_ready, ready) = watch::channel(None);
+    let options = DocumentRuntimeOptions {
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),
+        ..Default::default()
+    };
+    let (runtime, _agent) = boot_runtime(&home, home.node_identity.clone(), options)
+        .await
+        .unwrap();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_owned(),
+        session_id: "schedule-session".into(),
+        home_hint: None,
+    };
+    let fixture = FixtureServer::start(
+        ServerFixture {
+            routes: vec![Route {
+                path: "/notice".into(),
+                method: None,
+                status: 200,
+                content_type: None,
+                body: Some("Depot open as usual.".into()),
+                json: None,
+                from_stage: None,
+            }],
+            mcp: None,
+        },
+        vec!["morning".into(), "next_morning".into()],
+    )
+    .await
+    .unwrap();
+    let cancel = CancellationToken::new();
+    let env = StageEnv {
+        agent_did: &agent_did,
+        cancel: &cancel,
+        home: &home,
+        runtime: &runtime,
+        locator: &locator,
+        workspace: &workspace,
+        ready: &ready,
+        fixture: Some(&fixture),
+    };
+
+    let unnamed = run_stage(
+        &spec,
+        &env,
+        &harness_stage("morning", FIRE_SCHEDULE, json!({"schedule_id": "evening"})),
+    )
+    .await;
+    assert_eq!(
+        (unnamed.request_id, unnamed.failure_kind),
+        (None, Some(OutcomeKind::ModelAcceptance)),
+        "{:?}",
+        unnamed.failure_detail
+    );
+
+    let first = run_stage(
+        &spec,
+        &env,
+        &harness_stage(
+            "morning",
+            FIRE_SCHEDULE,
+            json!({"schedule_id": "morning-status"}),
+        ),
+    )
+    .await;
+    let second = run_stage(
+        &spec,
+        &env,
+        &harness_stage("next_morning", FIRE_SCHEDULE, json!({})),
+    )
+    .await;
+    let unbound = run_stage(
+        &spec,
+        &env,
+        &harness_stage(
+            "return_arrives",
+            DELIVER_CALLBACK,
+            json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
+        ),
+    )
+    .await;
+    runtime.shutdown().await.unwrap();
+
+    for (fired, stage) in [(&first, "morning"), (&second, "next_morning")] {
+        let fired_request = fired
+            .request_id
+            .as_deref()
+            .unwrap_or_else(|| panic!("{stage} fired no request: {:?}", fired.failure_detail));
+        assert!(fired.terminal_state.is_some(), "{stage}");
+        let runs = rows(fired, "runs");
+        assert_eq!(runs.len(), 1, "{stage}: {runs:?}");
+        assert_eq!(runs[0]["request_id"], fired_request);
+        assert_eq!(runs[0]["trigger_id"], "morning-trigger");
+        assert_eq!(rows(fired, "fetches"), [] as [Value; 0]);
+    }
+    assert_ne!(first.request_id, second.request_id);
+    assert_eq!(
+        (unbound.request_id, unbound.failure_kind),
+        (None, Some(OutcomeKind::ModelAcceptance))
+    );
+    assert_eq!(
+        unbound.failure_detail.as_deref(),
+        Some("no one callback binding is named returns-intake")
+    );
+    close(home).await;
+}
+
+#[tokio::test]
+async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let unscheduled = DueSchedule::resolve(
+        &access,
+        home.did(),
+        &ScheduleSelector {
+            schedule_id: Some("morning-status".into()),
+            trigger_id: None,
+            task_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .err()
+    .unwrap();
+    assert!(
+        unscheduled.contains("names 0 enabled schedule triggers"),
+        "{unscheduled}"
+    );
+    assert_eq!(
+        source_collection(&access, home.did(), "returns-intake")
+            .await
+            .unwrap(),
+        Err("no one callback binding is named returns-intake".to_owned())
+    );
+    close(home).await;
+}
+
+#[test]
+fn a_cursor_is_due_only_once_its_time_has_come() {
+    let now = Utc::now();
+    let at = |offset: i64| {
+        (now + chrono::TimeDelta::seconds(offset)).to_rfc3339_opts(SecondsFormat::Secs, true)
+    };
+    assert!(due(Some(&at(-1)), now));
+    assert!(!due(Some(&at(60)), now));
+    assert!(!due(None, now));
+    assert!(!due(Some("soon"), now));
+}
+
+#[test]
+fn only_an_enabled_schedule_trigger_the_selector_names_is_selected() {
+    let trigger = |enabled: Value, source: Value| json!({"trigger_id": "morning-trigger", "task_id": "status-task", "enabled": enabled, "source": source});
+    let scheduled = json!({"kind": "schedule", "schedule_id": "morning-status"});
+    let selector =
+        |schedule: Option<&str>, trigger: Option<&str>, task: Option<&str>| ScheduleSelector {
+            schedule_id: schedule.map(Into::into),
+            trigger_id: trigger.map(Into::into),
+            task_id: task.map(Into::into),
+        };
+    let any = selector(None, None, None);
+    assert!(selected(&trigger(json!(true), scheduled.clone()), &any));
+    assert!(selected(&trigger(Value::Null, scheduled.clone()), &any));
+    assert!(!selected(&trigger(json!(false), scheduled.clone()), &any));
+    assert!(!selected(
+        &trigger(
+            json!(true),
+            json!({"kind": "event", "event_source_id": "orders"})
+        ),
+        &any
+    ));
+    let row = trigger(json!(true), scheduled);
+    assert!(selected(
+        &row,
+        &selector(
+            Some("morning-status"),
+            Some("morning-trigger"),
+            Some("status-task")
+        )
+    ));
+    for narrowed in [
+        selector(Some("evening"), None, None),
+        selector(None, Some("other-trigger"), None),
+        selector(None, None, Some("other-task")),
+    ] {
+        assert!(!selected(&row, &narrowed), "{narrowed:?}");
+    }
+}

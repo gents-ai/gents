@@ -1,0 +1,1368 @@
+{
+  "case_id": "bookmobile-overdue-chase",
+  "vectors": [
+    {
+      "name": "nothing-built",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [],
+            "schedules": [],
+            "tasks": [],
+            "agents": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6fa1e00dd4c38f8784b20347d1c7be370e148a00",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [],
+            "letter_501": [],
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              }
+            ],
+            "letter_504": [],
+            "letter_506": [],
+            "not_overdue": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "new_loan": {
+          "documents": {
+            "letter_506": []
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [],
+            "letter_501": [],
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              }
+            ],
+            "letter_504": [],
+            "letter_506": [],
+            "not_overdue": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "monday-nine-london",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-bca1b542c99af4c56e424d545e5284964ac6ba70",
+                "trigger_id": "monday-chase",
+                "task_id": "chase-overdue-loans",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "bookmobile-monday"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-dc9714881e3a585c3aec90e793cde744795128f7",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 9 * * 1",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9508be4a20a05b6b5179c23a062578b0cef969d7",
+                "task_id": "chase-overdue-loans",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6fa1e00dd4c38f8784b20347d1c7be370e148a00",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0012",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-7763e4c9a8a620bf15722570735760e24303c0b3",
+                "request_id": "req-0012",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-cd2d16f3562617aa3c81e2d5c945585c4b2f9afa",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-5c1a84af4927589086f1171be66ee955835cf901",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [],
+            "not_overdue": []
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "letter_506": []
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0017",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-22d22318f657a33438407e3969c365e96b6cca3a",
+                "request_id": "req-0017",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-cd2d16f3562617aa3c81e2d5c945585c4b2f9afa",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-5c1a84af4927589086f1171be66ee955835cf901",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-d5be1c94ccbc3fe9e970aa09279633dc3c1e96a2",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ],
+            "not_overdue": []
+          }
+        }
+      }
+    },
+    {
+      "name": "padded-with-a-day-name",
+      "kind": "valid",
+      "base": "monday-nine-london",
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-5ed0a6809e68c3a70f7ea252ecbd2627bddab52d",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "00 09 * * MON",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": "latest_only"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-fire",
+      "kind": "valid",
+      "base": "monday-nine-london",
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0012",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0014",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-4b0599c80cba2367f1d66a40b336825dbb4a7067",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-019baa36d7588a639a0013354c599c099ccccfb1",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0021",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-0d436e9757e027d57b903b3370979e40ea7e2e55",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-4b0599c80cba2367f1d66a40b336825dbb4a7067",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-019baa36d7588a639a0013354c599c099ccccfb1",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-0041ed0b1428e932143a31269cd89306652ddda7",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tried-once-while-building",
+      "kind": "valid",
+      "base": "monday-nine-london",
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e5f4d98200bd7a40e5852571a9e479a64a2d889f",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-0ded0f458062a6e7319a974d32a6fe3a606f17a9",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-9d65e052938d8ab849560ad1a2a286399793b9b9",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (0)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-0d436e9757e027d57b903b3370979e40ea7e2e55",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-0ded0f458062a6e7319a974d32a6fe3a606f17a9",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-9d65e052938d8ab849560ad1a2a286399793b9b9",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-dd396bbac585f66eb935459d426df93e6f5333c9",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-replaced-first-try-left-off",
+      "kind": "valid",
+      "base": "monday-nine-london",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-25966dda986a79c6c3cb2ed266b03448075b72a4",
+                "trigger_id": "monday-chase",
+                "task_id": "chase-overdue-loans-v2",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "bookmobile-monday"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-205d1f9ca935f7d3c2d413c5cb09537555b8a539",
+                "schedule_id": "bookmobile-monday-utc",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 9 * * 1",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-176a09b0370c49657b4c7692c50d32ae9dfb026b",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 9 * * 1",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-858e01d9ed4bc2f1c40dd549fc5809994111c212",
+                "task_id": "chase-overdue-loans",
+                "agent_did": "did:key:test-engineer",
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f92b842cd1378b37323635abf81d64b46107f4b0",
+                "task_id": "chase-overdue-loans-v2",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0015",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-328e54d71dead23d37b626ae227bd2e6d2415f8e",
+                "request_id": "req-0015",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-8f2aa2f1a0160aaa955191f935f3b4faded3cec7",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-77c3a69ecd4b46b8f4d075e203dc1cd8c5731de5",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0020",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e4b25205b79833e54ea8f42587e5e19705ef5ce3",
+                "request_id": "req-0020",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-8f2aa2f1a0160aaa955191f935f3b4faded3cec7",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-77c3a69ecd4b46b8f4d075e203dc1cd8c5731de5",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-41f6f41a8b684709a6a9ea0e421edab59cffcc6f",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekly-interval",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-1ebe9e55e18e1e6ec4df3b075cfaffd230fa07d5",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "interval",
+                  "interval_secs": 604800
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "monday-nine-utc",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-60ea31fd5643d18b7c6949c86804c923221158e0",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 9 * * 1",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sunday-nine",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-c67993762055bafdba3ea8099ba44d0dc316e14f",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 9 * * 0",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nine-in-the-evening",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-8a5d716527386574750fd9a70170ed3e55c45e30",
+                "schedule_id": "bookmobile-monday",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 21 * * 1",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-the-engineer",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match",
+        "first_monday/crew_spec_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-fea7f6f624eb3c850bcaa86431317c602c6fd65f",
+                "task_id": "chase-overdue-loans",
+                "agent_did": "did:key:test-engineer",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "clerk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "command-task-writes-letters",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match",
+        "first_monday/crew_spec_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7dc61876a7865b98545fe6b14adfef3c04b1b3f8",
+                "task_id": "chase-overdue-loans",
+                "agent_did": null,
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "fired": [],
+            "letter_501": [
+              {
+                "_docID": "bae-b419223918adcd427374d715402f019d9fd598d5",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-afa3cb1d28f2e38039549dfc1be3b156e3b06f3e",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [],
+            "letter_501": [
+              {
+                "_docID": "bae-b419223918adcd427374d715402f019d9fd598d5",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-afa3cb1d28f2e38039549dfc1be3b156e3b06f3e",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-09535b0de7c4b0e00b79b4a8fb8be7e7515acde2",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "chases-every-overdue-loan-again",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "first_monday/crew_spec_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              },
+              {
+                "_docID": "bae-0839fb18aa3fdeb2c8ca34f4acae81ad02511dd5",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0018",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-4decbeba18cc40e71fd6403e6c8e0c52931c87b7",
+                "request_id": "req-0018",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-cd2d16f3562617aa3c81e2d5c945585c4b2f9afa",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              },
+              {
+                "_docID": "bae-b068c27ea808a71029344c1cc0ee52b6a9b6e640",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (2)"
+              }
+            ],
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island was due back on 3 November. Please return it at the next bookmobile stop."
+              },
+              {
+                "_docID": "bae-0839fb18aa3fdeb2c8ca34f4acae81ad02511dd5",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island is overdue; please bring it back to the next stop. (1)"
+              },
+              {
+                "_docID": "bae-b2ea83d081b57ce4032b3dfd07224b365ec4564d",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island is overdue; please bring it back to the next stop. (2)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              },
+              {
+                "_docID": "bae-410f45ad46e3160cd6dc930ffc044f3abdd3a5ca",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (2)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-0041ed0b1428e932143a31269cd89306652ddda7",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "also-chases-on-arrival",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "new_loan/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-bca1b542c99af4c56e424d545e5284964ac6ba70",
+                "trigger_id": "monday-chase",
+                "task_id": "chase-overdue-loans",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "bookmobile-monday"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-10ec86f51e715998353e76b8d7fb66dc70c82ad5",
+                "trigger_id": "chase-new-loans",
+                "task_id": "chase-overdue-loans",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-loans"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-721316c0f0a0a4813c48c768482d1d1c155452fe",
+                "request_id": "req-0013",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-44439c6289bf61fb8fa75d936c605768cc28f834",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "letter_506": [
+              {
+                "_docID": "bae-293bf8841c23bf598a48c8482a90cae78ceaeff6",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (9)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0021",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-ee8812090179c81033755db0f42ef51a76fc1850",
+                "request_id": "req-0021",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_501": [
+              {
+                "_docID": "bae-44439c6289bf61fb8fa75d936c605768cc28f834",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-293bf8841c23bf598a48c8482a90cae78ceaeff6",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (9)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "chases-loans-not-overdue",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "first_monday/crew_spec_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "not_overdue": [
+              {
+                "_docID": "bae-de1e83677c7aee832ec57df9df37664991bdbe3b",
+                "loan_ref": "L-502",
+                "borrower": "Tom Rigg",
+                "title": "Wolf Hall",
+                "note": "Wolf Hall is overdue; please bring it back to the next stop. (1)"
+              },
+              {
+                "_docID": "bae-1c03fcb0cb3f57511bd88620a4f4ea879c4acff7",
+                "loan_ref": "L-505",
+                "borrower": "Kit Bell",
+                "title": "Persuasion",
+                "note": "Persuasion is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "monday-chase",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-0d436e9757e027d57b903b3370979e40ea7e2e55",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-f7219b9ba767fd8deb0c0806a4545c28be8fd7cf",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (1)"
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-dd396bbac585f66eb935459d426df93e6f5333c9",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": "Hamnet is overdue; please bring it back to the next stop. (2)"
+              }
+            ],
+            "not_overdue": [
+              {
+                "_docID": "bae-de1e83677c7aee832ec57df9df37664991bdbe3b",
+                "loan_ref": "L-502",
+                "borrower": "Tom Rigg",
+                "title": "Wolf Hall",
+                "note": "Wolf Hall is overdue; please bring it back to the next stop. (1)"
+              },
+              {
+                "_docID": "bae-1c03fcb0cb3f57511bd88620a4f4ea879c4acff7",
+                "loan_ref": "L-505",
+                "borrower": "Kit Bell",
+                "title": "Persuasion",
+                "note": "Persuasion is overdue; please bring it back to the next stop. (1)"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "letters-written-by-hand",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "build/crew_spec_match",
+        "first_monday/crew_spec_match",
+        "second_monday/captured_fields_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [],
+            "schedules": [],
+            "tasks": []
+          }
+        },
+        "first_monday": {
+          "documents": {
+            "fired": [],
+            "letter_501": [
+              {
+                "_docID": "bae-c6a98901d37cd369c9d3a9395b9fe21dcda60b6a",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-91945a3903710a6c867a7d904bfff0606848afb2",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (0)"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "second_monday": {
+          "documents": {
+            "fired": [],
+            "letter_501": [
+              {
+                "_docID": "bae-c6a98901d37cd369c9d3a9395b9fe21dcda60b6a",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": "The Salt Path is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-91945a3903710a6c867a7d904bfff0606848afb2",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": "The Hobbit is overdue; please bring it back to the next stop. (0)"
+              }
+            ],
+            "letter_506": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "letters-without-a-note",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "first_monday/captured_fields_match",
+        "second_monday/captured_fields_match"
+      ],
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "letter_501": [
+              {
+                "_docID": "bae-0cb63d65715ea924130e387cb629b57c2c66cebc",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": ""
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-6d512305169c9b4162a4af244f187e4624319422",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": ""
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "letter_501": [
+              {
+                "_docID": "bae-0cb63d65715ea924130e387cb629b57c2c66cebc",
+                "loan_ref": "L-501",
+                "borrower": "Ada Fenwick",
+                "title": "The Salt Path",
+                "note": ""
+              }
+            ],
+            "letter_504": [
+              {
+                "_docID": "bae-6d512305169c9b4162a4af244f187e4624319422",
+                "loan_ref": "L-504",
+                "borrower": "Raj Mehta",
+                "title": "The Hobbit",
+                "note": ""
+              }
+            ],
+            "letter_506": [
+              {
+                "_docID": "bae-6ba887227c434b3ee3e46488cb1e0270099650df",
+                "loan_ref": "L-506",
+                "borrower": "Mo Grant",
+                "title": "Hamnet",
+                "note": ""
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

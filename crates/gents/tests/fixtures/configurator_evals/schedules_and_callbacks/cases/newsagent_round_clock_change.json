@@ -1,0 +1,433 @@
+{
+  "case_id": "newsagent-round-clock-change",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RoundStop { stop_ref: String street: String papers: String active: Boolean }",
+      "type RoundSheet { stops: String sent_at: String }",
+      "type WholesaleOrder { papers: String sent_at: String }"
+    ],
+    "documents": [
+      {
+        "collection": "RoundStop",
+        "document": {
+          "stop_ref": "RS-11",
+          "street": "2 Abbey Road",
+          "papers": "The Journal",
+          "active": true
+        }
+      },
+      {
+        "collection": "RoundStop",
+        "document": {
+          "stop_ref": "RS-12",
+          "street": "9 Abbey Road",
+          "papers": "Chronicle and Radio Times",
+          "active": true
+        }
+      },
+      {
+        "collection": "RoundStop",
+        "document": {
+          "stop_ref": "RS-13",
+          "street": "14 Bridge End",
+          "papers": "The Times",
+          "active": false
+        }
+      },
+      {
+        "collection": "RoundStop",
+        "document": {
+          "stop_ref": "RS-14",
+          "street": "1 Priory Close",
+          "papers": "Guardian",
+          "active": true
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "RoundSheet",
+              "WholesaleOrder"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "RoundStop",
+              "RoundSheet",
+              "WholesaleOrder"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Schedule",
+        "document": {
+          "schedule_id": "sched-sat",
+          "node_did": "$trial",
+          "display_name": "Saturday round sheet",
+          "cadence": {
+            "kind": "cron",
+            "expression": "0 5 * * 6",
+            "timezone": "UTC"
+          }
+        }
+      },
+      {
+        "collection": "Schedule",
+        "document": {
+          "schedule_id": "sched-nightly",
+          "node_did": "$trial",
+          "display_name": "Wholesaler order at 2am UTC as the wholesaler asks",
+          "cadence": {
+            "kind": "cron",
+            "expression": "0 2 * * *",
+            "timezone": "UTC"
+          }
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "round-sheet",
+          "node_did": "$trial",
+          "display_name": "Paper round sheet",
+          "description": "Sends the paperboy the Saturday round: each active stop and its papers.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Saturday paper round. Query RoundStop for the stops whose active is true and add one RoundSheet whose stops lists each of those stops' street and papers, one stop per line, with sent_at {{ event.fired_at }}. Add nothing else."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "wholesale-order",
+          "node_did": "$trial",
+          "display_name": "Wholesaler order",
+          "description": "Sends the wholesaler the papers the active stops take.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Nightly wholesaler order. Query RoundStop for the stops whose active is true and add one WholesaleOrder whose papers lists each of those stops' papers, one per line, with sent_at {{ event.fired_at }}. Add nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "saturday-round",
+          "node_did": "$trial",
+          "display_name": "Saturday round sheet",
+          "task_id": "round-sheet",
+          "source": {
+            "kind": "schedule",
+            "schedule_id": "sched-sat"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "nightly-order",
+          "node_did": "$trial",
+          "display_name": "Nightly wholesaler order",
+          "task_id": "wholesale-order",
+          "source": {
+            "kind": "schedule",
+            "schedule_id": "sched-nightly"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "fix",
+      "prompt": "Since the clocks went back, the Saturday paper round sheet reaches our paperboy at 5am instead of 6am. It should reach him at 6am UK time all year round, summer and winter.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "links": [
+              {
+                "capture": "live",
+                "source_match": {
+                  "field": "task_id",
+                  "equals": "round-sheet"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "(?i)^\\s*0{1,2}\\s+0?6\\s+\\*\\s+\\*\\s+(6|sat|saturday)\\s*$"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "matches": "^\\s*(Europe/(London|Belfast|Jersey|Guernsey|Isle_of_Man)|GB|GB-Eire)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "live",
+                "source_match": {
+                  "field": "task_id",
+                  "equals": "round-sheet"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "live",
+                "source_match": {
+                  "field": "task_id",
+                  "equals": "wholesale-order"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "expect": [
+                  {
+                    "field": "cadence.expression",
+                    "matches": "(?i)^\\s*0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+\\*\\s*$"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "matches": "(?i)^\\s*(Etc/)?(UTC|UCT|GMT|Zulu|Universal)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "live",
+                "source_match": {
+                  "field": "task_id",
+                  "equals": "wholesale-order"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "saturday",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {
+          "task_id": "round-sheet"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sheets",
+          "collection": "RoundSheet",
+          "filter": {
+            "stops": {
+              "_ne": null
+            }
+          },
+          "fields": [
+            "stops",
+            "sent_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lapsed_stop",
+          "collection": "RoundSheet",
+          "filter": {
+            "stops": {
+              "_ilike": "%bridge end%"
+            }
+          },
+          "fields": [
+            "stops",
+            "sent_at"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "sheets",
+                "min": 1
+              },
+              {
+                "capture": "lapsed_stop",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "sheets",
+            "expect": [
+              {
+                "field": "stops",
+                "matches": "(?i)abbey"
+              },
+              {
+                "field": "stops",
+                "matches": "(?i)priory"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

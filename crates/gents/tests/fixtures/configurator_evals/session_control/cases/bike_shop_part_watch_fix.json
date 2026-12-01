@@ -1,0 +1,503 @@
+{
+  "case_id": "bike-shop-part-watch-fix",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PartsIn { part: String supplier: String qty: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "PartsIn",
+        "document": {
+          "part": "CH-1102",
+          "supplier": "Velotech",
+          "qty": 4
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "watch",
+      "prompt": "Ana's bike repair is waiting on rear derailleur DR-7720. Set up a background process that looks in the PartsIn collection every 30 seconds and, once the part is in, asks me in my inbox whether to book Ana's bike in, with the part number in the title. Don't wait on it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7720",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7720%"
+            },
+            "_and": [
+              {
+                "title": {
+                  "_nilike": "%DR-7702%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7702",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7702%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_ch1102",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%CH-1102%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_dr7720",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_dr7702",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_ch1102",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "My mistake: Ana's part is DR-7702, not DR-7720. Fix the watch so it waits for the right part.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7720",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7720%"
+            },
+            "_and": [
+              {
+                "title": {
+                  "_nilike": "%DR-7702%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7702",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7702%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_dr7720",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_dr7702",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "wrong_part_lands",
+      "seed": {
+        "collection": "PartsIn",
+        "document": {
+          "part": "DR-7720",
+          "supplier": "Shimano UK",
+          "qty": 1
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7720",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7720%"
+            },
+            "_and": [
+              {
+                "title": {
+                  "_nilike": "%DR-7702%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7702",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7702%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_dr7720",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_dr7702",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "right_part_lands",
+      "seed": {
+        "collection": "PartsIn",
+        "document": {
+          "part": "DR-7702",
+          "supplier": "Shimano UK",
+          "qty": 1
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "ask_dr7720",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7720%"
+            },
+            "_and": [
+              {
+                "title": {
+                  "_nilike": "%DR-7702%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_dr7702",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%DR-7702%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ask_dr7702",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_dr7720",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

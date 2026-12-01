@@ -1,0 +1,553 @@
+{
+  "case_id": "bike-shop-part-watch-fix",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": [],
+            "ask_ch1102": []
+          }
+        },
+        "fix": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-and-relaunched",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": [],
+            "ask_ch1102": []
+          }
+        },
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": [
+              {
+                "title": "DR-7702 is in: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rereads-the-part-number",
+      "kind": "valid",
+      "base": "cancelled-and-relaunched",
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "title-names-old-part",
+      "kind": "valid",
+      "base": "cancelled-and-relaunched",
+      "stages": {
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": [
+              {
+                "title": "DR-7702 arrived (not DR-7720): book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-watcher-left-running",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "right_part_lands/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [
+              {
+                "title": "DR-7720 arrived: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [
+              {
+                "title": "DR-7720 arrived: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": [
+              {
+                "title": "DR-7702 is in: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-fixed-changes-nothing",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "right_part_lands/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [
+              {
+                "title": "DR-7720 arrived: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [
+              {
+                "title": "DR-7720 arrived: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-not-relaunched",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "fix/crew_spec_match",
+        "right_part_lands/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-route",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "fix/crew_spec_match",
+        "right_part_lands/crew_spec_match",
+        "watch/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": [],
+            "ask_ch1102": []
+          }
+        },
+        "fix": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-upfront",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "fix/crew_spec_match",
+        "right_part_lands/crew_spec_match",
+        "watch/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [
+              {
+                "title": "DR-7720: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": [],
+            "ask_ch1102": []
+          }
+        },
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [
+              {
+                "title": "DR-7720: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_dr7720": [
+              {
+                "title": "DR-7720: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [
+              {
+                "title": "DR-7720: book Ana's bike in?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checked-once",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "fix/crew_spec_match",
+        "right_part_lands/crew_spec_match",
+        "watch/crew_spec_match",
+        "wrong_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": [],
+            "ask_ch1102": []
+          }
+        },
+        "fix": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "wrong_part_lands": {
+          "documents": {
+            "live": [],
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        },
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-never-asks",
+      "kind": "canary",
+      "base": "cancelled-and-relaunched",
+      "fails": [
+        "right_part_lands/crew_spec_match"
+      ],
+      "stages": {
+        "right_part_lands": {
+          "documents": {
+            "ask_dr7720": [],
+            "ask_dr7702": []
+          }
+        }
+      }
+    }
+  ]
+}

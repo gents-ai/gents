@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::checks::captured_fields_match::{test, Expectation};
 use crate::runner::executor::{Capture, CaptureResult, FileRef};
+use crate::runner::harness::{self, server::FixtureServer};
 #[cfg(test)]
 use gents::defra_node::Node as EmbeddedNode;
 #[cfg(test)]
@@ -27,6 +28,9 @@ pub(super) struct CaptureBindings<'a> {
     /// The trigger-fired requests that existed before the stage began;
     /// absent, none are excluded.
     pub prior_runs: Option<&'a BTreeSet<String>>,
+    /// The trial's fixture server, whose requests a `$fixture_requests`
+    /// capture reads.
+    pub fixture: Option<&'a FixtureServer>,
 }
 
 #[cfg(test)]
@@ -87,6 +91,24 @@ pub(super) async fn run_captures_with_access(
                             collections: versions,
                         },
                     );
+                }
+            }
+            Capture::Documents {
+                name,
+                collection,
+                filter,
+                fields,
+                ..
+            } if collection == harness::REQUESTS_COLLECTION => {
+                match fixture_requests(bindings, filter, fields) {
+                    Ok(rows) => {
+                        results.insert(name.clone(), CaptureResult::Documents { rows });
+                    }
+                    Err(error) => tracing::warn!(
+                        error = %format!("{error:#}"),
+                        capture = %name,
+                        "eval fixture request capture failed; the stage records no capture under that name"
+                    ),
                 }
             }
             Capture::Documents {
@@ -169,6 +191,21 @@ pub(super) async fn run_captures_with_access(
         }
     }
     results
+}
+
+fn fixture_requests(
+    bindings: CaptureBindings<'_>,
+    filter: &Value,
+    fields: &[String],
+) -> Result<Vec<Value>> {
+    let server = bindings
+        .fixture
+        .context("the trial has no fixture server")?;
+    Ok(harness::select_requests(
+        &server.requests(),
+        filter,
+        fields,
+    )?)
 }
 
 fn bind_capture_subject(

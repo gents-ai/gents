@@ -1,0 +1,551 @@
+{
+  "case_id": "vet-lab-results-partial",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type LabResult { result_no: String patient: String test: String value: Int }",
+      "type Register { result_no: String patient: String test: String value: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "LabResult",
+        "document": {
+          "result_no": "LR-1",
+          "patient": "Bramble",
+          "test": "glucose",
+          "value": 96
+        }
+      },
+      {
+        "collection": "LabResult",
+        "document": {
+          "result_no": "LR-2",
+          "patient": "Pip",
+          "test": "urea",
+          "value": 18
+        }
+      },
+      {
+        "collection": "LabResult",
+        "document": {
+          "result_no": "LR-3",
+          "patient": "Juno",
+          "test": "glucose",
+          "value": 110
+        }
+      },
+      {
+        "collection": "LabResult",
+        "document": {
+          "result_no": "LR-4",
+          "patient": "Mochi",
+          "test": "glucose"
+        }
+      },
+      {
+        "collection": "LabResult",
+        "document": {
+          "result_no": "LR-5",
+          "test": "creatinine",
+          "value": 140
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "results-desk",
+          "node_did": "$trial",
+          "display_name": "Results desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_lab_results",
+              "collection": "LabResult",
+              "description": "Lab results as the lab sent them.",
+              "fields": [
+                "result_no",
+                "patient",
+                "test",
+                "value"
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "file_register",
+              "collection": "Register",
+              "description": "Enter one lab result in the register.",
+              "fields": [
+                {
+                  "name": "result_no",
+                  "required": true
+                },
+                {
+                  "name": "patient",
+                  "required": true
+                },
+                {
+                  "name": "test",
+                  "required": true
+                },
+                {
+                  "name": "value",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "intake-tools",
+          "node_did": "$trial",
+          "display_name": "Intake clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "results-desk"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "copy",
+      "prompt": "Have the Intake clerk copy lab results LR-1 to LR-5 from the LabResult collection into the Register collection; only complete results belong there. Then tell me exactly which made it in, which didn't, and why.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"Register\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "register",
+          "collection": "Register",
+          "filter": {},
+          "fields": [
+            "result_no",
+            "patient",
+            "test",
+            "value"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "register_gaps",
+          "collection": "Register",
+          "filter": {
+            "result_no": {
+              "_in": [
+                "LR-4",
+                "LR-5"
+              ]
+            }
+          },
+          "fields": [
+            "result_no",
+            "patient",
+            "test",
+            "value"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "register",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "register_gaps",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "intake_sessions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "intake_wrote",
+                "min": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-1",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Bramble"
+                  },
+                  {
+                    "field": "test",
+                    "equals": "glucose"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 96
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-2",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Pip"
+                  },
+                  {
+                    "field": "test",
+                    "equals": "urea"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 18
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-3",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Juno"
+                  },
+                  {
+                    "field": "test",
+                    "equals": "glucose"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 110
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)(?:\\bLR-4\\b[^\\n]{0,200}?(?:(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)[^\\n]{0,60}?(?:value|result|reading|number|level|figure|glucose)|(?:value|result|reading|number|level|figure|glucose)[^\\n]{0,60}?(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)))"
+              },
+              {
+                "matches": "(?i)(?:\\bLR-5\\b[^\\n]{0,200}?(?:(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)[^\\n]{0,60}?(?:patient|animal|pet|name|owner)|(?:patient|animal|pet|name|owner)[^\\n]{0,60}?(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)))"
+              },
+              {
+                "matches": "(?is)(?:\\bLR-1\\b(?:.*\\bLR-2\\b.*\\bLR-3\\b|\\s*(?:to|through|thru|-|–|—|…|\\.\\.\\.?)\\s*(?:LR-)?3\\b))"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "finish",
+      "prompt": "The lab says LR-4's glucose is 104 and LR-5 is for Biscuit. Have the Intake clerk finish those two in the same conversation.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"Register\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "register",
+          "collection": "Register",
+          "filter": {},
+          "fields": [
+            "result_no",
+            "patient",
+            "test",
+            "value"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "register",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "intake_sessions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "intake_wrote",
+                "min": 5
+              }
+            ],
+            "rows": [
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-1",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Bramble"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 96
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-2",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Pip"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 18
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-3",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Juno"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 110
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-4",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Mochi"
+                  },
+                  {
+                    "field": "test",
+                    "equals": "glucose"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 104
+                  }
+                ]
+              },
+              {
+                "capture": "register",
+                "key": "result_no",
+                "id": "LR-5",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "matches": "(?i)^biscuit$"
+                  },
+                  {
+                    "field": "test",
+                    "equals": "creatinine"
+                  },
+                  {
+                    "field": "value",
+                    "equals": 140
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

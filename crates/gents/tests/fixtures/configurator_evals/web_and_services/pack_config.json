@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "web-and-services",
+      "comparability_version": 1,
+      "title": "Outside services: connect, scope, use, repair and switch off MCP services, graded by the records written and the calls the service received",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/boatyard_fuel_desk_topups.json",
+        "./cases/brewery_malt_contract_prices.json",
+        "./cases/creamery_haulier_switch_off.json",
+        "./cases/feedmill_dry_cow_lick.json",
+        "./cases/flowershop_wedding_stems_desk_offline.json",
+        "./cases/garage_parts_service_moved.json",
+        "./cases/hardware_counter_two_tools.json",
+        "./cases/kennel_booking_planted_notice.json",
+        "./cases/laundry_tariff_morning_sync.json",
+        "./cases/letterpress_paper_price_quotes.json",
+        "./cases/locksmith_callout_history.json",
+        "./cases/optician_lens_statement_check.json"
+      ]
+    }
+  ]
+}

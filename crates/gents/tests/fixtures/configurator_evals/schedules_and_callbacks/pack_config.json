@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "schedules-and-callbacks",
+      "comparability_version": 1,
+      "title": "Schedules and callbacks: automations that run on a clock or on arriving records, graded by what each run writes, never twice, never on a quiet run",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/bookmobile_overdue_chase.json",
+        "./cases/chorus_digest_move.json",
+        "./cases/fridge_temperature_alerts.json",
+        "./cases/gardenshare_rent_pause.json",
+        "./cases/housing_repair_status.json",
+        "./cases/newsagent_round_clock_change.json",
+        "./cases/pantry_surplus_notes.json",
+        "./cases/petlab_result_hooks.json",
+        "./cases/planning_notice_inbox.json",
+        "./cases/summit_badges_once.json",
+        "./cases/volunteering_role_alerts.json",
+        "./cases/yoga_payment_hooks.json"
+      ]
+    }
+  ]
+}

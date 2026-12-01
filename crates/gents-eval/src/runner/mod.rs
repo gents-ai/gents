@@ -5,6 +5,7 @@ mod files;
 pub mod freeze;
 pub mod goal;
 pub mod grade;
+pub mod harness;
 pub(crate) mod liveness;
 mod outage;
 pub mod plan;

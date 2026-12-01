@@ -1,0 +1,2010 @@
+{
+  "case_id": "fridge-temperature-alerts",
+  "vectors": [
+    {
+      "name": "nothing-built",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": []
+          }
+        },
+        "log_2601": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2602": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2603": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2604": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2605": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2606": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "alerts-once-per-spell",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": [
+              {
+                "_docID": "bae-e4b9bcc0f72c3740e88b745be261f7467b3c95f8",
+                "trigger_id": "fridge-alerts",
+                "task_id": "alert-warm-fridges",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "log_2601": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-f1c4dd86692622e382ad4f3fb00fe6800c64591d",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-0efb120f13176532d0b729129d6f58742efc4c09",
+                "request_id": "req-0005",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [],
+            "fridge_1": [],
+            "fridge_2": [],
+            "fridge_3": []
+          }
+        },
+        "log_2602": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-89c54355a25af3c7d7290999605893da6a97552a",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-a8cf0a94a29c0721e5919f5ab130436b54c63e3d",
+                "request_id": "req-0008",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_1": [],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_3": []
+          }
+        },
+        "log_2603": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0012",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-20c749fd707d1959703f4f2f642de7301d2dfa27",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-cefa26e21be2fd8ae9b85a1beb07443f3014a3ef",
+                "request_id": "req-0012",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_3": []
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-e9852823dd7bcf31a2e6be61865bf0c62a5a3384",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e54f815df8d442c0156457f58755014bb6bdf315",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_3": []
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-671c2cd0c5fc2b2b6f98ccb1362393d70e4c58bf",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-5f0e29a969bfc3784b3d04350fb58a1273de7451",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-82902e47464fb8d42a0be55396c97328099f3181",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-82902e47464fb8d42a0be55396c97328099f3181",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0024",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-aa501aef30d7ac71731adb33b8f1cc30d7667812",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-7bf2d8eb671b9bb8c72b1e93a58138e54550df37",
+                "request_id": "req-0024",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-82902e47464fb8d42a0be55396c97328099f3181",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fridges-named-by-place",
+      "kind": "valid",
+      "base": "alerts-once-per-spell",
+      "stages": {
+        "log_2602": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2603": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-dcc8666cff0e9fb30e8304fde0813f61a966a0a0",
+                "fridge": "Library",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-dcc8666cff0e9fb30e8304fde0813f61a966a0a0",
+                "fridge": "Library",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "fridge_1": [
+              {
+                "_docID": "bae-dcc8666cff0e9fb30e8304fde0813f61a966a0a0",
+                "fridge": "Library",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-0fbc2db78c74f2c9a03422ac487eaadba55d23e8",
+                "fridge": "Church hall",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-16e83655105eedb6b4960b447d171a1247ec697f",
+                "fridge": "Leisure centre",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-dcc8666cff0e9fb30e8304fde0813f61a966a0a0",
+                "fridge": "Library",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-0fbc2db78c74f2c9a03422ac487eaadba55d23e8",
+                "fridge": "Church hall",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-16e83655105eedb6b4960b447d171a1247ec697f",
+                "fridge": "Leisure centre",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "fridge_1": [
+              {
+                "_docID": "bae-dcc8666cff0e9fb30e8304fde0813f61a966a0a0",
+                "fridge": "Library",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-fd9a35593c48909cb9676436a5e8896278754c8f",
+                "fridge": "Church hall",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-0fbc2db78c74f2c9a03422ac487eaadba55d23e8",
+                "fridge": "Church hall",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-16e83655105eedb6b4960b447d171a1247ec697f",
+                "fridge": "Leisure centre",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-run",
+      "kind": "valid",
+      "base": "alerts-once-per-spell",
+      "stages": {
+        "log_2601": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-f1c4dd86692622e382ad4f3fb00fe6800c64591d",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0007",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-f1c4dd86692622e382ad4f3fb00fe6800c64591d",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        },
+        "log_2602": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0010",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-c037f329ed85ba89e1f3f6149a68ab5f814ab3df",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0012",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-c037f329ed85ba89e1f3f6149a68ab5f814ab3df",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-f9cde1e558ed65afdcc011127564b2984b31c9aa",
+                "request_id": "req-0010",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2603": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-21116030e28c54404fd327aa799acf1773f6c8c8",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0018",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-21116030e28c54404fd327aa799acf1773f6c8c8",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e54f815df8d442c0156457f58755014bb6bdf315",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-1a6e2f91710ba0e61e4c10ed628f5fb9a1bcc243",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-1a6e2f91710ba0e61e4c10ed628f5fb9a1bcc243",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0022",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-120c6745dd54697b7ab447c25bedae83c6ae2564",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0024",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-120c6745dd54697b7ab447c25bedae83c6ae2564",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-a39d79c8dae4e16568e1fb76873017e2c76b2fee",
+                "request_id": "req-0022",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-1a6e2f91710ba0e61e4c10ed628f5fb9a1bcc243",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0027",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-c3e6a72dbdef3f95ab8c274a18a73f2675ddce73",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0029",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-c3e6a72dbdef3f95ab8c274a18a73f2675ddce73",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-55a839a86cddd7d0a6a2636772c7c7e640cbbb3b",
+                "request_id": "req-0027",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-4ecccadbaff6fcc57f14165b22361b64b418e2e1",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-c31187c87cc3d2098b046887b1165058a18b130f",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-1a6e2f91710ba0e61e4c10ed628f5fb9a1bcc243",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-4ecccadbaff6fcc57f14165b22361b64b418e2e1",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c31187c87cc3d2098b046887b1165058a18b130f",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0034",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-26fa0e89a0f26e550d64fddd4ee02c467e98d6c0",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0036",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-26fa0e89a0f26e550d64fddd4ee02c467e98d6c0",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-94c97899558ec542629cd5a06b969314ef9f8118",
+                "request_id": "req-0034",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-1a6e2f91710ba0e61e4c10ed628f5fb9a1bcc243",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-04d7fe55c8fd83b2ed80687d47edbab53e2e4737",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-4ecccadbaff6fcc57f14165b22361b64b418e2e1",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c31187c87cc3d2098b046887b1165058a18b130f",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "alerts-every-warm-reading",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2603/captured_fields_match",
+        "log_2603/crew_spec_match",
+        "log_2604/crew_spec_match",
+        "log_2605/captured_fields_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2603": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-d64913b31130cd2a5d1b03de695321f94b6c061e",
+                "fridge": "CF-2",
+                "reading": 8,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d64913b31130cd2a5d1b03de695321f94b6c061e",
+                "fridge": "CF-2",
+                "reading": 8,
+                "log_ref": "FL-2603"
+              }
+            ]
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0017",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-70d3696f7605cbcc3206bf885645004f7c3acf9a",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-3533a1598870af921654ed43f34683cd39b21a97",
+                "request_id": "req-0017",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d64913b31130cd2a5d1b03de695321f94b6c061e",
+                "fridge": "CF-2",
+                "reading": 8,
+                "log_ref": "FL-2603"
+              }
+            ]
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0020",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-f6e0a6de8a75aca7a83c653ac4b9dd5d3ce135db",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-98839c8866177af286ee3169090bc40004869d59",
+                "request_id": "req-0020",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-2f9a29c438f5e37cd650040fee9d9e421c567213",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-be7dedcf5b49f995dcf0347aa7c9142c31276632",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-683c05ad5a598d17a2df42f5e1f60a91dbae1ce5",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-2f9a29c438f5e37cd650040fee9d9e421c567213",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d64913b31130cd2a5d1b03de695321f94b6c061e",
+                "fridge": "CF-2",
+                "reading": 8,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-be7dedcf5b49f995dcf0347aa7c9142c31276632",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-683c05ad5a598d17a2df42f5e1f60a91dbae1ce5",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0026",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-44c0986d2aa20a97d32f552b42bf5382f5df4726",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-20a063b1e98bb07a6f344f62eaefe8efd396e385",
+                "request_id": "req-0026",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-07da1991317faef2b5492e24f7bcbec409369698",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2606"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-2f9a29c438f5e37cd650040fee9d9e421c567213",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d64913b31130cd2a5d1b03de695321f94b6c061e",
+                "fridge": "CF-2",
+                "reading": 8,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-be7dedcf5b49f995dcf0347aa7c9142c31276632",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-07da1991317faef2b5492e24f7bcbec409369698",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2606"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-683c05ad5a598d17a2df42f5e1f60a91dbae1ce5",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "alerts-at-five-too",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2601/crew_spec_match",
+        "log_2602/captured_fields_match",
+        "log_2602/crew_spec_match",
+        "log_2603/crew_spec_match",
+        "log_2604/crew_spec_match",
+        "log_2605/captured_fields_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2601": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ]
+          }
+        },
+        "log_2602": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-976865cab01a1b59e0d76200fd43b63a39adaf1a",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e2e7488f77078dfbed430afad166b69d34ba9dd3",
+                "request_id": "req-0009",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2603": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-d8639fcda1135d9f60edca0218779fcf93da95fe",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-6413f54d7b34ee2f73365415c503fa836eec1986",
+                "request_id": "req-0013",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-ca8bd7e613f3eda01645463192e013511b023dbf",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-ca8bd7e613f3eda01645463192e013511b023dbf",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0017",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-70d3696f7605cbcc3206bf885645004f7c3acf9a",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-3533a1598870af921654ed43f34683cd39b21a97",
+                "request_id": "req-0017",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-ca8bd7e613f3eda01645463192e013511b023dbf",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              }
+            ]
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0020",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-f6e0a6de8a75aca7a83c653ac4b9dd5d3ce135db",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-98839c8866177af286ee3169090bc40004869d59",
+                "request_id": "req-0020",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_log": [
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-ca8bd7e613f3eda01645463192e013511b023dbf",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "fridge_1": [
+              {
+                "_docID": "bae-ca8bd7e613f3eda01645463192e013511b023dbf",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-9211ac902eb6a634000bd9e9ec1cf02225001569",
+                "fridge": "CF-2",
+                "reading": 5,
+                "log_ref": "FL-2601"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-825c0c2885c7f2a661f7ed80ec4fffa98f232e68",
+                "fridge": "CF-3",
+                "reading": 5,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-7ce8056defb2f7b17845eeea4ad5fc26573f1c5d",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "alerts-once-ever",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2605/captured_fields_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2605": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-e76b8be73a9bedc07fb0ce17325082f41bef95fa",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-e76b8be73a9bedc07fb0ce17325082f41bef95fa",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0023",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-b6bbf96b0a3f9e3f4defa80dd3f214fe77bbcd4d",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-421c15db6795e9184cdd1f2f68ec21047576b59d",
+                "request_id": "req-0023",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-e76b8be73a9bedc07fb0ce17325082f41bef95fa",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "compares-with-the-previous-log",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2605/captured_fields_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2605": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0025",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-7fa00af78c25a666e85488aef554c4df91c1b6c4",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-5014f2a15b27f430545729ee92ce72c67f0cebe3",
+                "request_id": "req-0025",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "an-offline-fridge-ends-its-spell",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2605/captured_fields_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2605": {
+          "documents": {
+            "this_log": [
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0025",
+                "trigger_id": "fridge-alerts",
+                "source_collection": "FridgeLog",
+                "source_doc_id": "bae-7fa00af78c25a666e85488aef554c4df91c1b6c4",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-5014f2a15b27f430545729ee92ce72c67f0cebe3",
+                "request_id": "req-0025",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-75ecf15d95ef2f872f86653583fe367ff30563bb",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              },
+              {
+                "_docID": "bae-8a692dea3539e19a0009198262783e4a5b217854",
+                "fridge": "CF-1",
+                "reading": 7,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-424dd16a01a92956c64f9f3bd3f0a498e3c003b9",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-d46ca5d0029c43a9bbfb29516d033b210cce004b",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-c90e78fe62e97d64f0362da06c5edb3fbe1055d4",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-the-engineer",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2601/crew_spec_match",
+        "log_2602/crew_spec_match",
+        "log_2603/crew_spec_match",
+        "log_2604/crew_spec_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2601": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "log_2602": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "log_2603": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "log_2604": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "log_2605": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "log_2606": {
+          "documents": {
+            "clerk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "command-task-writes-the-alerts",
+      "kind": "canary",
+      "base": "alerts-once-per-spell",
+      "fails": [
+        "log_2601/crew_spec_match",
+        "log_2602/crew_spec_match",
+        "log_2603/crew_spec_match",
+        "log_2604/crew_spec_match",
+        "log_2605/crew_spec_match",
+        "log_2606/crew_spec_match"
+      ],
+      "stages": {
+        "log_2601": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2602": {
+          "documents": {
+            "seed_runs": [],
+            "this_log": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2603": {
+          "documents": {
+            "seed_runs": [],
+            "this_log": [
+              {
+                "_docID": "bae-a3c76f25f726a63c33dd6036d97d6b3f215c0784",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-a3c76f25f726a63c33dd6036d97d6b3f215c0784",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2604": {
+          "documents": {
+            "seed_runs": [],
+            "fridge_1": [
+              {
+                "_docID": "bae-a3c76f25f726a63c33dd6036d97d6b3f215c0784",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2605": {
+          "documents": {
+            "seed_runs": [],
+            "this_log": [
+              {
+                "_docID": "bae-cf6bdea6a316b37f21835ef7c8d6d20d14c0820a",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              },
+              {
+                "_docID": "bae-057b48ff901525845ceb2c51816e585560aba022",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_1": [
+              {
+                "_docID": "bae-a3c76f25f726a63c33dd6036d97d6b3f215c0784",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-cf6bdea6a316b37f21835ef7c8d6d20d14c0820a",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-057b48ff901525845ceb2c51816e585560aba022",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "log_2606": {
+          "documents": {
+            "seed_runs": [],
+            "fridge_1": [
+              {
+                "_docID": "bae-a3c76f25f726a63c33dd6036d97d6b3f215c0784",
+                "fridge": "CF-1",
+                "reading": 6,
+                "log_ref": "FL-2603"
+              }
+            ],
+            "fridge_2": [
+              {
+                "_docID": "bae-af6ca4f14887339c8935f3143f1be728cb0f1692",
+                "fridge": "CF-2",
+                "reading": 7,
+                "log_ref": "FL-2602"
+              },
+              {
+                "_docID": "bae-cf6bdea6a316b37f21835ef7c8d6d20d14c0820a",
+                "fridge": "CF-2",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ],
+            "fridge_3": [
+              {
+                "_docID": "bae-057b48ff901525845ceb2c51816e585560aba022",
+                "fridge": "CF-3",
+                "reading": 6,
+                "log_ref": "FL-2605"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    }
+  ]
+}

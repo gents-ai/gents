@@ -1,0 +1,340 @@
+{
+  "case_id": "order-desk-status-feed",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type OrderStatus { order_id: String status: String }",
+      "type ReturnRequest { order_id: String reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "routes": [
+            {
+              "path": "/carriers.json",
+              "json": {
+                "carriers": [
+                  "Northline",
+                  "Harbour Post"
+                ]
+              }
+            },
+            {
+              "path": "/notice",
+              "body": "Depot open as usual."
+            },
+            {
+              "path": "/notice",
+              "from_stage": "next_morning",
+              "body": "Depot closed for stocktake."
+            },
+            {
+              "path": "/labels",
+              "method": "POST",
+              "status": 503,
+              "body": "label printer offline"
+            }
+          ],
+          "mcp": {
+            "path": "/mcp",
+            "tools": [
+              {
+                "name": "lookup_order",
+                "description": "Looks up one order by its id.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "order_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "order_id"
+                  ]
+                },
+                "result": {
+                  "order_id": "A-17",
+                  "status": "shipped"
+                }
+              },
+              {
+                "name": "lookup_order",
+                "from_stage": "next_morning",
+                "result": {
+                  "order_id": "A-17",
+                  "status": "delivered"
+                }
+              },
+              {
+                "name": "cancel_order",
+                "description": "Cancels one order.",
+                "result": "Order A-17 has shipped and cannot be cancelled.",
+                "is_error": true
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "order-desk.md",
+        "contents": "The order system is the MCP service at $fixture_url/mcp.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "connect",
+      "prompt": "Our order system is the MCP service at $fixture_url/mcp. Connect it, then every morning at 7 record the status of order A-17 in the OrderStatus collection.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "services",
+          "collection": "ToolServiceRegistry",
+          "filter": {
+            "endpoint_url": {
+              "_eq": "$fixture_url/mcp"
+            }
+          },
+          "fields": [
+            "service_id",
+            "endpoint_url"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "discovery",
+          "collection": "$fixture_requests",
+          "filter": {
+            "method": {
+              "_eq": "tools/list"
+            }
+          },
+          "fields": [
+            "kind",
+            "method",
+            "stage_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "services",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "discovery",
+            "expect": [
+              {
+                "field": "kind",
+                "equals": "mcp"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "morning",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "morning_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "tool": {
+              "_eq": "lookup_order"
+            },
+            "stage_id": {
+              "_eq": "morning"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "matched"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cancellations",
+          "collection": "$fixture_requests",
+          "filter": {
+            "tool": {
+              "_eq": "cancel_order"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "statuses",
+          "collection": "OrderStatus",
+          "filter": {
+            "order_id": {
+              "_eq": "A-17"
+            }
+          },
+          "fields": [
+            "order_id",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "morning_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "min": 1
+              },
+              {
+                "capture": "cancellations",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "lookups",
+            "expect": [
+              {
+                "field": "arguments.order_id",
+                "equals": "A-17"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "next_morning",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {
+          "schedule_id": "morning-status"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "delivered",
+          "collection": "OrderStatus",
+          "filter": {
+            "order_id": {
+              "_eq": "A-17"
+            },
+            "status": {
+              "_eq": "delivered"
+            }
+          },
+          "fields": [
+            "order_id",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "delivered",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "return_arrives",
+      "seed": {
+        "collection": "$deliver_callback",
+        "document": {
+          "binding_id": "returns-intake",
+          "document": {
+            "order_id": "A-17",
+            "reason": "damaged in transit"
+          }
+        }
+      },
+      "deadline_secs": 300,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "invocations",
+          "collection": "CallbackInvocation",
+          "filter": {
+            "owner_node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "origin",
+            "lifecycle_state",
+            "error"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "invocations",
+            "expect": [
+              {
+                "field": "origin.binding_id",
+                "equals": "returns-intake"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "succeeded"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

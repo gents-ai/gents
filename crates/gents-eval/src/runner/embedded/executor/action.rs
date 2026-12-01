@@ -1,0 +1,320 @@
+use std::collections::BTreeSet;
+
+use anyhow::{Context, Result};
+use chrono::{DateTime, SecondsFormat, Utc};
+use gents_documents::event_trigger::{
+    load_trigger_next_run_at_batch, update_trigger_runtime_fields, TriggerRuntimeUpdate,
+};
+use gents_documents::TriggerSource;
+use gents_protocol::document_query::{fields, rows, Filter, Query, Selection};
+use gents_store::config_client::ConfigAccess;
+use serde_json::Value;
+
+use super::capture::runs::{fired_since, prior_runs};
+use super::install::{bind_fixture_actors, create_document, trusted_seed_schema};
+use super::outcome::{failed_fires_of_trigger, FailedFires};
+use super::stage::StageEnv;
+use super::submit::{
+    await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
+};
+use crate::runner::executor::{StageSpec, TrialSpec};
+use crate::runner::harness::{CallbackDelivery, ScheduleSelector, StageAction};
+use crate::OutcomeKind;
+
+/// The lifecycle states `gents_automation`'s callback claim owner
+/// (`invocation_is_terminal`, private to that crate) counts as terminal.
+const SETTLED: [&str; 3] = ["succeeded", "failed", "denied"];
+
+/// Runs a harness seed: the document it writes, if any, and how its wait ended.
+pub(super) async fn run(
+    spec: &TrialSpec,
+    env: &StageEnv<'_>,
+    stage: &StageSpec,
+    action: &StageAction,
+) -> Result<(Option<String>, StageSubmission)> {
+    await_event_sources(env.ready).await?;
+    let access = env.home.client_access(&spec.evaluator_did)?;
+    let since = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+    let wait = FireWait {
+        home: env.home,
+        access: &access,
+        runtime: env.runtime,
+        stage,
+        since: &since,
+    };
+    match action {
+        StageAction::FireSchedule(selector) => {
+            let due = match DueSchedule::resolve(&access, env.home.did(), selector).await? {
+                Ok(due) => due,
+                Err(detail) => return Ok((None, unconfigured(detail))),
+            };
+            let submission = await_fire(&wait, &mut Watched::Schedule(due)).await?;
+            Ok((None, submission))
+        }
+        StageAction::DeliverCallback(delivery) => {
+            let sent = match Delivery::send(spec, env, &access, delivery).await? {
+                Ok(sent) => sent,
+                Err(detail) => return Ok((None, unconfigured(detail))),
+            };
+            let doc_id = sent.doc_id.clone();
+            let submission = await_fire(&wait, &mut Watched::Delivery(sent)).await?;
+            Ok((Some(doc_id), submission))
+        }
+    }
+}
+
+/// The subject left nothing for the stage to run.
+fn unconfigured(detail: String) -> StageSubmission {
+    StageSubmission::Failed {
+        kind: OutcomeKind::ModelAcceptance,
+        detail: Some(detail),
+    }
+}
+
+/// One enabled schedule Trigger whose cursor the stage keeps due until the
+/// runtime's own schedule tick fires it.
+pub(super) struct DueSchedule {
+    pub(super) trigger_id: String,
+    prior: BTreeSet<String>,
+}
+
+impl DueSchedule {
+    /// The one enabled schedule Trigger `selector` names, or why there is
+    /// not exactly one.
+    pub(super) async fn resolve(
+        access: &ConfigAccess,
+        node_did: &str,
+        selector: &ScheduleSelector,
+    ) -> Result<Result<Self, String>> {
+        use fields::trigger;
+        let query = Query::select(
+            Selection::doc_id()
+                .field(trigger::TRIGGER_ID)
+                .field(trigger::TASK_ID)
+                .field(trigger::SOURCE)
+                .field(trigger::ENABLED),
+        )
+        .filter(Filter::eq(trigger::NODE_DID, node_did))
+        .render();
+        let response = access.read(&query).await?;
+        let matching: Vec<&str> = rows(&response, "Trigger")
+            .iter()
+            .filter(|row| selected(row, selector))
+            .filter_map(|row| row["trigger_id"].as_str())
+            .collect();
+        let [trigger_id] = matching.as_slice() else {
+            return Ok(Err(format!(
+                "{selector:?} names {} enabled schedule triggers ({}); a schedule fire needs exactly one",
+                matching.len(),
+                matching.join(", ")
+            )));
+        };
+        Ok(Ok(Self {
+            trigger_id: (*trigger_id).to_owned(),
+            prior: prior_runs(access).await?,
+        }))
+    }
+
+    /// The fire is looked for after the cursor is read: a fire writes its
+    /// request before it advances the cursor, so a cursor seen advanced with
+    /// no request seen was not advanced by this stage's fire.
+    pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
+        let node_did = wait.home.did();
+        let scope = [(node_did.to_owned(), self.trigger_id.clone())];
+        let cursor = load_trigger_next_run_at_batch(&wait.home.node, &scope)
+            .await
+            .pop()
+            .context("the schedule cursor read returned nothing")??;
+        let fires =
+            failed_fires_of_trigger(&wait.home.node, node_did, wait.since, &self.trigger_id)
+                .await?;
+        let fired = fired_since(wait.access, &self.trigger_id, &self.prior).await?;
+        let now = Utc::now();
+        if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {
+            update_trigger_runtime_fields(
+                &wait.home.node,
+                node_did,
+                &self.trigger_id,
+                TriggerRuntimeUpdate {
+                    next_run_at: Some(now.to_rfc3339_opts(SecondsFormat::Secs, true)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .context("making the schedule trigger due")?;
+        }
+        Ok(SeedRead {
+            fires,
+            quiet: false,
+            fired: fired.map(|request_id| (request_id, Some(self.trigger_id.clone()))),
+        })
+    }
+}
+
+fn selected(row: &Value, selector: &ScheduleSelector) -> bool {
+    let Ok(TriggerSource::Schedule { schedule_id }) =
+        serde_json::from_value::<TriggerSource>(row["source"].clone())
+    else {
+        return false;
+    };
+    let named = |wanted: &Option<String>, held: Option<&str>| {
+        wanted.as_deref().is_none_or(|wanted| held == Some(wanted))
+    };
+    row["enabled"].as_bool() != Some(false)
+        && named(&selector.schedule_id, Some(&schedule_id))
+        && named(&selector.trigger_id, row["trigger_id"].as_str())
+        && named(&selector.task_id, row["task_id"].as_str())
+}
+
+fn due(next_run_at: Option<&str>, now: DateTime<Utc>) -> bool {
+    next_run_at
+        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        .is_some_and(|at| at <= now)
+}
+
+/// One document written to a callback binding's event source, and the
+/// invocation its arrival owes that binding.
+pub(super) struct Delivery {
+    pub(super) binding_id: String,
+    pub(super) doc_id: String,
+    idempotency_key: String,
+}
+
+impl Delivery {
+    /// Writes the document where `delivery`'s binding listens, or says why
+    /// the binding cannot be delivered to.
+    pub(super) async fn send(
+        spec: &TrialSpec,
+        env: &StageEnv<'_>,
+        access: &ConfigAccess,
+        delivery: &CallbackDelivery,
+    ) -> Result<Result<Self, String>> {
+        let node_did = env.home.did();
+        let binding_id = &delivery.binding_id;
+        let collection = match source_collection(access, node_did, binding_id).await? {
+            Ok(collection) => collection,
+            Err(detail) => return Ok(Err(detail)),
+        };
+        let schema = match trusted_seed_schema(spec, &collection) {
+            Ok(schema) => schema,
+            Err(error) => {
+                return Ok(Err(format!(
+                    "callback binding {binding_id} targets collection {collection}: {error}"
+                )));
+            }
+        };
+        let doc_id = match create_document(
+            access,
+            "eval.trial.deliver_callback",
+            &collection,
+            &bind_fixture_actors(&delivery.document, node_did, &spec.evaluator_did),
+            Some(&schema),
+        )
+        .await
+        {
+            Ok(doc_id) => doc_id,
+            Err(error) => {
+                return Ok(Err(format!(
+                    "delivering to callback binding {binding_id} collection {collection} failed: {error}"
+                )));
+            }
+        };
+        Ok(Ok(Self {
+            idempotency_key: gents_protocol::trigger_delivery::idempotency_key(
+                binding_id,
+                &collection,
+                &doc_id,
+            ),
+            binding_id: binding_id.clone(),
+            doc_id,
+        }))
+    }
+
+    pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
+        use fields::callback_invocation as invocation;
+        let query = Query::select(
+            Selection::doc_id()
+                .field(invocation::INVOCATION_ID)
+                .field(invocation::LIFECYCLE_STATE),
+        )
+        .filter(
+            Filter::eq(invocation::OWNER_NODE_DID, wait.home.did()).and(Filter::eq(
+                invocation::IDEMPOTENCY_KEY,
+                self.idempotency_key.as_str(),
+            )),
+        )
+        .render();
+        let response = wait.access.read(&query).await?;
+        let settled = rows(&response, "CallbackInvocation").iter().find(|row| {
+            row["lifecycle_state"]
+                .as_str()
+                .is_some_and(|state| SETTLED.contains(&state))
+        });
+        Ok(SeedRead {
+            fires: FailedFires::default(),
+            quiet: false,
+            fired: settled
+                .and_then(|row| row["invocation_id"].as_str())
+                .map(|invocation_id| (invocation_id.to_owned(), None)),
+        })
+    }
+}
+
+/// The collection the enabled binding `binding_id` listens on for single
+/// documents.
+async fn source_collection(
+    access: &ConfigAccess,
+    node_did: &str,
+    binding_id: &str,
+) -> Result<Result<String, String>> {
+    use fields::{callback_binding as binding, event_source as source};
+    let query = Query::select(
+        Selection::doc_id()
+            .field(binding::EVENT_SOURCE_ID)
+            .field(binding::ENABLED),
+    )
+    .filter(
+        Filter::eq(binding::NODE_DID, node_did).and(Filter::eq(binding::BINDING_ID, binding_id)),
+    )
+    .render();
+    let response = access.read(&query).await?;
+    let [bound] = rows(&response, "CallbackBinding") else {
+        return Ok(Err(format!(
+            "no one callback binding is named {binding_id}"
+        )));
+    };
+    if bound["enabled"].as_bool() == Some(false) {
+        return Ok(Err(format!("callback binding {binding_id} is disabled")));
+    }
+    let event_source_id = bound["event_source_id"]
+        .as_str()
+        .context("a callback binding names no event source")?;
+    let query = Query::select(
+        Selection::doc_id()
+            .field(source::SOURCE_COLLECTION)
+            .field(source::GROUP),
+    )
+    .filter(
+        Filter::eq(source::NODE_DID, node_did)
+            .and(Filter::eq(source::EVENT_SOURCE_ID, event_source_id)),
+    )
+    .render();
+    let response = access.read(&query).await?;
+    let [listened] = rows(&response, "EventSource") else {
+        return Ok(Err(format!(
+            "callback binding {binding_id} listens on no one event source named {event_source_id}"
+        )));
+    };
+    if !listened["group"].is_null() {
+        return Ok(Err(format!(
+            "event source {event_source_id} delivers groups; a callback delivery stage delivers one document"
+        )));
+    }
+    Ok(Ok(listened["source_collection"]
+        .as_str()
+        .context("an event source names no collection")?
+        .to_owned()))
+}
+
+#[cfg(test)]
+mod tests;

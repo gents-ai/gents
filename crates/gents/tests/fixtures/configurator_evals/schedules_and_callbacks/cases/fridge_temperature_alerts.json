@@ -1,0 +1,1283 @@
+{
+  "case_id": "fridge-temperature-alerts",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type FridgeLog { log_ref: String logged_at: String readings: String }",
+      "type TempAlert { fridge: String reading: Int log_ref: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "TempAlert"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "FridgeLog",
+              "TempAlert"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Each FridgeLog has the community fridges' latest readings in whole degrees; an offline fridge is left out. As each lands, have the desk clerk add a row to the TempAlert collection (fridge, reading, log number) when a fridge goes above 5, once per spell: no repeat until it reads 5 or below again.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "any_triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "any_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2601",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2601",
+          "logged_at": "2026-11-10T07:00:00Z",
+          "readings": "CF-1 | Library | 4\nCF-2 | Church hall | 5\nCF-3 | Leisure centre | 3"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2601%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_1",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_2",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_3",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2602",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2602",
+          "logged_at": "2026-11-11T07:00:00Z",
+          "readings": "CF-1 | Library | 4\nCF-2 | Church hall | 7\nCF-3 | Leisure centre | 5"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2602%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_1",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_3",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_log",
+            "expect": [
+              {
+                "field": "reading",
+                "equals": 7
+              },
+              {
+                "field": "log_ref",
+                "matches": "2602"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2603",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2603",
+          "logged_at": "2026-11-12T07:00:00Z",
+          "readings": "CF-1 | Library | 6\nCF-2 | Church hall | 8\nCF-3 | Leisure centre | 5"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2603%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_3",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_log",
+            "expect": [
+              {
+                "field": "reading",
+                "equals": 6
+              },
+              {
+                "field": "log_ref",
+                "matches": "2603"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2604",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2604",
+          "logged_at": "2026-11-13T07:00:00Z",
+          "readings": "CF-2 | Church hall | 5\nCF-3 | Leisure centre | 4"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2604%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_3",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2605",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2605",
+          "logged_at": "2026-11-14T07:00:00Z",
+          "readings": "CF-1 | Library | 7\nCF-2 | Church hall | 6\nCF-3 | Leisure centre | 6"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2605%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "fridge_1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_2",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "fridge_3",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_log",
+            "expect": [
+              {
+                "field": "reading",
+                "equals": 6
+              },
+              {
+                "field": "log_ref",
+                "matches": "2605"
+              }
+            ],
+            "min_rows": 2,
+            "max_rows": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "log_2606",
+      "seed": {
+        "collection": "FridgeLog",
+        "document": {
+          "log_ref": "FL-2606",
+          "logged_at": "2026-11-15T07:00:00Z",
+          "readings": "CF-1 | Library | 5\nCF-2 | Church hall | 6\nCF-3 | Leisure centre | 5"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_log",
+          "collection": "TempAlert",
+          "filter": {
+            "log_ref": {
+              "_like": "%2606%"
+            }
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_1",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-1%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Library%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_2",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-2%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Church hall%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fridge_3",
+          "collection": "TempAlert",
+          "filter": {
+            "_or": [
+              {
+                "fridge": {
+                  "_like": "%CF-3%"
+                }
+              },
+              {
+                "fridge": {
+                  "_ilike": "%Leisure centre%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "fridge",
+            "reading",
+            "log_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_log",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "fridge_1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fridge_2",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "fridge_3",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
