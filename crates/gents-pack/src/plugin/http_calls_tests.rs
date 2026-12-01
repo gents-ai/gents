@@ -630,3 +630,19 @@ fn port_variables_validate_at_declaration_and_resolve_to_exact_origins() {
     )
     .is_err());
 }
+
+#[test]
+fn cancellation_ownership_matches_lean() {
+    use super::cancellation::{decide, Action, Event};
+    use gents_lean_vocab::families::pack_http_cancellation_cancellation_action as family;
+
+    family::replay::<Action, Event>(|input| {
+        decide(
+            input.event,
+            input.armed,
+            input.origin_allowed,
+            input.room,
+            input.confirmed,
+        )
+    });
+}

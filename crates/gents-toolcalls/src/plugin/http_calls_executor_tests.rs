@@ -12,10 +12,14 @@ use gents_pack::plugin::test_fixtures::{asking_plugin_wat, installed_plugin};
 
 fn installed_asking(
     requests: Value,
+    on_cancel: Option<Value>,
     net: Value,
     grant: bool,
 ) -> (tempfile::TempDir, store::InstalledPlugin) {
-    let canned = json!({"http_calls": {"requests": requests, "state": {"step": 1}}});
+    let mut canned = json!({"http_calls": {"requests": requests, "state": {"step": 1}}});
+    if let Some(on_cancel) = on_cancel {
+        canned["http_calls"]["on_cancel"] = on_cancel;
+    }
     let (home, mut record) = installed_plugin(
         &asking_plugin_wat("http_calls", "http_results", &canned, false),
         None,
@@ -38,7 +42,7 @@ async fn an_allow_listed_request_reaches_the_server_only_when_granted() {
     let requests = json!([{"id": "a", "url": server.url("hello")}]);
     let net = json!({"OutboundHttp": [server.literal()]});
 
-    let (home, record) = installed_asking(requests.clone(), net.clone(), true);
+    let (home, record) = installed_asking(requests.clone(), None, net.clone(), true);
     let executor = PluginExecutor::new(Some(home.path().to_owned()));
     let call = executor
         .call(
@@ -62,7 +66,7 @@ async fn an_allow_listed_request_reaches_the_server_only_when_granted() {
     assert_eq!(call.outcome.output["n"], 1);
     assert_eq!(server.hits(), ["hello"]);
 
-    let (home, record) = installed_asking(requests, net, false);
+    let (home, record) = installed_asking(requests, None, net, false);
     let call = PluginExecutor::new(Some(home.path().to_owned()))
         .call(
             &record,
@@ -80,6 +84,7 @@ async fn an_allow_listed_request_reaches_the_server_only_when_granted() {
 fn granting_a_network_allow_list_needs_grant_authority() {
     let (home, record) = installed_asking(
         json!([]),
+        None,
         json!({"OutboundHttp": ["api.example.com"]}),
         false,
     );
@@ -90,6 +95,78 @@ fn granting_a_network_allow_list_needs_grant_authority() {
         error.contains("HTTP to api.example.com") && error.contains("--grant-authority"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn a_managed_stop_posts_only_the_armed_job_cancellation() {
+    use gents_loop::tool_call_lifecycle::runtime::{
+        call_tool_managed, ToolOutcome, ToolScopeEntry,
+    };
+    use gents_store::test_support::STALL_CEILING;
+    use tokio_util::sync::CancellationToken;
+
+    let server = Server::start().await;
+    let stop_path = "jobs/expected/cancel";
+    let (home, record) = installed_asking(
+        json!([{"id": "start", "method": "POST", "url": server.url("slow")}]),
+        Some(json!({
+            "method": "POST",
+            "url": server.url(stop_path),
+            "headers": {"Authorization": "Bearer worker-test"}
+        })),
+        json!({"OutboundHttp": [server.literal()]}),
+        true,
+    );
+    let reference: gents_documents::PluginToolRef =
+        serde_json::from_value(json!({"plugin":format!("{}/{}", record.namespace, record.name)}))
+            .unwrap();
+    let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
+    let tool = super::tool::PluginTool::resolve(executor, &reference, None).unwrap();
+    let cancel = CancellationToken::new();
+    let context = ToolScopeEntry::new(None, cancel.clone()).call();
+    let invocation = call_tool_managed(&tool, "{}".into(), &context);
+    tokio::pin!(invocation);
+    tokio::select! {
+        outcome = &mut invocation => panic!("tool ended before cancellation: {outcome:?}"),
+        result = tokio::time::timeout(STALL_CEILING, server.reached("slow")) => result.unwrap(),
+    }
+    cancel.cancel();
+    assert_eq!(invocation.await, ToolOutcome::Cancelled);
+    tokio::time::timeout(STALL_CEILING, server.reached(stop_path))
+        .await
+        .unwrap();
+    assert_eq!(server.hits(), ["slow", stop_path]);
+    assert_eq!(
+        server.authorization(stop_path).as_deref(),
+        Some("Bearer worker-test")
+    );
+}
+
+#[tokio::test]
+async fn a_cancellation_cannot_forward_credentials_to_another_granted_origin() {
+    let start = Server::start().await;
+    let stop = Server::start().await;
+    let (home, record) = installed_asking(
+        json!([{"id": "start", "method": "POST", "url": start.url("hello")}]),
+        Some(json!({
+            "method": "POST",
+            "url": stop.url("hello"),
+            "headers": {"Authorization": "Bearer worker-test"}
+        })),
+        json!({"OutboundHttp": [start.literal(), stop.literal()]}),
+        true,
+    );
+    let call = PluginExecutor::new(Some(home.path().to_owned()))
+        .call(
+            &record,
+            json!({}),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(call.outcome.verdict, PluginVerdict::BadOutput);
+    assert!(start.hits().is_empty());
+    assert!(stop.hits().is_empty());
 }
 
 #[tokio::test]

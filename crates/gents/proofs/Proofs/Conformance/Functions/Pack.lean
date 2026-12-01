@@ -1,5 +1,6 @@
 import Proofs.Pack.Operations
 import Proofs.Pack.BrowserWorker
+import Proofs.Pack.HttpCancellation
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
@@ -14,6 +15,14 @@ deriving instance Lean.ToJson for Event, Action, PreparedEvent, PreparedAction
 attribute [conformance_function] jobAction preparedAction
 
 end Pack.BrowserWorker
+
+namespace Pack.HttpCancellation
+
+deriving instance Lean.ToJson for Event, Action
+
+attribute [conformance_function] cancellationAction
+
+end Pack.HttpCancellation
 
 namespace Pack.Operations
 

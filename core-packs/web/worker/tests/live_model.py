@@ -82,6 +82,11 @@ def main():
         type=int,
         help="Loopback port for this trial's browser worker; defaults to the pack default (18765)",
     )
+    parser.add_argument(
+        "--cancel-in-flight",
+        action="store_true",
+        help="Interrupt a running Gents request and check that its browser session can be reused",
+    )
     args = parser.parse_args()
     if args.worker_port is not None and not 1 <= args.worker_port <= 65535:
         parser.error("--worker-port must be 1..65535")
@@ -139,8 +144,7 @@ def main():
             )
         return json.loads((root / f"{name}.json").read_text())
 
-    def chat(name, prompt, session=None):
-        report["active_task"] = name
+    def submit(name, prompt, session=None, *, wait=True):
         prompt_file = root / f"{name}-prompt.txt"
         prompt_file.write_text(prompt)
         cmd = [
@@ -162,9 +166,11 @@ def main():
         ]
         if session:
             cmd += ["--session-id", session]
-        start = time.monotonic()
-        result = run(cmd, name, timeout=args.timeout_secs + 30)
-        body = result.get("output", {}).get("presentation", {}).get("body_markdown", "")
+        if not wait:
+            cmd.append("--no-wait")
+        return run(cmd, name, timeout=args.timeout_secs + 30)
+
+    def browser_trace(name, request_id):
         trace_path = root / f"{name}-trace.jsonl"
         subprocess.run(
             [
@@ -178,7 +184,7 @@ def main():
                 "--graphql",
                 graphql,
                 "--request-id",
-                result["request_id"],
+                request_id,
                 "--output-file",
                 str(trace_path),
             ],
@@ -191,9 +197,16 @@ def main():
             for line in trace_path.read_text().splitlines()
             if line.strip()
         ]
-        browser = [
+        return [
             row for row in traces if row["native_or_meta_tool"] == "browser_exec"
         ]
+
+    def chat(name, prompt, session=None):
+        report["active_task"] = name
+        start = time.monotonic()
+        result = submit(name, prompt, session)
+        body = result.get("output", {}).get("presentation", {}).get("body_markdown", "")
+        browser = browser_trace(name, result["request_id"])
         assert browser, f"{name}: model did not call browser_exec"
         entry = {
             "task": name,
@@ -218,6 +231,76 @@ def main():
         )
         assert len(paths) == 1, paths
         return paths[0]
+
+    def cancel_in_flight():
+        from live_service import worker
+
+        session = "cancel-fixture"
+        tool_args = {"session": session}
+        if not args.managed:
+            tool_args["connection"] = str(worker_connection_path())
+        with socket.create_server(("127.0.0.1", 0)) as started:
+            started.settimeout(args.timeout_secs)
+            code = (
+                "import socket, threading\n"
+                f"goto_url({site!r})\n"
+                "assert wait_for_element('body')\n"
+                "js(\"localStorage.setItem('cancel_fixture', 'same browser session')\")\n"
+                f"socket.create_connection({started.getsockname()!r}).close()\n"
+                "threading.Event().wait()"
+            )
+            request = submit(
+                "cancel",
+                "Call browser_exec once with these exact arguments. "
+                + json.dumps({**tool_args, "timeout_s": 300, "code": code}),
+                wait=False,
+            )
+            peer, _ = started.accept()
+            peer.close()
+
+        path = worker_connection_path()
+        (job,) = (path.parent / "sessions" / session / "runs").iterdir()
+        interrupted = run(
+            [
+                gents,
+                "utils",
+                "debug",
+                "request",
+                "interrupt",
+                "--home",
+                str(home),
+                "--graphql",
+                graphql,
+                "--request-id",
+                request["request_id"],
+                "--wait",
+                "--output",
+                "json",
+            ],
+            "interrupt",
+        )
+        assert interrupted["lifecycle_state"] == "interrupted", interrupted
+        result = worker.request(json.loads(path.read_text()), f"/jobs/{job.name}")
+        response = result["response"]
+        assert (
+            response["status"] == "cancelled" and response["code_executed"] is True
+        ), result
+        rows = browser_trace("cancel", request["request_id"])
+        assert len(rows) == 1 and rows[0]["tool_status"] == "cancelled", rows
+
+        code = "print(js(\"localStorage.getItem('cancel_fixture')\"))"
+        _, _, calls = chat(
+            "after-cancel",
+            "Call browser_exec once with these exact arguments. "
+            + json.dumps({**tool_args, "code": code}),
+            request["session_id"],
+        )
+        responses = [native(row).get("response", {}) for row in calls]
+        assert any(
+            response.get("status") == "completed"
+            and response.get("stdout", "").strip() == "same browser session"
+            for response in responses
+        ), responses
 
     def close_session(name):
         from live_service import worker
@@ -436,6 +519,14 @@ print(json.dumps(observations))
             else f"Browser connection: {setup['connection']}."
         )
         context = f" {connection_hint} You are authorized to execute browser Python through this worker. Use only browser interactions for website tasks; do not read fixture source or use out-of-browser HTTP."
+        if args.cancel_in_flight:
+            cancel_in_flight()
+            report["passed"] = True
+            print(
+                "PASS: interrupted Gents request cancelled its job and the browser session was reused",
+                flush=True,
+            )
+            return
         if args.web_research:
             _, answer, calls = chat(
                 "web_research",

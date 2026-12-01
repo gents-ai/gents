@@ -234,7 +234,7 @@ where
             ..budget
         };
         let run = round.clone();
-        let outcome = tokio::task::spawn_blocking(move || run(next, budget))
+        let mut outcome = tokio::task::spawn_blocking(move || run(next, budget))
             .await
             .context("the plugin stopped unexpectedly")??;
         fuel = fuel.saturating_add(outcome.fuel_used);
@@ -247,6 +247,9 @@ where
         }
         let asked = match asked(&calls, &outcome.output) {
             Ok(None) => {
+                if let Some(http) = &mut calls.http {
+                    http.acknowledge_cancel(&mut outcome.output);
+                }
                 return Ok(PluginOutcome {
                     fuel_used: fuel,
                     wall_ms: elapsed_ms(started, now()),
@@ -323,6 +326,17 @@ where
                     "serving plugin http calls"
                 );
                 let session = calls.http.as_mut().expect("parsed only when offered");
+                if let Some(cancel) = batch.on_cancel {
+                    if let Err(error) = session.arm_cancel(&batch.requests, cancel) {
+                        return Ok(refused(
+                            started,
+                            now(),
+                            fuel,
+                            PluginVerdict::BadOutput,
+                            error.to_string(),
+                        ));
+                    }
+                }
                 let results = session.serve(batch.requests, serve_deadline).await;
                 object.insert("http_results".to_owned(), Value::Object(results));
                 batch.state

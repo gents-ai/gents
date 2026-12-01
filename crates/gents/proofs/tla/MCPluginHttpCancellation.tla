@@ -1,0 +1,3 @@
+---- MODULE MCPluginHttpCancellation ----
+EXTENDS PluginHttpCancellation
+====

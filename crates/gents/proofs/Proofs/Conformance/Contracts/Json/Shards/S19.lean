@@ -19,6 +19,7 @@ import Proofs.Conformance.Recovery.Sweeps
 import Proofs.Conformance.RuntimeServiceReplacement
 import Proofs.Conformance.StoreKeyCustody
 import Proofs.Pack.BrowserWorker
+import Proofs.Pack.HttpCancellation
 
 namespace Conformance.Contracts.Shards.S19
 

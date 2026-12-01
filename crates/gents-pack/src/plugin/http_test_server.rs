@@ -6,7 +6,13 @@ use super::http_calls::MAX_RESPONSE_BYTES;
 
 pub struct Server {
     pub port: u16,
-    hits: Arc<Mutex<Vec<String>>>,
+    hits: Arc<Hits>,
+}
+
+#[derive(Default)]
+struct Hits {
+    requests: Mutex<Vec<(String, Option<String>)>>,
+    changed: tokio::sync::Notify,
 }
 
 impl Server {
@@ -16,25 +22,29 @@ impl Server {
         use axum::response::IntoResponse;
         use axum::routing::get;
 
-        type Hits = Arc<Mutex<Vec<String>>>;
         async fn handle(
-            State(hits): State<Hits>,
+            State(hits): State<Arc<Hits>>,
             Path(path): Path<String>,
             headers: HeaderMap,
         ) -> axum::response::Response {
-            hits.lock().unwrap().push(path.clone());
             let header = |name: &str| {
                 headers
                     .get(name)
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_owned)
             };
+            hits.requests
+                .lock()
+                .unwrap()
+                .push((path.clone(), header("authorization")));
+            hits.changed.notify_waiters();
             if let Some(to) = path.strip_prefix("redirect/") {
                 let to = to.replacen('/', "://", 1);
                 return (StatusCode::FOUND, [("location", to)], String::new()).into_response();
             }
             match path.as_str() {
                 "hello" => (StatusCode::OK, [("x-served", "yes")], "hello").into_response(),
+                "jobs/expected/cancel" => StatusCode::OK.into_response(),
                 "big" => "x".repeat(MAX_RESPONSE_BYTES + 1).into_response(),
                 "slow" => std::future::pending::<axum::response::Response>().await,
                 "cookie" => (StatusCode::OK, [("set-cookie", "session=1")], "set").into_response(),
@@ -48,7 +58,7 @@ impl Server {
                 _ => StatusCode::NOT_FOUND.into_response(),
             }
         }
-        let hits: Hits = Arc::default();
+        let hits: Arc<Hits> = Arc::default();
         let app = axum::Router::new()
             .route("/{*path}", get(handle).post(handle))
             .with_state(hits.clone());
@@ -67,6 +77,42 @@ impl Server {
     }
 
     pub fn hits(&self) -> Vec<String> {
-        self.hits.lock().unwrap().clone()
+        self.hits
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    pub fn authorization(&self, path: &str) -> Option<String> {
+        self.hits
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(seen, _)| seen == path)?
+            .1
+            .clone()
+    }
+
+    pub async fn reached(&self, path: &str) {
+        loop {
+            let changed = self.hits.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self
+                .hits
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(seen, _)| seen == path)
+            {
+                return;
+            }
+            changed.await;
+        }
     }
 }

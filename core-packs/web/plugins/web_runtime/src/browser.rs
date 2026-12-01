@@ -79,7 +79,9 @@ fn extract_page(input: &Value, body: &mut Value) -> Result<(), String> {
 }
 
 fn failure(input: &Value, error: String) -> Value {
-    let submitted = input.get("state").is_some();
+    let submitted = input
+        .get("state")
+        .is_some_and(|state| state["phase"] != "prepare");
     json!({"response": {
         "status": "error", "error": error,
         "phase": if submitted { "transport" } else { "validation" },
@@ -100,9 +102,7 @@ fn worker_response(result: &Value) -> Result<Value, String> {
             .chars()
             .take(512)
             .collect();
-        return Err(format!(
-            "Worker HTTP request failed: {detail}. The submitted execution outcome is unknown."
-        ));
+        return Err(format!("Worker HTTP request failed: {detail}."));
     }
     let status = result["status"]
         .as_u64()
@@ -111,13 +111,26 @@ fn worker_response(result: &Value) -> Result<Value, String> {
         serde_json::from_str(result["body"].as_str().ok_or("Missing worker response")?)
             .map_err(|_| format!("Invalid worker response (HTTP {status})"))?;
     if (status == 200 || status == 202 || (400..600).contains(&status))
-        && (body["response"].is_object() || (status == 202 && body["status"] == "running"))
+        && (body["response"].is_object()
+            || (status == 202 && matches!(body["status"].as_str(), Some("prepared" | "running"))))
     {
         return Ok(body);
     }
     Err(format!(
         "Unexpected worker response (HTTP {status}); inspect state before repeating submitted actions."
     ))
+}
+
+fn worker_job(body: &Value) -> Result<&str, &'static str> {
+    body["job"]
+        .as_str()
+        .filter(|job| {
+            job.len() == 32
+                && job
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        .ok_or("Invalid worker job handle")
 }
 
 fn run(input: &Value) -> Result<Value, String> {
@@ -228,36 +241,65 @@ fn run(input: &Value) -> Result<Value, String> {
         .as_str()
         .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("Invalid worker token; rerun setup")?;
-    let request = |method: &str, route: String, body: Option<Value>, state: Value| {
+    let request = |method: &str, route: String, body: Option<Value>| {
         let mut req = json!({"id":"browser", "method":method, "url":format!("{origin}{route}"), "headers":{"Authorization":format!("Bearer {token}"), "Content-Type":"application/json"}});
         if let Some(body) = body {
             req["body"] = Value::String(body.to_string());
         }
-        json!({"http_calls":{"requests":[req],"state":state}})
+        req
+    };
+    let batch = |request, state| json!({"http_calls":{"requests":[request],"state":state}});
+    let call_body = || {
+        json!({"op":op,"session":session,"code":input.get("code"),"timeout_s":timeout,
+            "browser":input.get("browser").cloned().unwrap_or(json!("chrome")),"target_id":input.get("target_id")})
     };
     if let Some(state) = input.get("state") {
-        let body = worker_response(&input["http_results"]["browser"])?;
+        let response = &input["http_results"]["browser"];
+        let body = worker_response(response)?;
+        if body["status"] == "prepared" {
+            if state["phase"] != "prepare" {
+                return Err("Unexpected worker preparation reply".into());
+            }
+            let job = worker_job(&body)?;
+            let mut output = batch(
+                request("POST", format!("/jobs/{job}/start"), Some(call_body())),
+                json!({"job":job}),
+            );
+            output["http_calls"]["on_cancel"] =
+                request("POST", format!("/jobs/{job}/cancel"), None);
+            return Ok(output);
+        }
         if body["status"] == "running" {
-            let job = body["job"]
-                .as_str()
-                .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or("Invalid worker job handle")?;
-            return Ok(request("GET", format!("/jobs/{job}"), None, state.clone()));
+            let job = worker_job(&body)?;
+            if state["job"] != job {
+                return Err("Worker job handle changed after start".into());
+            }
+            return Ok(batch(
+                request("GET", format!("/jobs/{job}"), None),
+                state.clone(),
+            ));
         }
         let mut body = rendered_page(input, body)?;
+        if state["job"].is_string()
+            && response["status"] == 200
+            && body["response"]["status"].is_string()
+        {
+            body["http_cancel_complete"] = json!(true);
+        }
         if op == "doctor" && body["response"]["status"] == "ready" {
             body["response"]["capabilities"] = json!({"public_http":true,"browser":true,
                 "isolated_browser":body["response"]["isolated_launch"] == "available"});
         }
         return Ok(body);
     }
-    Ok(request(
-        "POST",
-        "/call".into(),
-        Some(
-            json!({"op":op,"session":session,"code":input.get("code"),"timeout_s":timeout,
-            "browser":input.get("browser").cloned().unwrap_or(json!("chrome")),"target_id":input.get("target_id")}),
-        ),
+    if matches!(op, "exec" | "read" | "connect" | "tabs") {
+        return Ok(batch(
+            request("POST", "/prepare".into(), None),
+            json!({"phase":"prepare"}),
+        ));
+    }
+    Ok(batch(
+        request("POST", "/call".into(), Some(call_body())),
         json!({"submitted":true}),
     ))
 }
@@ -277,6 +319,57 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activation_and_cancellation_use_the_same_authenticated_handle() {
+        let mut input = json!({
+            "code":"print(1)",
+            "http_calls":true,
+            "service":{"endpoint":ORIGIN,"token":"a".repeat(64)}
+        });
+        let prepare = run(&input).unwrap();
+        assert_eq!(
+            prepare["http_calls"]["requests"][0]["url"],
+            format!("{ORIGIN}/prepare")
+        );
+        assert!(prepare["http_calls"].get("on_cancel").is_none());
+
+        let job = "bc".repeat(16);
+        input["state"] = prepare["http_calls"]["state"].clone();
+        input["http_results"]["browser"] = json!({
+            "status":202,"body":json!({"status":"prepared","job":job}).to_string()
+        });
+        let start = run(&input).unwrap();
+        let start_request = &start["http_calls"]["requests"][0];
+        let cancel = &start["http_calls"]["on_cancel"];
+        assert_eq!(start_request["url"], format!("{ORIGIN}/jobs/{job}/start"));
+        assert_eq!(cancel["url"], format!("{ORIGIN}/jobs/{job}/cancel"));
+        assert_eq!(cancel["method"], "POST");
+        assert_eq!(
+            cancel["headers"]["Authorization"],
+            format!("Bearer {}", "a".repeat(64))
+        );
+
+        input["state"] = start["http_calls"]["state"].clone();
+        input["http_results"]["browser"] = json!({
+            "status":202,"body":json!({"status":"running","job":job}).to_string()
+        });
+        let poll = run(&input).unwrap();
+        assert_eq!(
+            poll["http_calls"]["requests"][0]["url"],
+            format!("{ORIGIN}/jobs/{job}")
+        );
+        assert!(poll["http_calls"].get("on_cancel").is_none());
+
+        input["http_results"]["browser"] = json!({
+            "status":200, "body":json!({"response":{"status":"completed"}}).to_string()
+        });
+        assert_eq!(run(&input).unwrap()["http_cancel_complete"], true);
+        input["http_results"]["browser"] = json!({
+            "status":404, "body":json!({"response":{"status":"error"}}).to_string()
+        });
+        assert!(run(&input).unwrap().get("http_cancel_complete").is_none());
+    }
 
     #[test]
     fn worker_endpoints_are_canonical_loopback_origins() {

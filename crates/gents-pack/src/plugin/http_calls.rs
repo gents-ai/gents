@@ -13,6 +13,8 @@ use reqwest::header::{HeaderName, HeaderValue};
 use reqwest::{Method, Url};
 use serde_json::{json, Map, Value};
 
+mod cancellation;
+
 /// The host limits guest HTTP fan-out and retained bodies independently of the
 /// guest budget so a single plugin cannot monopolize connections or memory.
 pub const MAX_REQUESTS_PER_ROUND: usize = 16;
@@ -510,7 +512,12 @@ pub struct Request {
 pub struct Batch {
     pub requests: Vec<Request>,
     pub state: Option<Value>,
+    pub on_cancel: Option<Request>,
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("a cancellation request needs one POST start on the same granted origin and room for both requests")]
+pub struct CancellationRefused;
 
 pub fn parse_batch(output: &Value) -> Result<Option<Batch>, String> {
     let Some(calls) = output
@@ -548,6 +555,12 @@ pub fn parse_batch(output: &Value) -> Result<Option<Batch>, String> {
     Ok(Some(Batch {
         requests,
         state: calls.get("state").filter(|state| !state.is_null()).cloned(),
+        on_cancel: calls
+            .get("on_cancel")
+            .filter(|request| !request.is_null())
+            .map(|request| parse_request("cancel", request))
+            .transpose()
+            .map_err(|why| format!("http_calls.on_cancel {why}"))?,
     }))
 }
 
@@ -649,6 +662,7 @@ pub struct Session {
     response_bytes: AtomicUsize,
     max_requests: usize,
     max_response_bytes: usize,
+    cancel: Option<cancellation::CancelOnDrop>,
 }
 
 impl Session {
@@ -691,7 +705,41 @@ impl Session {
             response_bytes: AtomicUsize::new(0),
             max_requests: MAX_REQUESTS_PER_CALL,
             max_response_bytes: MAX_RESPONSE_BYTES_PER_CALL,
+            cancel: None,
         }))
+    }
+
+    pub fn arm_cancel(
+        &mut self,
+        start: &[Request],
+        cancel: Request,
+    ) -> Result<(), CancellationRefused> {
+        use cancellation::{decide, Action, Event};
+
+        let allowed = matches!(start, [request]
+            if request.method == Method::POST
+                && cancel.method == Method::POST
+                && request.url.origin() == cancel.url.origin()
+                && self.check(&request.url).is_ok()
+                && self.check(&cancel.url).is_ok());
+        let room = self.requests_sent.saturating_add(2) <= self.max_requests;
+        if decide(Event::Register, self.cancel.is_some(), allowed, room, false) != Action::Arm {
+            return Err(CancellationRefused);
+        }
+        self.requests_sent += 1;
+        self.cancel = Some(cancellation::CancelOnDrop::new(
+            self.coordinate.clone(),
+            self.client.clone(),
+            self.request_timeout,
+            cancel,
+        ));
+        Ok(())
+    }
+
+    pub fn acknowledge_cancel(&mut self, output: &mut Value) {
+        if let Some(cancel) = self.cancel.as_mut() {
+            cancel.acknowledge(output);
+        }
     }
 
     pub async fn serve(&mut self, requests: Vec<Request>, deadline: Instant) -> Map<String, Value> {
@@ -761,25 +809,8 @@ impl Session {
     }
 
     async fn exchange(&self, request: Request) -> Result<Value, String> {
-        let Request {
-            method,
-            url,
-            headers,
-            body,
-            ..
-        } = request;
-        self.check(&url)?;
-        let mut call = self.client.request(method, url.clone());
-        for (name, value) in headers {
-            call = call.header(name, value);
-        }
-        if let Some(body) = body {
-            call = call.body(body);
-        }
-        let mut response = call
-            .send()
-            .await
-            .map_err(|error| send_error(&url, &error))?;
+        self.check(&request.url)?;
+        let mut response = send_request(&self.client, request).await?;
         let status = response.status();
         let mut bytes = Vec::new();
         while let Some(chunk) = response
@@ -827,6 +858,27 @@ impl Session {
         }
         Ok(answer)
     }
+}
+
+async fn send_request(
+    client: &reqwest::Client,
+    request: Request,
+) -> Result<reqwest::Response, String> {
+    let Request {
+        method,
+        url,
+        headers,
+        body,
+        ..
+    } = request;
+    let mut call = client.request(method, url.clone());
+    for (name, value) in headers {
+        call = call.header(name, value);
+    }
+    if let Some(body) = body {
+        call = call.body(body);
+    }
+    call.send().await.map_err(|error| send_error(&url, &error))
 }
 
 fn send_error(url: &Url, error: &reqwest::Error) -> String {
