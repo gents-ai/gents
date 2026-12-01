@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher glyph alone; the adaptive icon's background supplies the green. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M50.93,38.98H68.86V44.95H50.93ZM33.0,44.95H50.93V50.93H33.0ZM63.05,51.09H75.0V56.91H63.05ZM44.95,57.07H50.93V63.05H44.95ZM50.93,63.05H68.86V69.02H50.93Z" />
+</vector>
