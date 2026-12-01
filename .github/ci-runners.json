@@ -54,11 +54,6 @@
         "launchd_label": "com.source.gents.sccache"
       }
     },
-    "ios": {
-      "labels": ["self-hosted", "macOS", "ARM64", "ci-macos"],
-      "pool": "hosted",
-      "hosted": "macos-26"
-    },
     "runtime": {
       "labels": ["self-hosted", "macOS", "ARM64", "ci-runtime"],
       "target": {
