@@ -48,12 +48,12 @@ async fn call(tool: &dyn ToolDyn, args: Value, runtime: CurrentToolRuntimeContex
     serde_json::from_str(&text).expect("the memory tool returns JSON")
 }
 
-async fn enable_memory_tool(home: &AgentRuntimeHome, agent_did: &str) {
+async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool) {
     let node_did = home.home.node_did().to_owned();
     let agent_did = agent_did.to_owned();
     home.home
         .user_access
-        .transact_write("test.enable_memory_tool", move |txn| {
+        .transact_write("test.set_memory_tool", move |txn| {
             let node_did = node_did.clone();
             let agent_did = agent_did.clone();
             Box::pin(async move {
@@ -64,7 +64,7 @@ async fn enable_memory_tool(home: &AgentRuntimeHome, agent_did: &str) {
                 tools
                     .built_ins
                     .get_or_insert_with(Default::default)
-                    .enable_memory_tool = Some(true);
+                    .enable_memory_tool = Some(enabled);
                 let value = serde_json::to_value(&tools)?;
                 let plan = gents_documents::DesiredStateApplyPlan::new(vec![
                     gents_documents::DesiredStateApplyDocument {
@@ -82,11 +82,11 @@ async fn enable_memory_tool(home: &AgentRuntimeHome, agent_did: &str) {
             })
         })
         .await
-        .expect("enabling memory on the agent succeeds");
+        .expect("updating memory setting on the agent succeeds");
 }
 
 #[tokio::test]
-async fn default_agent_has_memory_disabled_by_default() {
+async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
     let backend = ScriptedBackend::start(
         MODEL,
         vec![
@@ -96,7 +96,7 @@ async fn default_agent_has_memory_disabled_by_default() {
     )
     .expect("mock backend");
     let home = AgentRuntimeHome::start(
-        "memory-disabled-default",
+        "memory-disabled-explicit",
         None,
         backend.endpoint(),
         2,
@@ -104,6 +104,7 @@ async fn default_agent_has_memory_disabled_by_default() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
+    set_memory_tool(&home, &agent_did, false).await;
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {
@@ -127,8 +128,8 @@ async fn default_agent_has_memory_disabled_by_default() {
         RequestLifecycleState::Completed
     );
 
-    // Even if memory rows exist in the store, an agent without opt-in must not
-    // inject memory/experience or expose the memory tool.
+    // Even if memory rows exist in the store, an agent with memory disabled
+    // must not inject memory/experience or expose the memory tool.
     let tool = gents_tools::memory::build_memory_tool(
         home.home.node.clone(),
         home.home.node_did().to_owned(),
@@ -178,7 +179,7 @@ async fn default_agent_has_memory_disabled_by_default() {
         let serialized = serde_json::to_string(&body).expect("the body serializes");
         assert!(
             !serialized.contains("<experience>") && !serialized.contains("<memory>"),
-            "default agent must not inject memory or experience: {serialized}"
+            "memory-disabled agent must not inject memory or experience: {serialized}"
         );
         let tool_names: Vec<&str> = body
             .get("tools")
@@ -193,7 +194,7 @@ async fn default_agent_has_memory_disabled_by_default() {
             .collect();
         assert!(
             !tool_names.contains(&gents_protocol::tool_names::MEMORY_TOOL_NAME),
-            "default agent must not expose memory tool: {tool_names:?}"
+            "memory-disabled agent must not expose memory tool: {tool_names:?}"
         );
     }
 
@@ -219,7 +220,6 @@ async fn the_provider_input_carries_the_experience_block() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
-    enable_memory_tool(&home, &agent_did).await;
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {

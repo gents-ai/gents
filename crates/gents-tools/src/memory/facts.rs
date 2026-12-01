@@ -1,7 +1,8 @@
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
-    fields::agent_memory, Create, Filter, Input, Query, Selection, Update,
+    fields::{agent_memory, agent_memory_problem},
+    Create, Filter, Input, Query, Selection, Update,
 };
 use gents_protocol::message::Message;
 use rapidhash::RapidHashMap;
@@ -11,7 +12,7 @@ use serde_json::Value;
 use super::experience::{recall, Current};
 use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
-use super::{agent_doc_id, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
+use super::{agent_doc_id_in_txn, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 
 const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
 
@@ -733,6 +734,68 @@ pub async fn inject(
     .await
 }
 
+async fn probe_memory_store(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) -> anyhow::Result<Option<String>> {
+    let node_did = node_did.to_owned();
+    let agent_did = agent_did.to_owned();
+    access
+        .transact_readonly("tool.memory.probe", move |txn| {
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            Box::pin(async move {
+                let agent_doc_id = agent_doc_id_in_txn(txn, &node_did, &agent_did).await?;
+                let facts = txn
+                    .run(
+                        &Query::select(Selection::owned("_docID"))
+                            .filter(
+                                scoped(
+                                    agent_memory::AGENT_DID,
+                                    agent_memory::AGENT_ID,
+                                    &agent_did,
+                                    &agent_doc_id,
+                                )
+                                .and(Filter::is_null(agent_memory::FORGOTTEN_AT)),
+                            )
+                            .limit(1)
+                            .render(),
+                    )
+                    .await?;
+                if facts
+                    .pointer("/data/AgentMemory")
+                    .and_then(Value::as_array)
+                    .is_some_and(|rows| !rows.is_empty())
+                {
+                    return Ok(Some(agent_doc_id));
+                }
+                let problems = txn
+                    .run(
+                        &Query::select(Selection::owned("_docID"))
+                            .filter(scoped(
+                                agent_memory_problem::AGENT_DID,
+                                agent_memory_problem::AGENT_ID,
+                                &agent_did,
+                                &agent_doc_id,
+                            ))
+                            .limit(1)
+                            .render(),
+                    )
+                    .await?;
+                if problems
+                    .pointer("/data/AgentMemoryProblem")
+                    .and_then(Value::as_array)
+                    .is_some_and(|rows| !rows.is_empty())
+                {
+                    return Ok(Some(agent_doc_id));
+                }
+                Ok(None)
+            })
+        })
+        .await
+}
+
 /// Retrieve the memory section with the experience block bounded by
 /// `experience_budget`; only a budget below the block's own frame is exceeded.
 #[allow(clippy::too_many_arguments)]
@@ -748,13 +811,6 @@ pub async fn inject_with_experience_budget(
     if prompt.trim().is_empty() {
         return None;
     }
-    let embedder = match embedder().await {
-        Ok(embedder) => embedder,
-        Err(error) => {
-            tracing::warn!(%error, "memory embedder unavailable; continuing without memory");
-            return None;
-        }
-    };
     let actor = match identity::Did::new(agent_did) {
         Ok(actor) => actor,
         Err(error) => {
@@ -762,10 +818,18 @@ pub async fn inject_with_experience_budget(
             return None;
         }
     };
-    let agent_doc_id = match agent_doc_id(access, node_did, agent_did).await {
-        Ok(agent_doc_id) => agent_doc_id,
+    let agent_doc_id = match probe_memory_store(access, node_did, agent_did).await {
+        Ok(Some(agent_doc_id)) => agent_doc_id,
+        Ok(None) => return None,
         Err(error) => {
-            tracing::warn!(%error, "memory Agent document unavailable; continuing without memory");
+            tracing::warn!(%error, "memory availability probe failed; continuing without memory");
+            return None;
+        }
+    };
+    let embedder = match embedder().await {
+        Ok(embedder) => embedder,
+        Err(error) => {
+            tracing::warn!(%error, "memory embedder unavailable; continuing without memory");
             return None;
         }
     };
@@ -956,5 +1020,31 @@ mod tests {
         let section = format_section(&outcome);
         assert!(section.contains("hybrid ranking"));
         assert!(section.len() <= MAX_FACTS_INJECT_CHARS + 128);
+    }
+
+    #[tokio::test]
+    async fn empty_memory_store_short_circuits_without_initializing_embedder() {
+        let db = gents_session::test_support::AgentHome::start("memory-empty-short-circuit").await;
+        let setting = RecallSetting {
+            model_name: "test-model",
+            profile_id: None,
+            backend_id: None,
+            configuration_version: None,
+        };
+        let section = inject_with_experience_budget(
+            &db.node,
+            db.node_did(),
+            db.agent_did(),
+            &db.agent_access,
+            "what did we learn about startup migrations?",
+            &setting,
+            MAX_EXPERIENCE_INJECT_CHARS,
+        )
+        .await;
+        assert!(section.is_none(), "empty store must inject nothing");
+        assert!(
+            !crate::memory::embedder_initialized(),
+            "empty store must short-circuit before embedder init"
+        );
     }
 }

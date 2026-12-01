@@ -256,7 +256,7 @@ impl ResolvedToolSelection {
                 .unwrap_or(true),
             enable_memory_tool: built_ins
                 .and_then(|built| built.enable_memory_tool)
-                .unwrap_or(false),
+                .unwrap_or(true),
             enable_context_budget: built_ins
                 .and_then(|built| built.enable_context_budget)
                 .unwrap_or(false),

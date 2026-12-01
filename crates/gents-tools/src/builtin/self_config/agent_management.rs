@@ -493,11 +493,13 @@ pub(super) async fn agent_apply_in_txn(
             };
             let is_clone = operation == "clone";
             if is_clone
-                && tools
-                    .as_ref()
-                    .and_then(|tools| tools.built_ins.as_ref())
-                    .and_then(|built_ins| built_ins.enable_memory_tool)
-                    .unwrap_or(false)
+                && tools.as_ref().is_some_and(|tools| {
+                    tools
+                        .built_ins
+                        .as_ref()
+                        .and_then(|built_ins| built_ins.enable_memory_tool)
+                        .unwrap_or(true)
+                })
             {
                 clone_memory_source = input.clone_from.clone();
             }

@@ -18,8 +18,8 @@ enable_goal_creation?: boolean | null,
  */
 enable_session_history_tool?: boolean | null,
 /**
- * The `memory` tool and its automatic context injection. Unset is
- * disabled.
+ * The `memory` tool and its automatic context injection. Unset is enabled
+ * (hidden behind `script` by default); set to `false` to disable.
  */
 enable_memory_tool?: boolean | null,
 /**
