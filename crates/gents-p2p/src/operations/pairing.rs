@@ -213,7 +213,7 @@ fn connected_peer_ids(peer: &str) -> Vec<String> {
         return Vec::new();
     }
     let mut ids = vec![peer.to_owned()];
-    let parsed = p2p::iroh::parse_public_peer_addr(peer)
+    let parsed = defra_node::defra_pinc::parse_public_peer_addr(peer)
         .ok()
         .map(|(peer_id, _)| peer_id.to_string())
         .or_else(|| {

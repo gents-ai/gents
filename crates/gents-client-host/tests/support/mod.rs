@@ -189,7 +189,12 @@ impl Attachment {
     }
 
     pub async fn close(mut self) {
-        self.input.as_mut().unwrap().close().await.unwrap();
+        <tokio_util::codec::FramedWrite<
+            tokio::process::ChildStdin,
+            tokio_util::codec::LengthDelimitedCodec,
+        > as futures_util::SinkExt<bytes::Bytes>>::close(self.input.as_mut().unwrap())
+        .await
+        .unwrap();
         drop(self.input.take());
         self.wait_for_output_eof().await;
         let status = self.wait_for_exit().await;

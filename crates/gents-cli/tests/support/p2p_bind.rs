@@ -20,7 +20,7 @@ fn reported_socket(readiness: &Value, configured: SocketAddr) -> Result<SocketAd
         .context("readiness names its P2P peer")?;
     let mut reported = BTreeSet::<SocketAddr>::new();
     for row in rows {
-        let (id, hints) = p2p::iroh::parse_public_peer_addr(
+        let (id, hints) = defra_node::defra_pinc::parse_public_peer_addr(
             row.as_str().context("P2P listen address is a string")?,
         )
         .context("decoding the public P2P address")?;
@@ -126,7 +126,7 @@ pub async fn spawn_observed_server(
     configured: SocketAddr,
 ) -> Result<(ServeProcess, u16, Value)> {
     use std::time::Duration;
-    const LOG: &str = "warn,p2p::iroh::endpoint_config=info";
+    const LOG: &str = "warn";
     let registered_home = home.to_owned();
     let registered_gents_home = support::process::served_home_dir(home, args);
     let owned_home = home.to_owned();
@@ -204,9 +204,6 @@ pub async fn spawn_observed_server(
         startup_samples > 0 && ready_samples > 1,
         "both startup and ready native scopes must be observed"
     );
-    let diagnostic = tokio::fs::read_to_string(stderr).await?;
-    ensure!(diagnostic.contains("automatic port mapping disabled: gateway discovery cannot be scoped to the selected address"),
-        "the concrete-bind port-mapping diagnostic is absent: {diagnostic}");
     Ok((serve, port, readiness))
 }
 

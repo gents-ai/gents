@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::args::{P2pDiscoveryArg, P2pRelayModeArg, ServiceNetworkArgs};
+use crate::args::ServiceNetworkArgs;
 use crate::native_service::{CommandRunner, NativeServiceManager};
 
 /// Listen settings `gents runtime server` applies for each flag it is not given. The
@@ -21,10 +21,33 @@ pub struct NetworkSettings {
     pub p2p_bind_addr: Option<IpAddr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p2p_port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p2p_public_addrs: Vec<SocketAddr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p2p_hubs: Vec<String>,
+}
+
+/// On-disk decoder for `network.json` that keeps `deny_unknown_fields` for real
+/// typos while gracefully ignoring retired Iroh keys on upgrade.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredNetworkSettings {
+    #[serde(default)]
+    http_addr: Option<IpAddr>,
+    #[serde(default)]
+    http_port: Option<u16>,
+    #[serde(default)]
+    p2p_bind_addr: Option<IpAddr>,
+    #[serde(default)]
+    p2p_port: Option<u16>,
+    #[serde(default)]
+    p2p_public_addrs: Vec<SocketAddr>,
+    #[serde(default)]
+    p2p_hubs: Vec<String>,
+    #[serde(default)]
+    p2p_relay_mode: Option<serde_json::Value>,
+    #[serde(default)]
+    p2p_discovery: Option<serde_json::Value>,
 }
 
 pub fn network_settings_path(home: &Path) -> PathBuf {
@@ -44,8 +67,22 @@ impl NetworkSettings {
                     .with_context(|| format!("reading network settings {}", path.display()))
             }
         };
-        let settings: Self = serde_json::from_slice(&bytes)
+        let stored: StoredNetworkSettings = serde_json::from_slice(&bytes)
             .with_context(|| format!("decoding network settings {}", path.display()))?;
+        if stored.p2p_relay_mode.is_some() || stored.p2p_discovery.is_some() {
+            tracing::warn!(
+                path = %path.display(),
+                "ignoring deprecated Iroh P2P settings (`p2p_relay_mode` / `p2p_discovery`) in network.json; PINC transport uses `p2p_public_addrs` and `p2p_hubs`"
+            );
+        }
+        let settings = Self {
+            http_addr: stored.http_addr,
+            http_port: stored.http_port,
+            p2p_bind_addr: stored.p2p_bind_addr,
+            p2p_port: stored.p2p_port,
+            p2p_public_addrs: stored.p2p_public_addrs,
+            p2p_hubs: stored.p2p_hubs,
+        };
         settings
             .validate()
             .with_context(|| format!("network settings {}", path.display()))?;
@@ -82,6 +119,7 @@ impl NetworkSettings {
         if self.http_port == Some(0) {
             bail!("HTTP port 0 is not supported; choose an explicit non-zero port");
         }
+        validate_p2p_hubs(&self.p2p_hubs)?;
         Ok(())
     }
 
@@ -96,8 +134,11 @@ impl NetworkSettings {
             http_port: args.http_port.or(base.http_port),
             p2p_bind_addr: args.p2p_bind_addr.or(base.p2p_bind_addr),
             p2p_port: args.p2p_port.or(base.p2p_port),
-            p2p_relay_mode: args.p2p_relay_mode.or(base.p2p_relay_mode),
-            p2p_discovery: args.p2p_discovery.or(base.p2p_discovery),
+            p2p_public_addrs: args
+                .p2p_public_addrs
+                .clone()
+                .unwrap_or(base.p2p_public_addrs),
+            p2p_hubs: args.p2p_hubs.clone().unwrap_or(base.p2p_hubs),
         }
     }
 
@@ -114,30 +155,46 @@ impl NetworkSettings {
                 IpAddr::V6(addr) => format!("[{addr}]:random"),
             },
         };
+        let public_addrs = if self.p2p_public_addrs.is_empty() {
+            "none".to_string()
+        } else {
+            self.p2p_public_addrs
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let hubs = if self.p2p_hubs.is_empty() {
+            "none".to_string()
+        } else {
+            self.p2p_hubs.join(",")
+        };
         format!(
-            "network: http={http} p2p={p2p} p2p_relay_mode={} p2p_discovery={} (configured; applies at the next start)",
-            relay_mode_name(self.p2p_relay_mode.unwrap_or(DEFAULT_P2P_RELAY_MODE)),
-            discovery_name(self.p2p_discovery.unwrap_or(DEFAULT_P2P_DISCOVERY)),
+            "network: http={http} p2p={p2p} p2p_public_addrs={public_addrs} p2p_hubs={hubs} (configured; applies at the next start)"
         )
     }
 }
 
 pub const DEFAULT_HTTP_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
-pub const DEFAULT_P2P_RELAY_MODE: P2pRelayModeArg = P2pRelayModeArg::Disabled;
-pub const DEFAULT_P2P_DISCOVERY: P2pDiscoveryArg = P2pDiscoveryArg::Disabled;
+pub const MAX_P2P_HUBS: usize = 4;
 
-fn relay_mode_name(mode: P2pRelayModeArg) -> &'static str {
-    match mode {
-        P2pRelayModeArg::Default => "default",
-        P2pRelayModeArg::Disabled => "disabled",
+pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
+    if hubs.len() > MAX_P2P_HUBS {
+        bail!(
+            "at most {MAX_P2P_HUBS} P2P hubs are supported, got {}",
+            hubs.len()
+        );
     }
-}
-
-fn discovery_name(discovery: P2pDiscoveryArg) -> &'static str {
-    match discovery {
-        P2pDiscoveryArg::N0 => "n0",
-        P2pDiscoveryArg::Disabled => "disabled",
+    for hub in hubs {
+        let (_peer_id, direct) = gents::defra_node::defra_pinc::parse_public_peer_addr(hub)
+            .with_context(|| format!("invalid P2P hub address {hub:?}"))?;
+        if direct.is_empty() {
+            bail!(
+                "P2P hub address {hub:?} must include at least one direct socket address (<peer_id>@<ip:port>)"
+            );
+        }
     }
+    Ok(())
 }
 
 /// Installs the definition before persisting settings so a refused install
@@ -220,6 +277,10 @@ mod tests {
             .network
     }
 
+    const SAMPLE_HUB_ID: &str = "abababababababababababababababababababababababababababababababab";
+    const SAMPLE_HUB: &str =
+        "abababababababababababababababababababababababababababababababab@100.64.0.1:4433";
+
     const TAILNET: &[&str] = &[
         "--http-addr",
         "100.64.0.7",
@@ -229,10 +290,10 @@ mod tests {
         "0.0.0.0",
         "--p2p-port",
         "4455",
-        "--p2p-relay-mode",
-        "default",
-        "--p2p-discovery",
-        "n0",
+        "--p2p-public-addr",
+        "203.0.113.7:4455",
+        "--p2p-hub",
+        SAMPLE_HUB,
     ];
 
     fn tailnet_settings() -> NetworkSettings {
@@ -241,8 +302,8 @@ mod tests {
             http_port: Some(9393),
             p2p_bind_addr: Some("0.0.0.0".parse().unwrap()),
             p2p_port: Some(4455),
-            p2p_relay_mode: Some(P2pRelayModeArg::Default),
-            p2p_discovery: Some(P2pDiscoveryArg::N0),
+            p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
+            p2p_hubs: vec![SAMPLE_HUB.to_string()],
         }
     }
 
@@ -259,6 +320,8 @@ mod tests {
             .apply(&install_network(&["--http-port", "9494"]));
         assert_eq!(merged.http_port, Some(9494));
         assert_eq!(merged.http_addr, tailnet_settings().http_addr);
+        assert_eq!(merged.p2p_public_addrs, tailnet_settings().p2p_public_addrs);
+        assert_eq!(merged.p2p_hubs, tailnet_settings().p2p_hubs);
         assert!(!tailnet_settings().persist(home).unwrap(), "unchanged");
 
         let reset = NetworkSettings::read(home)
@@ -275,8 +338,68 @@ mod tests {
         tailnet_settings().persist(temp.path()).unwrap();
         assert_eq!(
             fs::read_to_string(network_settings_path(temp.path())).unwrap(),
-            "{\n  \"http_addr\": \"100.64.0.7\",\n  \"http_port\": 9393,\n  \"p2p_bind_addr\": \"0.0.0.0\",\n  \"p2p_port\": 4455,\n  \"p2p_relay_mode\": \"default\",\n  \"p2p_discovery\": \"n0\"\n}\n"
+            format!(
+                "{{\n  \"http_addr\": \"100.64.0.7\",\n  \"http_port\": 9393,\n  \"p2p_bind_addr\": \"0.0.0.0\",\n  \"p2p_port\": 4455,\n  \"p2p_public_addrs\": [\n    \"203.0.113.7:4455\"\n  ],\n  \"p2p_hubs\": [\n    \"{SAMPLE_HUB}\"\n  ]\n}}\n"
+            )
         );
+    }
+
+    #[test]
+    fn legacy_iroh_network_json_keys_migrate_cleanly_while_unknown_keys_still_fail() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(
+            network_settings_path(temp.path()),
+            br#"{
+  "http_addr": "100.64.0.7",
+  "p2p_port": 4455,
+  "p2p_relay_mode": "disabled",
+  "p2p_discovery": "n0"
+}"#,
+        )
+        .unwrap();
+        let read = NetworkSettings::read(temp.path()).unwrap();
+        assert_eq!(
+            read,
+            NetworkSettings {
+                http_addr: Some("100.64.0.7".parse().unwrap()),
+                p2p_port: Some(4455),
+                ..Default::default()
+            }
+        );
+        let serialized = serde_json::to_string(&read).unwrap();
+        assert!(!serialized.contains("p2p_relay_mode"));
+        assert!(!serialized.contains("p2p_discovery"));
+    }
+
+    #[test]
+    fn invalid_or_excess_p2p_hubs_are_refused() {
+        let bare = NetworkSettings {
+            p2p_hubs: vec![SAMPLE_HUB_ID.to_string()],
+            ..Default::default()
+        };
+        assert!(bare.validate().is_err());
+
+        let garbage = NetworkSettings {
+            p2p_hubs: vec!["not-a-hub".to_string()],
+            ..Default::default()
+        };
+        assert!(garbage.validate().is_err());
+
+        let too_many = NetworkSettings {
+            p2p_hubs: (0..=MAX_P2P_HUBS)
+                .map(|idx| format!("{SAMPLE_HUB_ID}@100.64.0.1:{}", 4433 + idx))
+                .collect(),
+            ..Default::default()
+        };
+        assert!(too_many.validate().is_err());
+
+        let at_limit = NetworkSettings {
+            p2p_hubs: (0..MAX_P2P_HUBS)
+                .map(|idx| format!("{SAMPLE_HUB_ID}@100.64.0.1:{}", 4433 + idx))
+                .collect(),
+            ..Default::default()
+        };
+        assert!(at_limit.validate().is_ok());
     }
 
     #[test]
@@ -308,11 +431,13 @@ mod tests {
     fn summary_reports_effective_values() {
         assert_eq!(
             NetworkSettings::default().summary(),
-            "network: http=127.0.0.1:9191 p2p=127.0.0.1:random p2p_relay_mode=disabled p2p_discovery=disabled (configured; applies at the next start)"
+            "network: http=127.0.0.1:9191 p2p=127.0.0.1:random p2p_public_addrs=none p2p_hubs=none (configured; applies at the next start)"
         );
         assert_eq!(
             tailnet_settings().summary(),
-            "network: http=100.64.0.7:9393 p2p=0.0.0.0:4455 p2p_relay_mode=default p2p_discovery=n0 (configured; applies at the next start)"
+            format!(
+                "network: http=100.64.0.7:9393 p2p=0.0.0.0:4455 p2p_public_addrs=203.0.113.7:4455 p2p_hubs={SAMPLE_HUB} (configured; applies at the next start)"
+            )
         );
     }
 

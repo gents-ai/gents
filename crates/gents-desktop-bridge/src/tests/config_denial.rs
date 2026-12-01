@@ -30,7 +30,7 @@ impl DenyingRuntime {
             runtime_home.join("runtime.json"),
             serde_json::json!({
                 "graphql": graphql, "node_name": "Denying runtime", "node_did": node_did,
-                "p2p_transport": "iroh"
+                "p2p_transport": "pinc"
             })
             .to_string(),
         )

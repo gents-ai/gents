@@ -189,9 +189,12 @@ pub async fn wait_for_peer_identity(node: &EmbeddedNode) -> (String, String) {
         .expect("P2P listen addresses deadline")
     {
         if let Some(address) = addresses.first() {
-            if let Some(peer_id) = address.rsplit("/p2p/").nth(1) {
+            if let Some(peer_id) = defra_node::defra_pinc::parse_public_peer_addr(address)
+                .ok()
+                .map(|(id, _)| id.to_string())
+            {
                 if !peer_id.is_empty() {
-                    return (peer_id.to_string(), address.clone());
+                    return (peer_id, address.clone());
                 }
             }
         }

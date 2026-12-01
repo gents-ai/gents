@@ -22,7 +22,7 @@ pub async fn start_node(
     key: &StoreKey,
     runtime: Arc<dyn NodeIdentity>,
     http: Option<defra_node::HttpConfig>,
-    p2p: Option<defra_node::P2PConfig>,
+    p2p: Option<defra_node::PincConfig>,
     ceiling: ToolCeiling,
     plugin_home: &Path,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
@@ -36,7 +36,7 @@ pub async fn start_node(
                     builder = builder.with_http(http);
                 }
                 if let Some(p2p) = p2p {
-                    builder = builder.with_p2p(p2p);
+                    builder = builder.with_pinc(p2p);
                 }
                 builder
             },
@@ -74,7 +74,7 @@ pub async fn start_node_under_plugin_store(
     key: &StoreKey,
     runtime: Arc<dyn NodeIdentity>,
     http: Option<defra_node::HttpConfig>,
-    p2p: Option<defra_node::P2PConfig>,
+    p2p: Option<defra_node::PincConfig>,
     ceiling: ToolCeiling,
     guard: &StoreGuard,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
@@ -93,7 +93,7 @@ pub async fn start_node_under_plugin_store(
                     builder = builder.with_http(http);
                 }
                 if let Some(p2p) = p2p {
-                    builder = builder.with_p2p(p2p);
+                    builder = builder.with_pinc(p2p);
                 }
                 builder
             },

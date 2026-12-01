@@ -400,7 +400,7 @@ mod tests {
         .await;
         admin.active_peers().await.expect("signed active_peers");
 
-        let addresses = vec!["/ip4/1.2.3.4/tcp/9000/p2p/peer1".to_string()];
+        let addresses = vec!["peer1@1.2.3.4:9000".to_string()];
         mount_signed_request(
             &server,
             &actor,
@@ -477,7 +477,7 @@ mod tests {
             {
                 "ID": "peer1",
                 "CollectionIDs": ["c1"],
-                "Addresses": ["/ip4/1.2.3.4/tcp/9000/p2p/peer1"],
+                "Addresses": ["peer1@1.2.3.4:9000"],
                 "Filters": filters,
                 "status": 1,
                 "lastStatusChange": null
@@ -494,10 +494,7 @@ mod tests {
         assert_eq!(reps.len(), 1);
         assert_eq!(reps[0].id.as_deref(), Some("peer1"));
         assert_eq!(reps[0].collections, vec!["c1".to_string()]);
-        assert_eq!(
-            reps[0].address.as_deref(),
-            Some("/ip4/1.2.3.4/tcp/9000/p2p/peer1")
-        );
+        assert_eq!(reps[0].address.as_deref(), Some("peer1@1.2.3.4:9000"));
         assert_eq!(reps[0].filters.as_ref(), Some(&filters));
     }
 
@@ -507,7 +504,7 @@ mod tests {
         let body = serde_json::json!([{
             "ID": "peer1",
             "CollectionIDs": ["c1"],
-            "Addresses": ["/ip4/1.2.3.4/tcp/9000/p2p/peer1"]
+            "Addresses": ["peer1@1.2.3.4:9000"]
         }]);
         Mock::given(method("GET"))
             .and(path("/api/v0/p2p/replicators"))
@@ -530,7 +527,7 @@ mod tests {
         let body = serde_json::json!([{
             "id": "peer1",
             "collections": ["c1"],
-            "addresses": ["/ip4/1.2.3.4/tcp/9000/p2p/peer1"]
+            "addresses": ["peer1@1.2.3.4:9000"]
         }]);
         Mock::given(method("GET"))
             .and(path("/api/v0/p2p/replicators"))

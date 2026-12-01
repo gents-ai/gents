@@ -1,4 +1,4 @@
-use defra_node::P2PConfig;
+use defra_node::PincConfig;
 
 #[derive(Debug, Clone)]
 pub struct TestP2pAdmission {
@@ -30,14 +30,9 @@ impl TestP2pAdmission {
     }
 }
 
-pub fn test_p2p_config(admission: &TestP2pAdmission, data_path: &std::path::Path) -> P2PConfig {
-    P2PConfig {
-        port: Some(0),
-        bind_addr: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
-        relay_mode: p2p::iroh::IrohRelayModeConfig::Disabled,
-        discovery: p2p::iroh::IrohDiscoveryConfig::Disabled,
-        allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-        max_concurrent_multipath_paths: None,
+pub fn test_p2p_config(admission: &TestP2pAdmission, data_path: &std::path::Path) -> PincConfig {
+    PincConfig {
+        bind: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         secret_key_path: Some(data_path.join("p2p.key")),
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: true,
@@ -50,7 +45,7 @@ pub fn test_p2p_config(admission: &TestP2pAdmission, data_path: &std::path::Path
             max_pending_dags: admission.max_pending_dags,
             ..Default::default()
         },
-        rebroadcast_on_merge: false,
+        ..Default::default()
     }
 }
 
@@ -66,7 +61,15 @@ pub async fn wait_for_listen_addr(node: &EmbeddedNode) -> String {
         .expect("P2P listen addresses");
     addresses
         .into_iter()
-        .find(|address| address.starts_with("127.0.0.1:") || address.starts_with("[::1]:"))
+        .find(|address| {
+            defra_node::defra_pinc::parse_public_peer_addr(address).is_ok_and(|(_, direct)| {
+                direct.iter().any(|addr| {
+                    addr.as_str()
+                        .parse::<std::net::SocketAddr>()
+                        .is_ok_and(|socket| socket.ip().is_loopback())
+                })
+            })
+        })
         .expect("the loopback P2P endpoint must be bound when the node is created")
 }
 
@@ -90,10 +93,10 @@ pub async fn wait_for_connected_peer(node: &EmbeddedNode) {
 }
 
 pub struct LoopbackEndpoint {
-    pub transport: p2p::iroh::IrohTransport,
+    pub transport: defra_node::defra_pinc::PincTransport,
     pub events: p2p::sync::DispatchReceiver<
         p2p::transport::TransportEvent<
-            <p2p::iroh::IrohTransport as p2p::transport::P2PTransport>::ResponseToken,
+            <defra_node::defra_pinc::PincTransport as p2p::transport::P2PTransport>::ResponseToken,
         >,
     >,
     pub network: p2p::network::Network,
@@ -102,22 +105,15 @@ pub struct LoopbackEndpoint {
 
 impl LoopbackEndpoint {
     pub async fn start() -> Self {
-        use p2p::iroh::{
-            spawn_endpoint, IrohAllowlistConfig, IrohDiscoveryConfig, IrohEndpointConfig,
-            IrohRelayModeConfig, IrohTransport,
-        };
-        let config = IrohEndpointConfig {
-            relay_mode: IrohRelayModeConfig::Disabled,
-            discovery: IrohDiscoveryConfig::Disabled,
-            allowlist: IrohAllowlistConfig::AcceptAll,
-            bind_addr: Some(std::net::Ipv4Addr::LOCALHOST.into()),
-            ..Default::default()
-        };
-        let key = config.secret_key.clone();
+        use defra_node::defra_pinc::{generate_seed, spawn_endpoint, PincEndpointConfig};
+        let config = PincEndpointConfig::new(
+            generate_seed().expect("generate loopback pinc seed"),
+            std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+        );
         let edge = edge::on_demand().unwrap().clone();
-        let (commands, events, _, task) = spawn_endpoint(config, edge.clone()).await.unwrap();
+        let (transport, events, _, task) = spawn_endpoint(config, edge.clone()).await.unwrap();
         Self {
-            transport: IrohTransport::new(commands, key),
+            transport,
             events,
             network: p2p::network::Network::on(edge),
             task,

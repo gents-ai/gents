@@ -369,7 +369,7 @@ mod tests {
         let mut record = EndpointRecord {
             did: signer.did().to_owned(),
             node_id: "peer".into(),
-            address: "iroh-address".into(),
+            address: "peer@127.0.0.1:9192".into(),
             graphql_url: Some("https://runtime.example/api/v0/graphql".into()),
             updated_at: "2026-11-04T00:00:00Z".into(),
             sig: Vec::new(),

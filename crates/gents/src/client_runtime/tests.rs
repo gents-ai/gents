@@ -233,7 +233,7 @@ fn seed_home(home: &std::path::Path, did: &str, graphql: &str) {
             "graphql": graphql,
             "node_name": "Local",
             "node_did": did,
-            "p2p_transport": "iroh",
+            "p2p_transport": "pinc",
         })
         .to_string(),
     )
@@ -497,7 +497,7 @@ async fn managed_readiness_status_rejects_redirects_without_forwarding_authority
     // key path the hosted record opens.
     std::fs::write(
         home.join("runtime.json"),
-        json!({"graphql": graphql, "node_name": "Local", "node_did": did, "p2p_transport": "iroh"})
+        json!({"graphql": graphql, "node_name": "Local", "node_did": did, "p2p_transport": "pinc"})
             .to_string(),
     )
     .unwrap();

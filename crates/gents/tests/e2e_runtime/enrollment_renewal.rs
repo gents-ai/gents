@@ -354,14 +354,14 @@ async fn renewal_from_restarted_member(
         .find(|entry| entry.request.candidate_did == member.node_identity.did())
         .expect("the member's current generation");
     let address = gents_p2p::test_support::transport::wait_for_listen_addr(&member.node).await;
-    let port: u16 = address
-        .split_once(':')
-        .map(|(_, rest)| {
-            rest.chars()
-                .take_while(char::is_ascii_digit)
-                .collect::<String>()
+    let port: u16 = gents::defra_node::defra_pinc::parse_public_peer_addr(&address)
+        .ok()
+        .and_then(|(_, direct)| {
+            direct
+                .into_iter()
+                .find_map(|addr| addr.as_str().parse::<std::net::SocketAddr>().ok())
         })
-        .and_then(|digits| digits.parse().ok())
+        .map(|socket| socket.port())
         .unwrap_or_else(|| panic!("the member's loopback address {address} names no port"));
     let key = ["p2p.key", "data/p2p.key"]
         .iter()
@@ -380,7 +380,7 @@ async fn renewal_from_restarted_member(
             std::fs::copy(&key, data_path.join("p2p.key")).unwrap();
             let mut config =
                 gents_p2p::test_support::transport::test_p2p_config(&Default::default(), data_path);
-            config.port = Some(port);
+            config.bind.set_port(port);
             config
         })),
     )

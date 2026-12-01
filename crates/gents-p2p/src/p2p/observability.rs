@@ -5,6 +5,8 @@ use serde_json::Value;
 #[serde(deny_unknown_fields)]
 pub struct P2pSyncStatusSnapshot {
     pub push_backlog: P2pPushBacklogSnapshot,
+    #[serde(default)]
+    pub failure_recorder: P2pFailureRecorderSnapshot,
     pub push_retry_markers: P2pPushRetryMarkerSnapshot,
     pub broadcast_coalesced_total: u64,
     pub push_updates_coalesced_total: u64,
@@ -20,6 +22,8 @@ pub struct P2pSyncStatusSnapshot {
     pub retained_background_tasks: usize,
     pub request_dispatch: P2pRequestDispatchSnapshot,
     pub inbound_budget: Vec<P2pInboundClassSnapshot>,
+    #[serde(default)]
+    pub disconnect_gate: Option<P2pDisconnectGateSnapshot>,
     pub peer_fetches: Vec<P2pPeerFetchSnapshot>,
     #[serde(default)]
     pub pending_dag_fetch_slots: P2pPendingDagFetchSlots,
@@ -27,6 +31,8 @@ pub struct P2pSyncStatusSnapshot {
     pub non_authoritative_broadcast_high_water: usize,
     pub non_authoritative_broadcast_rejected_total: u64,
     pub missing_link_retries: u64,
+    #[serde(default)]
+    pub missing_link_walks: P2pMissingLinkWalkSnapshot,
     pub car_requested_cids: u64,
     pub car_present_cids: u64,
     pub car_served_cids: u64,
@@ -70,6 +76,42 @@ pub struct P2pSyncStatusSnapshot {
     pub pending_dag_tie_reorders: u64,
     #[serde(default)]
     pub pending_dag_peer_occupancy: Vec<P2pPendingPeerOccupancySnapshot>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct P2pFailureRecorderSnapshot {
+    pub lane_depth: Vec<u64>,
+    pub lane_depth_high_water: u64,
+    pub dispatcher_waits_total: u64,
+    pub runs_total: u64,
+    pub run_records_total: u64,
+    pub largest_run: u64,
+    pub failed_runs_total: u64,
+    pub failed_records_total: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct P2pDisconnectGateSnapshot {
+    pub blocked: usize,
+    pub quiet: usize,
+    pub capacity: usize,
+    pub blocked_evicted_total: u64,
+    pub quiet_evicted_total: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct P2pMissingLinkWalkSnapshot {
+    pub completed: u64,
+    pub preempted: u64,
+    pub errors: u64,
+    pub blocks: u64,
+    pub blocks_max: u64,
+    pub pages: u64,
+    pub micros: u64,
+    pub micros_max: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -265,13 +307,18 @@ pub async fn observe_embedded_sync_status(
 mod tests {
 
     use super::{
-        JsonP2pSyncStatusAdapter, P2pInboundClassSnapshot, P2pPeerBacklogSnapshot,
+        JsonP2pSyncStatusAdapter, P2pDisconnectGateSnapshot, P2pFailureRecorderSnapshot,
+        P2pInboundClassSnapshot, P2pMissingLinkWalkSnapshot, P2pPeerBacklogSnapshot,
         P2pPeerFetchSnapshot, P2pPeerSummarySnapshot, P2pPendingPeerOccupancySnapshot,
         P2pPushBacklogSnapshot, P2pPushRetryMarkerSnapshot, P2pRequestDispatchSnapshot,
         P2pSyncStatusAdapter, P2pSyncStatusSnapshot,
     };
 
-    use p2p::sync::{DispatchSnapshot, PeerBacklogSnapshot, PushBacklogSnapshot, SyncStatus};
+    use p2p::sync::{
+        DispatchSnapshot, FailureRecorderSnapshot, MissingLinkWalkSnapshot, PeerBacklogSnapshot,
+        PushBacklogSnapshot, SyncStatus,
+    };
+    use p2p::transport::DisconnectGateSnapshot;
     use p2p::{InboundClassSnapshot, PeerFetchStats, PeerSummary};
     use storage::stores::PushRetryMarkerStats;
 
@@ -341,6 +388,16 @@ mod tests {
                     last_success_at_ms: 700,
                 }],
             },
+            failure_recorder: FailureRecorderSnapshot {
+                lane_depth: vec![1, 0, 2],
+                lane_depth_high_water: 4,
+                dispatcher_waits_total: 1,
+                runs_total: 12,
+                run_records_total: 29,
+                largest_run: 5,
+                failed_runs_total: 1,
+                failed_records_total: 2,
+            },
             broadcast_coalesced_total: 41,
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
@@ -406,6 +463,13 @@ mod tests {
                     oversized_resets: 19,
                 },
             ],
+            disconnect_gate: Some(DisconnectGateSnapshot {
+                blocked: 2,
+                quiet: 1,
+                capacity: 64,
+                blocked_evicted_total: 3,
+                quiet_evicted_total: 4,
+            }),
             pending_dag_fetch_slots: Default::default(),
             peer_fetches: vec![
                 PeerFetchStats {
@@ -441,6 +505,16 @@ mod tests {
             non_authoritative_broadcast_high_water: 8,
             non_authoritative_broadcast_rejected_total: 9,
             missing_link_retries: 23,
+            missing_link_walks: MissingLinkWalkSnapshot {
+                completed: 14,
+                preempted: 2,
+                errors: 1,
+                blocks: 310,
+                blocks_max: 48,
+                pages: 19,
+                micros: 84_000,
+                micros_max: 12_500,
+            },
             car_requested_cids: 24,
             car_present_cids: 25,
             car_served_cids: 26,
@@ -551,6 +625,16 @@ mod tests {
                         last_success_at_ms: 700,
                     }],
                 },
+                failure_recorder: P2pFailureRecorderSnapshot {
+                    lane_depth: vec![1, 0, 2],
+                    lane_depth_high_water: 4,
+                    dispatcher_waits_total: 1,
+                    runs_total: 12,
+                    run_records_total: 29,
+                    largest_run: 5,
+                    failed_runs_total: 1,
+                    failed_records_total: 2,
+                },
                 push_retry_markers: P2pPushRetryMarkerSnapshot {
                     document_markers: 3,
                     collection_markers: 5,
@@ -622,6 +706,13 @@ mod tests {
                         oversized_resets: 19,
                     },
                 ],
+                disconnect_gate: Some(P2pDisconnectGateSnapshot {
+                    blocked: 2,
+                    quiet: 1,
+                    capacity: 64,
+                    blocked_evicted_total: 3,
+                    quiet_evicted_total: 4,
+                }),
                 pending_dag_fetch_slots: Default::default(),
                 peer_fetches: vec![
                     P2pPeerFetchSnapshot {
@@ -657,6 +748,16 @@ mod tests {
                 non_authoritative_broadcast_high_water: 8,
                 non_authoritative_broadcast_rejected_total: 9,
                 missing_link_retries: 23,
+                missing_link_walks: P2pMissingLinkWalkSnapshot {
+                    completed: 14,
+                    preempted: 2,
+                    errors: 1,
+                    blocks: 310,
+                    blocks_max: 48,
+                    pages: 19,
+                    micros: 84_000,
+                    micros_max: 12_500,
+                },
                 car_requested_cids: 24,
                 car_present_cids: 25,
                 car_served_cids: 26,
