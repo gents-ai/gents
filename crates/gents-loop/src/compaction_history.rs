@@ -832,7 +832,7 @@ struct ToolCallInfo {
 pub fn is_read_tool(name: &str) -> bool {
     matches!(
         name,
-        "read_file" | "list_files" | "glob" | "grep" | "read" | "cat" | "search" | "find" | "query"
+        "read_file" | "list_files" | "glob" | "grep" | "read" | "cat" | "search" | "find"
     )
 }
 
@@ -852,6 +852,25 @@ impl From<&ToolCall> for ToolCallInfo {
             .and_then(|value| value.as_str())
             .map(ToOwned::to_owned);
         let name = tool_call.function.name.clone();
+        if name == gents_protocol::tool_names::DB_TOOL_NAME {
+            let argv: Vec<String> = arguments
+                .get("argv")
+                .and_then(|value| value.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(ToOwned::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let read_only = gents_protocol::tool_names::db_is_read_footprint(&argv);
+            return Self {
+                is_read: read_only,
+                is_write: !read_only,
+                name,
+                file_path,
+            };
+        }
         // A dry-run preview writes nothing; credit only the read.
         let dry_run = arguments
             .get("dry_run")
@@ -864,6 +883,48 @@ impl From<&ToolCall> for ToolCallInfo {
             is_write: writes && !dry_run,
             name,
             file_path,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_protocol::message::ToolFunction;
+    use serde_json::json;
+
+    fn db_call(argv: serde_json::Value) -> ToolCallInfo {
+        ToolCallInfo::from(&ToolCall {
+            id: "call-1".into(),
+            call_id: None,
+            function: ToolFunction {
+                name: gents_protocol::tool_names::DB_TOOL_NAME.into(),
+                arguments: json!({"argv": argv}),
+            },
+            raw_arguments: None,
+            signature: None,
+            additional_params: None,
+        })
+    }
+
+    #[test]
+    fn db_tool_calls_classify_by_read_footprint() {
+        for read_argv in [
+            json!(["help"]),
+            json!(["query", "find"]),
+            json!(["schema", "collection", "list"]),
+            json!(["p2p", "status"]),
+        ] {
+            let info = db_call(read_argv.clone());
+            assert!(info.is_read && !info.is_write, "{read_argv}: {info:?}");
+        }
+        for write_argv in [
+            json!(["mutate", "create"]),
+            json!(["schema", "collection", "create"]),
+            json!(["p2p", "pairings", "apply"]),
+        ] {
+            let info = db_call(write_argv.clone());
+            assert!(!info.is_read && info.is_write, "{write_argv}: {info:?}");
         }
     }
 }

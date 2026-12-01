@@ -155,11 +155,7 @@ impl DbTool {
         serde_json::to_string(&payload).map_err(|error| DbError(error.to_string()))
     }
 
-    async fn dispatch_help(
-        &self,
-        args: DbParams,
-        context: &ToolCallEnvelope,
-    ) -> Result<String, DbError> {
+    fn dispatch_help(&self, args: DbParams) -> Result<String, DbError> {
         let dash_help = args
             .argv
             .iter()
@@ -187,19 +183,12 @@ impl DbTool {
 
         match domain {
             "schema" => {
+                let mut words: Vec<String> = rest
+                    .iter()
+                    .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
+                    .cloned()
+                    .collect();
                 if via_domain_prefix {
-                    if let Some(schema) = &self.schema {
-                        let params = extract_schema_params(rest.to_vec(), args.options)?;
-                        return schema
-                            .call_schema(params, context)
-                            .await
-                            .map_err(|error| DbError(error.to_string()));
-                    }
-                    let mut words: Vec<String> = rest
-                        .iter()
-                        .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
-                        .cloned()
-                        .collect();
                     if words.first().is_some_and(|word| word == "help") {
                         words.remove(0);
                     } else {
@@ -208,34 +197,18 @@ impl DbTool {
                         }
                         words.truncate(2);
                     }
-                    if !dash_help && !args.options.is_empty() {
-                        let mut help_argv = vec!["help".to_owned(), "schema".to_owned()];
-                        help_argv.extend(words);
-                        return Err(db_error(
-                            "help accepts argv only; use this call to inspect the topic",
-                            json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
-                        ));
-                    }
-                    return crate::builtin::schema_help::help_page_for_db(
-                        &words,
-                        &self.skill_pointers,
-                    )
-                    .map_err(|error| DbError(error.to_string()));
+                } else if words.get(1).is_some_and(|word| word == "preview") {
+                    words.remove(1);
                 }
                 if !dash_help && !args.options.is_empty() {
                     let mut help_argv = vec!["help".to_owned(), "schema".to_owned()];
-                    help_argv.extend(rest.iter().cloned());
+                    help_argv.extend(words);
                     return Err(db_error(
                         "help accepts argv only; use this call to inspect the topic",
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
                     ));
                 }
-                let cleaned: Vec<String> = rest
-                    .iter()
-                    .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
-                    .cloned()
-                    .collect();
-                crate::builtin::schema_help::help_page_for_db(&cleaned, &self.skill_pointers)
+                crate::builtin::schema_help::help_page_for_db(&words, &self.skill_pointers)
                     .map_err(|error| DbError(error.to_string()))
             }
             "query" => {
@@ -456,7 +429,7 @@ impl Tool for DbTool {
         }
 
         if is_help_argv(&args.argv) {
-            return self.dispatch_help(args, context).await;
+            return self.dispatch_help(args);
         }
 
         let domain = args.argv[0].clone();

@@ -241,7 +241,7 @@ pub fn db_is_read_footprint(argv: &[String]) -> bool {
         Some("query") => true,
         Some("schema") => schema_subcommand_is_read(&argv[1..]),
         Some("p2p") => p2p_subcommand_is_read(&argv[1..]),
-        Some("mutate") | _ => false,
+        _ => false,
     }
 }
 

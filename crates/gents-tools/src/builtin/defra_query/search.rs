@@ -36,7 +36,7 @@ pub(super) fn build_search_query(
     let limit = params.limit.unwrap_or(10);
     ensure!(
         (1..=MAX_LIMIT).contains(&limit),
-        "search limit must be 1–{MAX_LIMIT}; call query with argv:[help,search]"
+        "search limit must be 1–{MAX_LIMIT}; call db with {{\"argv\":[\"help\",\"query\",\"search\"]}}"
     );
     let params = DefraQueryParams {
         limit: Some(limit),
@@ -46,7 +46,7 @@ pub(super) fn build_search_query(
         Ranking::Bm25 => keyword_query(&params, scope, observed, options)?,
         Ranking::Similarity => vector_query(&params, scope, observed, options)?,
         Ranking::Refused => bail!(
-            "search ranks by text with search_fields or by vector with vector_field; give exactly one. Call query with argv:[help,search]"
+            "search ranks by text with search_fields or by vector with vector_field; give exactly one. Call db with {{\"argv\":[\"help\",\"query\",\"search\"]}}"
         ),
     };
     let selection = query
@@ -80,15 +80,15 @@ fn keyword_query(
         .and_then(Value::as_str)
         .filter(|text| !text.trim().is_empty())
         .context(
-            "options.text must be nonempty search terms; call query with argv:[help,search]",
+            "options.text must be nonempty search terms; call db with {\"argv\":[\"help\",\"query\",\"search\"]}",
         )?;
     let fields: Vec<String> = serde_json::from_value(
         options.get("search_fields").cloned().context(
-            "options.search_fields is required; call query with argv:[fields] to discover names",
+            "options.search_fields is required; call db with {\"argv\":[\"query\",\"fields\"]} to discover names",
         )?,
     )
     .context(
-        "options.search_fields must be an array of field names; call query with argv:[help,search]",
+        "options.search_fields must be an array of field names; call db with {\"argv\":[\"help\",\"query\",\"search\"]}",
     )?;
     let guard = DefraQueryParams {
         fields: fields.clone(),
@@ -98,7 +98,7 @@ fn keyword_query(
     for field in &fields {
         ensure!(visible_fields(&observed.schema, &params.collection).iter()
             .any(|f| f.name == *field && f.named_type() == "String"),
-            "search field {field:?} must be an available String field; call query with argv:[fields]");
+            "search field {field:?} must be an available String field; call db with {{\"argv\":[\"query\",\"fields\"]}}");
     }
     let query = score_first(build_paged_query(params, scope, options.get("order"), 0)?)?;
     let fields = fields
@@ -127,7 +127,7 @@ fn vector_query(
         .get("vector_field")
         .and_then(Value::as_str)
         .context(
-            "options.vector_field must name a numeric list field; call query with argv:[fields]",
+            "options.vector_field must name a numeric list field; call db with {\"argv\":[\"query\",\"fields\"]}",
         )?;
     validate_identifier(field)?;
     let visible = visible_fields(&observed.schema, &params.collection)
@@ -139,7 +139,7 @@ fn vector_query(
                 observed.shape(field),
                 Some(Shape::Value { numeric_list: true })
             ),
-        "vector_field {field:?} must be a numeric list field such as [Float32!]; call query with argv:[fields]"
+        "vector_field {field:?} must be a numeric list field such as [Float32!]; call db with {{\"argv\":[\"query\",\"fields\"]}}"
     );
     let vector = options
         .get("vector")
@@ -150,7 +150,7 @@ fn vector_query(
                     .iter()
                     .all(|value| value.as_f64().is_some_and(f64::is_finite))
         })
-        .context("options.vector must be a nonempty array of numbers; call query with argv:[help,search]")?;
+        .context("options.vector must be a nonempty array of numbers; call db with {\"argv\":[\"help\",\"query\",\"search\"]}")?;
     let query = match options.get("order") {
         Some(order) => score_first(build_paged_query(params, scope, Some(order), 0)?)?,
         None => {

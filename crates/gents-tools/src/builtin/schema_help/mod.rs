@@ -530,7 +530,7 @@ impl SchemaTool {
                             }
                             _ => "collection create installs new schemas or verifies matching schemas",
                         };
-                        return Err(anyhow::Error::from(error).context(guidance).into());
+                        return Err(anyhow::Error::from(error).context(guidance));
                     }
                 }
                 Value::Object(existing)
