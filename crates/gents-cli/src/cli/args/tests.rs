@@ -380,7 +380,6 @@ fn init_parses_repeatable_and_comma_delimited_vera_rpc_urls() {
         "/tmp/anchor.json",
     ]);
     assert!(anchor_only.vera_rpc_urls.is_empty());
-    assert_eq!(anchor_only.vera_rpc_port, None);
     assert_eq!(
         anchor_only.vera_anchor,
         Some(PathBuf::from("/tmp/anchor.json"))
@@ -400,14 +399,13 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
             "--vera-rpc-url",
             "http://minisforum-1:9845?token=secret",
         ][..],
-        // Mutually exclusive with --vera-rpc-port and --identity-only.
+        // Mutually exclusive with --shared and --identity-only.
         &[
             "gents",
             "init",
             "--vera-rpc-url",
             "http://minisforum-1:9845",
-            "--vera-rpc-port",
-            "9845",
+            "--shared",
         ][..],
         &[
             "gents",

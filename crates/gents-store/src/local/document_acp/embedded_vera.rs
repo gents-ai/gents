@@ -171,9 +171,9 @@ pub(super) fn delegation_audience(
 }
 
 impl super::VeraDeploymentAnchor {
-    /// Read the host's locally verified genesis for exporting a follower anchor.
-    /// Both embedded (`Host`) and standalone (`ExternalHost`) hosts may export an
-    /// anchor; followers and solo homes return `Ok(None)`.
+    /// Read the locally verified genesis of the external cluster this device
+    /// bootstrapped the home on, for exporting a follower anchor; other homes
+    /// return `Ok(None)`.
     pub fn from_host(
         node: &defra_node::Node,
         data: &Path,
@@ -186,22 +186,6 @@ impl super::VeraDeploymentAnchor {
             return Ok(None);
         };
         let (account, expected_chain_id, consensus_key, rpc_urls) = match deployment.connection {
-            super::VeraConnection::Host { account, .. } => {
-                let Some(hosted) = node.embedded_vera_trust() else {
-                    return Ok(None);
-                };
-                if deployment.consensus_key != hosted.consensus_key {
-                    return Err(super::DocumentAcpError::DeploymentReplaced {
-                        path: data.join(super::DEPLOYMENT_RECORD),
-                    });
-                }
-                (
-                    account,
-                    hosted.chain_id,
-                    hosted.consensus_key.clone(),
-                    Vec::new(),
-                )
-            }
             super::VeraConnection::ExternalHost {
                 rpc_urls,
                 account,
@@ -237,31 +221,6 @@ impl super::VeraDeploymentAnchor {
                 rpc_urls,
             })
         }))
-    }
-
-    /// Configure the paired device's own signer, worker journal and encrypted
-    /// keyring. The local port terminates a private route to the active device.
-    pub fn configure_follower(
-        &self,
-        builder: defra_node::NodeBuilder,
-        local_port: std::num::NonZeroU16,
-        data: &Path,
-        key: &StoreKey,
-        node: &Arc<dyn NodeIdentity>,
-    ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-        let rpc_url = format!("http://{}:{local_port}", Ipv4Addr::LOCALHOST);
-        configure_external(
-            builder,
-            ExternalVeraTarget {
-                rpc_url: &rpc_url,
-                consensus_key: &self.consensus_key,
-                deployment_id: self.deployment,
-                genesis_id: Some(self.genesis_id),
-            },
-            data,
-            key,
-            node,
-        )
     }
 }
 
@@ -308,32 +267,46 @@ pub(super) enum Keys {
     Held(super::HeldKeys),
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The part the embedded node takes in its home.
+pub(super) enum Role {
+    /// Validates the home with its signing material.
+    Active(Keys),
+    /// Follows the active device it reaches at `active`, from the home's
+    /// genesis `record`.
+    Backup { record: Vec<u8>, active: SocketAddr },
+}
+
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
     node_dir: &Path,
     root: &Path,
-    port: Option<std::num::NonZeroU16>,
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-    keys: Keys,
+    role: Role,
 ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
     let listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let identity = deployment(node.did(), account);
-    let held = match keys {
-        Keys::Deal => identity
-            .deal(listen)
-            .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
-        Keys::Held(held) => held_keys::load(held, key, root)?,
+    let device = match role {
+        Role::Active(keys) => EmbeddedVeraDevice::Active {
+            deployment: Box::new(match keys {
+                Keys::Deal => identity
+                    .deal(listen)
+                    .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
+                Keys::Held(held) => held_keys::load(held, key, root)?,
+            }),
+            switching: None,
+        },
+        Role::Backup { record, active } => EmbeddedVeraDevice::Backup {
+            record,
+            active,
+            switching: None,
+        },
     };
     Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
         deployment: identity,
-        device: EmbeddedVeraDevice::Active {
-            deployment: Box::new(held),
-            switching: None,
-        },
+        device,
         listen,
         dialable: None,
         start_deadline: START_DEADLINE,
@@ -341,7 +314,7 @@ pub(super) fn configure(
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {
             node: Arc::clone(node),
         })),
-        rpc_listen: port.map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port.get()))),
+        rpc_listen: None,
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),

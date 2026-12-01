@@ -10,7 +10,7 @@ use super::{
     validate_consensus_key, VeraNodeStatus, CONSENSUS_KEY_BYTES, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 use crate::local::document_acp::{
-    accepts_deployment, policy_ids_for_connection, record, recorded_connection,
+    policy_ids_for_connection, record, recorded_connection,
     recorded_deployment, Deployment, DocumentAcpError, VeraClusterTrust, VeraConnection,
     VeraDeploymentAnchor,
 };
@@ -250,7 +250,6 @@ fn external_connection_serde_round_trips_and_supports_legacy_single_rpc_url() {
         Some(&["http://minisforum-1:9845".to_owned()][..])
     );
     assert!(legacy_follower.is_external());
-    assert!(legacy_follower.is_follower());
 
     let empty_urls_json = json!({
         "role": "externalhost",
@@ -318,6 +317,7 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
     };
     let deployment = Deployment {
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+        keys: None,
         connection: connection.clone(),
         transport: None,
     };
@@ -344,9 +344,6 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
         gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2()
     );
 
-    // External modes never accept an embedded Vera validator (`hosted = true`).
-    assert!(accepts_deployment(true, false, true));
-    assert!(!accepts_deployment(true, true, true));
 }
 
 #[tokio::test]
