@@ -84,6 +84,7 @@ def decide : Conformance.Family BatchInput BatchOutput where
     , { doc := "foobar", edits := [matchedEdit [(0, 3, "foobar")], matchedEdit [(3, 6, "")]] }
     , { doc := "abcc", edits := [matchedEdit [(0, 2, "abc"), (3, 4, "")]] }
     , { doc := "abcdef", edits := [matchedEdit [(1, 3, "bc")]] }
+    , { doc := "abcdef", edits := [matchedEdit [(0, 3, "X")], matchedEdit [(3, 3, "Y")]] }
     , { doc := "abcdefghij"
       , edits :=
           [ matchedEdit [(0, 2, "X")], matchedEdit [(4, 6, "Y")], matchedEdit [(5, 7, "Z")]

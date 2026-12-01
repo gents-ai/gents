@@ -2474,6 +2474,10 @@ async fn edit_file_batch_applies_disjoint_edits_once() {
     assert_eq!(file, b"a = 10\nb = 2\nc = 30\n");
     assert_eq!(value["replacements_applied"], 2, "{value}");
     assert_eq!(value["edits"].as_array().unwrap().len(), 2, "{value}");
+    assert_eq!(
+        value["diff"],
+        "@@ line 1\n-    1 | a = 1\n+    1 | a = 10\n     2 | b = 2\n-    3 | c = 3\n+    3 | c = 30\n     4 |"
+    );
 }
 
 #[tokio::test]
@@ -2515,6 +2519,35 @@ async fn edit_file_batch_refuses_all_problems_and_writes_nothing() {
     ] {
         assert!(text.contains(needle), "{needle}: {text}");
     }
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_refusal_text_names_every_problem_and_where_edits_collide() {
+    let content = b"a = 1\nb = 2\nc = 3\nd = 4\na = 1 # tail\n";
+    let mut args = edit_args(
+        "a.txt",
+        &[
+            ("b = 9", "b = 90"),
+            ("c = 3", "c = 3"),
+            ("a = 1", "a = 10"),
+            ("d = 4\na = 1 # tail", "d = 40\na = 10 # tail"),
+            ("b = 2", "b = 20"),
+        ],
+    );
+    args.edits[2].replace_all = true;
+    let (output, file) = edit_in("gents-edit-batch-refusal-text", content, args).await;
+    assert_eq!(
+        output.expect_err("refused").to_string(),
+        "edit refused 4 of 5 edits in a.txt; nothing was written.\n\
+         edits[0]: old_text was not found. Closest match (80% similar) at line 2:\n\
+         \x20 your text: b = 9\n\
+         \x20 file has:  b = 2\n\
+         edits[1]: replaces text with identical text.\n\
+         edits[2] and edits[3] overlap at lines 4-5; merge them into one edit or narrow one of them.\n\
+         Resend the whole call with those edits rebuilt from the current content; \
+         next call: read {\"path\":\"a.txt\"}"
+    );
     assert_eq!(file, content);
 }
 

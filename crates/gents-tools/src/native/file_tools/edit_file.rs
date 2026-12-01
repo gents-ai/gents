@@ -6,7 +6,7 @@ use gents_loop::tool::Tool;
 use gents_loop::tool::ToolDefinition;
 use serde::Serialize;
 
-use super::super::args::EditFileArgs;
+use super::super::args::{EditArgs, EditFileArgs};
 use super::super::edit_match::{self, BatchOutcome, EditMatch, EditRequest, MatchMode, Refusal};
 use super::super::shared::{on_blocking, ToolContext, ToolError};
 use super::{
@@ -178,48 +178,17 @@ impl Tool for EditFileTool {
             )
         })?;
         let normalized = edit_match::normalize_content(&raw_text);
-        let matches: Vec<EditMatch> = args
-            .edits
-            .iter()
-            .map(|edit| {
-                let old_text = edit.old_text.replace("\r\n", "\n");
-                let new_text = edit.new_text.replace("\r\n", "\n");
-                let request = EditRequest {
-                    old_text: &old_text,
-                    new_text: &new_text,
-                    replace_all: edit.replace_all,
-                    match_mode,
-                };
-                edit_match::match_edit(&normalized.text, &request)
-            })
-            .collect();
-        let result = match edit_match::decide_batch(&normalized.text, &matches) {
-            BatchOutcome::Applied { result } => result,
-            BatchOutcome::Refused { refusals } => {
-                return Err(guided(
-                    &display,
-                    refusal_reason(&normalized.text, &display, &matches, &refusals),
-                ));
-            }
-        };
-        let mut edits = Vec::new();
-        let mut splices = Vec::new();
-        for edit in &matches {
-            if let EditMatch::Matched {
-                strategy,
-                splices: own,
-            } = edit
-            {
-                edits.push(EditSummary {
-                    strategy: strategy.as_str(),
-                    replacements: own.len(),
-                    first_changed_line: edit_match::first_changed_line(&normalized.text, own),
-                });
-                splices.extend(own);
-            }
-        }
-        let replacements = splices.len();
-        let diff = edit_match::render_diff(&normalized.text, &result, &splices);
+        let requests = args.edits;
+        let content = normalized.text;
+        let shown = display.clone();
+        let Edited {
+            result,
+            edits,
+            replacements,
+            diff,
+        } = on_blocking(move || Ok(edit_batch(&content, &requests, match_mode, &shown)))
+            .await?
+            .map_err(|reason| guided(&display, reason))?;
         let post_text = edit_match::restore_content(&result, normalized.ending, normalized.had_bom);
         let post_edit_hash = content_hash(post_text.as_bytes());
         let mut edit_note = None;
@@ -342,6 +311,64 @@ struct EditSummary {
     first_changed_line: usize,
 }
 
+struct Edited {
+    result: String,
+    edits: Vec<EditSummary>,
+    replacements: usize,
+    diff: String,
+}
+
+fn edit_batch(
+    content: &str,
+    requests: &[EditArgs],
+    match_mode: MatchMode,
+    display: &str,
+) -> Result<Edited, String> {
+    let matches: Vec<EditMatch> = requests
+        .iter()
+        .map(|edit| {
+            let old_text = edit.old_text.replace("\r\n", "\n");
+            let new_text = edit.new_text.replace("\r\n", "\n");
+            let request = EditRequest {
+                old_text: &old_text,
+                new_text: &new_text,
+                replace_all: edit.replace_all,
+                match_mode,
+            };
+            edit_match::match_edit(content, &request)
+        })
+        .collect();
+    let result = match edit_match::decide_batch(content, &matches) {
+        BatchOutcome::Applied { result } => result,
+        BatchOutcome::Refused { refusals } => {
+            return Err(refusal_reason(content, display, &matches, &refusals));
+        }
+    };
+    let mut edits = Vec::new();
+    let mut splices = Vec::new();
+    for edit in &matches {
+        if let EditMatch::Matched {
+            strategy,
+            splices: own,
+        } = edit
+        {
+            edits.push(EditSummary {
+                strategy: strategy.as_str(),
+                replacements: own.len(),
+                first_changed_line: edit_match::first_changed_line(content, own),
+            });
+            splices.extend(own);
+        }
+    }
+    let diff = edit_match::render_diff(content, &result, &splices);
+    Ok(Edited {
+        result,
+        edits,
+        replacements: splices.len(),
+        diff,
+    })
+}
+
 fn guided(display: &str, reason: impl Into<String>) -> ToolError {
     anyhow::Error::from(GuidedFailure::new(
         READ_FILE_TOOL_NAME,
@@ -370,13 +397,13 @@ fn refusal_reason(
                 named.extend([first, second]);
                 let _ = write!(
                     details,
-                    "\nedits[{first}] and edits[{second}] overlap{}; merge them into one edit.",
+                    "\nedits[{first}] and edits[{second}] overlap{}; merge them into one edit or narrow one of them.",
                     overlap_location(content, &matches[first], &matches[second])
                 );
             }
             Refusal::Unchanged => {
                 return format!(
-                    "the edits together leave {display} unchanged; nothing was written."
+                    "the edits together leave {display} unchanged; nothing was written"
                 );
             }
         }
@@ -384,9 +411,10 @@ fn refusal_reason(
     named.sort_unstable();
     named.dedup();
     format!(
-        "edit refused {} of {} edits in {display}; nothing was written.{details}\nResend the whole call with those edits rebuilt from the current content",
+        "edit refused {} of {} edit{} in {display}; nothing was written.{details}\nResend the whole call with those edits rebuilt from the current content",
         named.len(),
-        matches.len()
+        matches.len(),
+        if matches.len() != 1 { "s" } else { "" }
     )
 }
 
@@ -431,29 +459,31 @@ fn describe_edit(out: &mut String, edit: &EditMatch) {
 }
 
 fn overlap_location(content: &str, first: &EditMatch, second: &EditMatch) -> String {
-    let span = [first, second]
-        .into_iter()
-        .filter_map(|edit| first_splice_lines(content, edit))
-        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-    match span {
-        Some((from, to)) if from == to => format!(" at line {from}"),
-        Some((from, to)) => format!(" at lines {from}-{to}"),
-        None => String::new(),
-    }
-}
-
-fn first_splice_lines(content: &str, edit: &EditMatch) -> Option<(usize, usize)> {
-    let EditMatch::Matched { splices, .. } = edit else {
-        return None;
+    let (EditMatch::Matched { splices: a, .. }, EditMatch::Matched { splices: b, .. }) =
+        (first, second)
+    else {
+        return String::new();
     };
-    let splice = splices.first()?;
-    let first = 1 + content[..splice.start].matches('\n').count();
-    let covered = &content[splice.start..splice.end];
-    let last = first
-        + covered
+    let Some((x, y)) = a.iter().find_map(|x| {
+        b.iter()
+            .find(|y| edit_match::conflicts(x, y))
+            .map(|y| (x, y))
+    }) else {
+        return String::new();
+    };
+    let start = x.start.min(y.start);
+    let span = &content[start..x.end.max(y.end)];
+    let inner = span.strip_prefix('\n').unwrap_or(span);
+    let from = 1 + content[..start].matches('\n').count() + span.len() - inner.len();
+    let to = from
+        + inner
             .strip_suffix('\n')
-            .unwrap_or(covered)
+            .unwrap_or(inner)
             .matches('\n')
             .count();
-    Some((first, last))
+    if from == to {
+        format!(" at line {from}")
+    } else {
+        format!(" at lines {from}-{to}")
+    }
 }

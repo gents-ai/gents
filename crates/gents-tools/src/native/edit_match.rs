@@ -190,14 +190,18 @@ pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
 
 fn apply(content: &str, mut splices: Vec<&Splice>) -> String {
     splices.sort_by_key(|splice| splice.start);
-    let mut result = content.to_owned();
-    for splice in splices.into_iter().rev() {
-        result.replace_range(splice.start..splice.end, &splice.text);
+    let mut result = String::with_capacity(content.len());
+    let mut at = 0;
+    for splice in splices {
+        result.push_str(&content[at..splice.start]);
+        result.push_str(&splice.text);
+        at = splice.end;
     }
+    result.push_str(&content[at..]);
     result
 }
 
-fn conflicts(a: &Splice, b: &Splice) -> bool {
+pub(crate) fn conflicts(a: &Splice, b: &Splice) -> bool {
     a.start == b.start || (a.start < b.end && b.start < a.end)
 }
 

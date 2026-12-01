@@ -139,11 +139,8 @@ async fn edit_file_live_model_changes_several_places_in_one_request() {
     )
     .await;
 
-    for expected in ["retries = 5", "timeout = 90", "mode = \"fast\""] {
-        assert!(text.contains(expected), "missing {expected}:\n{text}");
-    }
-    assert!(
-        text.contains("name = \"fixture-service\"\n"),
-        "unrelated line untouched:\n{text}"
+    assert_eq!(
+        text,
+        "name = \"fixture-service\"\nretries = 5\ntimeout = 90\nmode = \"fast\"\n"
     );
 }
