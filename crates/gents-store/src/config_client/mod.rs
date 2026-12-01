@@ -571,7 +571,17 @@ impl GraphqlEndpoint {
     /// Whether the runtime behind this endpoint decides document access
     /// through an external provider, as its status reported.
     pub fn reports_external_provider(&self) -> bool {
-        self.delegation_audience.get().is_some()
+        self.delegation_audience.has_audience()
+    }
+
+    pub(crate) fn is_vera_backend(&self) -> bool {
+        self.delegation_audience.has_audience()
+            || self
+                .extensions
+                .get::<crate::local::document_acp::BoundPolicyIds>()
+                .is_some_and(|bound| {
+                    bound.ids() != gents_protocol::schemas::HomePolicyIds::node_store()
+                })
     }
 
     /// Whether `authorization` mints a Vera delegation, which lapses within
@@ -579,7 +589,7 @@ impl GraphqlEndpoint {
     pub fn mints_delegations(&self) -> bool {
         self.delegated_authorization.is_none()
             && self.client_signing_capability.is_some()
-            && self.delegation_audience.get().is_some()
+            && self.delegation_audience.has_audience()
     }
 
     pub fn authorization(&self) -> Result<Option<String>> {

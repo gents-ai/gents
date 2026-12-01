@@ -368,7 +368,7 @@ pub fn home_policy_ids(provider: DocumentAcp) -> &'static gents_protocol::schema
     }
 }
 
-pub(crate) struct BoundPolicyIds(pub(super) &'static gents_protocol::schemas::HomePolicyIds);
+pub(crate) struct BoundPolicyIds(pub(crate) &'static gents_protocol::schemas::HomePolicyIds);
 
 impl BoundPolicyIds {
     pub(crate) fn ids(&self) -> &'static gents_protocol::schemas::HomePolicyIds {

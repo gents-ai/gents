@@ -79,6 +79,17 @@ impl HeldAudienceCell {
             .clone()
     }
 
+    /// Whether a non-empty delegation audience is currently recorded, without
+    /// cloning it.
+    pub(super) fn has_audience(&self) -> bool {
+        self.0
+            .record
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .audience
+            .is_some()
+    }
+
     /// What the endpoint mints a delegation at now: its home's clock as it
     /// read it, and its device's clock.
     pub(super) fn minting_clock(&self) -> (Option<HomeClock>, u64) {

@@ -101,7 +101,7 @@ pub(super) enum Authority {
 pub(in crate::config_client) struct StagedRelation {
     pub(in crate::config_client) collection: &'static str,
     pub(in crate::config_client) doc_id: String,
-    relation: &'static str,
+    pub(in crate::config_client) relation: &'static str,
     target: String,
     authority: Authority,
 }
