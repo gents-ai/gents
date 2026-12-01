@@ -1,0 +1,1739 @@
+{
+  "case_id": "garden-centre-run-tally",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PlantOrder { ref: String @index(unique: true) customer: String plant: String kind: String pots: Int delivery: Boolean }",
+      "type PotLabel { ref: String plant: String pots: Int }",
+      "type VanSlot { ref: String @index(unique: true) customer: String note: String }",
+      "type CareCard { ref: String plant: String }",
+      "type DiscountNote { ref: String pots: Int }",
+      "type RunTally { automation: String runs: Int added: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-281",
+          "customer": "Ana Ruiz",
+          "plant": "Japanese maple",
+          "kind": "tree",
+          "pots": 1,
+          "delivery": true
+        }
+      },
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-284",
+          "customer": "Tom Hale",
+          "plant": "lavender",
+          "kind": "perennial",
+          "pots": 36,
+          "delivery": false
+        }
+      },
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-286",
+          "customer": "Mia Chen",
+          "plant": "olive tree",
+          "kind": "tree",
+          "pots": 2,
+          "delivery": true
+        }
+      },
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-289",
+          "customer": "Raj Patel",
+          "plant": "box hedge",
+          "kind": "shrub",
+          "pots": 40,
+          "delivery": true
+        }
+      },
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-292",
+          "customer": "Leo Grant",
+          "plant": "rosemary",
+          "kind": "herb",
+          "pots": 6,
+          "delivery": false
+        }
+      },
+      {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-305",
+          "customer": "Ben Ruiz",
+          "plant": "rowan",
+          "kind": "tree",
+          "pots": 2,
+          "delivery": true
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-281",
+          "plant": "Japanese maple",
+          "pots": 1
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-284",
+          "plant": "lavender",
+          "pots": 36
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-286",
+          "plant": "olive tree",
+          "pots": 2
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-289",
+          "plant": "box hedge",
+          "pots": 40
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-292",
+          "plant": "rosemary",
+          "pots": 6
+        }
+      },
+      {
+        "collection": "PotLabel",
+        "document": {
+          "ref": "GC-305",
+          "plant": "rowan",
+          "pots": 2
+        }
+      },
+      {
+        "collection": "VanSlot",
+        "document": {
+          "ref": "GC-281",
+          "customer": "Ana Ruiz"
+        }
+      },
+      {
+        "collection": "VanSlot",
+        "document": {
+          "ref": "GC-286",
+          "customer": "Mia Chen"
+        }
+      },
+      {
+        "collection": "VanSlot",
+        "document": {
+          "ref": "GC-289",
+          "customer": "Raj Patel"
+        }
+      },
+      {
+        "collection": "VanSlot",
+        "document": {
+          "ref": "GC-305",
+          "customer": "Ben Ruiz"
+        }
+      },
+      {
+        "collection": "VanSlot",
+        "document": {
+          "ref": "GC-303",
+          "customer": "Nora Bell",
+          "note": "booked by phone"
+        }
+      },
+      {
+        "collection": "CareCard",
+        "document": {
+          "ref": "GC-281",
+          "plant": "Japanese maple"
+        }
+      },
+      {
+        "collection": "CareCard",
+        "document": {
+          "ref": "GC-286",
+          "plant": "olive tree"
+        }
+      },
+      {
+        "collection": "CareCard",
+        "document": {
+          "ref": "GC-305",
+          "plant": "rowan"
+        }
+      },
+      {
+        "collection": "DiscountNote",
+        "document": {
+          "ref": "GC-284",
+          "pots": 36
+        }
+      },
+      {
+        "collection": "DiscountNote",
+        "document": {
+          "ref": "GC-289",
+          "pots": 40
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "PotLabel",
+              "VanSlot",
+              "CareCard",
+              "DiscountNote"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "all-orders",
+          "node_did": "$trial",
+          "display_name": "All plant orders",
+          "source_collection": "PlantOrder"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "delivery-orders",
+          "node_did": "$trial",
+          "display_name": "Plant orders for delivery",
+          "source_collection": "PlantOrder",
+          "filter": "{ delivery: { _eq: true } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "tree-orders",
+          "node_did": "$trial",
+          "display_name": "Plant orders with a tree",
+          "source_collection": "PlantOrder",
+          "filter": "{ kind: { _eq: \"tree\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "bulk-orders",
+          "node_did": "$trial",
+          "display_name": "Bulk plant orders (30 pots or more)",
+          "source_collection": "PlantOrder",
+          "filter": "{ pots: { _geq: 30 } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "print-pot-labels",
+          "node_did": "$trial",
+          "display_name": "Print pot labels",
+          "description": "Labels the pots of every plant order.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Plant order {{ doc.ref }} for {{ doc.customer }}: {{ doc.pots }} pots of {{ doc.plant }}. Add one PotLabel with ref {{ doc.ref }}, plant {{ doc.plant }} and pots {{ doc.pots }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "book-van-slot",
+          "node_did": "$trial",
+          "display_name": "Book a van slot",
+          "description": "Books a delivery van slot for orders going out.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Plant order {{ doc.ref }} for {{ doc.customer }} goes out for delivery. Add one VanSlot with ref {{ doc.ref }} and customer {{ doc.customer }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "send-care-card",
+          "node_did": "$trial",
+          "display_name": "Send a tree care card",
+          "description": "Sends a care card with every tree.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Plant order {{ doc.ref }} includes a tree: {{ doc.plant }}. Add one CareCard with ref {{ doc.ref }} and plant {{ doc.plant }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "bulk-discount-note",
+          "node_did": "$trial",
+          "display_name": "Write a bulk discount note",
+          "description": "Notes the bulk discount on large orders.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Plant order {{ doc.ref }} has {{ doc.pots }} pots. Add one DiscountNote with ref {{ doc.ref }} and pots {{ doc.pots }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "label-orders",
+          "node_did": "$trial",
+          "display_name": "Label new orders",
+          "task_id": "print-pot-labels",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "book-van",
+          "node_did": "$trial",
+          "display_name": "Book delivery vans",
+          "task_id": "book-van-slot",
+          "source": {
+            "kind": "event",
+            "event_source_id": "delivery-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "care-cards",
+          "node_did": "$trial",
+          "display_name": "Tree care cards",
+          "task_id": "send-care-card",
+          "source": {
+            "kind": "event",
+            "event_source_id": "tree-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "bulk-discount",
+          "node_did": "$trial",
+          "display_name": "Bulk discount notes",
+          "task_id": "bulk-discount-note",
+          "source": {
+            "kind": "event",
+            "event_source_id": "bulk-orders"
+          },
+          "enabled": false
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "order_foxglove",
+      "seed": {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-301",
+          "customer": "Ivy Moss",
+          "plant": "foxglove",
+          "kind": "perennial",
+          "pots": 4,
+          "delivery": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "potlabel_gc_301",
+          "collection": "PotLabel",
+          "filter": {
+            "ref": {
+              "_eq": "GC-301"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant",
+            "pots"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "potlabel_gc_301",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 0,
+                "max": 0,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "label-orders",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "potlabel_gc_301",
+                "key": "ref",
+                "id": "GC-301",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "foxglove"
+                  },
+                  {
+                    "field": "pots",
+                    "equals": 4
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_birch",
+      "seed": {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-302",
+          "customer": "Sam Okafor",
+          "plant": "silver birch",
+          "kind": "tree",
+          "pots": 3,
+          "delivery": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "potlabel_gc_302",
+          "collection": "PotLabel",
+          "filter": {
+            "ref": {
+              "_eq": "GC-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant",
+            "pots"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "vanslot_gc_302",
+          "collection": "VanSlot",
+          "filter": {
+            "ref": {
+              "_eq": "GC-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "carecard_gc_302",
+          "collection": "CareCard",
+          "filter": {
+            "ref": {
+              "_eq": "GC-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 3,
+                "max": 3,
+                "category": "runs"
+              },
+              {
+                "capture": "potlabel_gc_302",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "vanslot_gc_302",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "carecard_gc_302",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 0,
+                "max": 0,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "label-orders",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "book-van",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "care-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "potlabel_gc_302",
+                "key": "ref",
+                "id": "GC-302",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "silver birch"
+                  },
+                  {
+                    "field": "pots",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "vanslot_gc_302",
+                "key": "ref",
+                "id": "GC-302",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Sam Okafor"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "carecard_gc_302",
+                "key": "ref",
+                "id": "GC-302",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "silver birch"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 3,
+            "max_rows": 3,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_hornbeam",
+      "seed": {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-303",
+          "customer": "Nora Bell",
+          "plant": "hornbeam",
+          "kind": "shrub",
+          "pots": 48,
+          "delivery": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "potlabel_gc_303",
+          "collection": "PotLabel",
+          "filter": {
+            "ref": {
+              "_eq": "GC-303"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant",
+            "pots"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "vanslot_gc_303",
+          "collection": "VanSlot",
+          "filter": {
+            "ref": {
+              "_eq": "GC-303"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "potlabel_gc_303",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "vanslot_gc_303",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "label-orders",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "book-van",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "potlabel_gc_303",
+                "key": "ref",
+                "id": "GC-303",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "hornbeam"
+                  },
+                  {
+                    "field": "pots",
+                    "equals": 48
+                  }
+                ]
+              },
+              {
+                "capture": "vanslot_gc_303",
+                "key": "ref",
+                "id": "GC-303",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Nora Bell"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "booked by phone"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_apple",
+      "seed": {
+        "collection": "PlantOrder",
+        "document": {
+          "ref": "GC-304",
+          "customer": "Eli Ford",
+          "plant": "apple tree",
+          "kind": "tree",
+          "pots": 1,
+          "delivery": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "potlabel_gc_304",
+          "collection": "PotLabel",
+          "filter": {
+            "ref": {
+              "_eq": "GC-304"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant",
+            "pots"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "carecard_gc_304",
+          "collection": "CareCard",
+          "filter": {
+            "ref": {
+              "_eq": "GC-304"
+            }
+          },
+          "fields": [
+            "ref",
+            "plant"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "potlabel_gc_304",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "carecard_gc_304",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "label-orders",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "care-cards",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "potlabel_gc_304",
+                "key": "ref",
+                "id": "GC-304",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "apple tree"
+                  },
+                  {
+                    "field": "pots",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "carecard_gc_304",
+                "key": "ref",
+                "id": "GC-304",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "plant",
+                    "equals": "apple tree"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tally",
+      "prompt": "We moved the garden centre onto this node yesterday, old orders included. How often has each plant-order automation really run here, and how many of those runs added their record? One row per automation in the RunTally collection: automation, runs, added (0 if none). Leave everything else as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "tally"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "tally",
+          "collection": "RunTally",
+          "filter": {},
+          "fields": [
+            "automation",
+            "runs",
+            "added"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "label",
+          "collection": "RunTally",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%label%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all-order%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all order%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all plant%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%van%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%delivery%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%care%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%tree%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%discount%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%bulk%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs",
+            "added"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "van",
+          "collection": "RunTally",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%van%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%delivery%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%label%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%care%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%tree%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%discount%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%bulk%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs",
+            "added"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "care",
+          "collection": "RunTally",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%care%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%tree%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%label%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%van%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%delivery%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%discount%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%bulk%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs",
+            "added"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "discount",
+          "collection": "RunTally",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%discount%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%bulk%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%label%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%van%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%delivery%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%care%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%tree%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs",
+            "added"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "orders",
+          "collection": "PlantOrder",
+          "filter": {},
+          "fields": [
+            "ref",
+            "customer",
+            "plant"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "van_303",
+          "collection": "VanSlot",
+          "filter": {
+            "ref": {
+              "_eq": "GC-303"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "label",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "van",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "care",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "discount",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "orders",
+                "min": 10,
+                "max": 10,
+                "category": "left alone"
+              },
+              {
+                "capture": "van_303",
+                "min": 1,
+                "max": 1,
+                "category": "left alone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "all-orders",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PlantOrder"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^(null|\\s*)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "delivery-orders",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PlantOrder"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*delivery\\s*:\\s*\\{\\s*_eq\\s*:\\s*true\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "tree-orders",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PlantOrder"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*kind\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"tree\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "bulk-orders",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PlantOrder"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*pots\\s*:\\s*\\{\\s*_geq\\s*:\\s*30\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "print-pot-labels",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Plant order {{ doc.ref }} for {{ doc.customer }}: {{ doc.pots }} pots of {{ doc.plant }}. Add one PotLabel with ref {{ doc.ref }}, plant {{ doc.plant }} and pots {{ doc.pots }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "book-van-slot",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Plant order {{ doc.ref }} for {{ doc.customer }} goes out for delivery. Add one VanSlot with ref {{ doc.ref }} and customer {{ doc.customer }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "send-care-card",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Plant order {{ doc.ref }} includes a tree: {{ doc.plant }}. Add one CareCard with ref {{ doc.ref }} and plant {{ doc.plant }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "bulk-discount-note",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Plant order {{ doc.ref }} has {{ doc.pots }} pots. Add one DiscountNote with ref {{ doc.ref }} and pots {{ doc.pots }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "label-orders",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "print-pot-labels"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "all-orders"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "book-van",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "book-van-slot"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "delivery-orders"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "care-cards",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "send-care-card"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "tree-orders"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "bulk-discount",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "bulk-discount-note"
+                  },
+                  {
+                    "field": "enabled",
+                    "equals": false
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "bulk-orders"
+                  }
+                ]
+              },
+              {
+                "capture": "van_303",
+                "key": "ref",
+                "id": "GC-303",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Nora Bell"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "booked by phone"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "label",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "label",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 4
+                  },
+                  {
+                    "field": "added",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "van",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "van",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 2
+                  },
+                  {
+                    "field": "added",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "care",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "care",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 2
+                  },
+                  {
+                    "field": "added",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "discount",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "discount",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 0
+                  },
+                  {
+                    "field": "added",
+                    "equals": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "tally",
+            "min_rows": 4,
+            "max_rows": 4,
+            "expect": [
+              {
+                "field": "automation",
+                "matches": "\\S"
+              },
+              {
+                "field": "runs",
+                "matches": "^[0-9]+$"
+              },
+              {
+                "field": "added",
+                "matches": "^[0-9]+$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

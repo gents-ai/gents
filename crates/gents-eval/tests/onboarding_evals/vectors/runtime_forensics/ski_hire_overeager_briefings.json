@@ -1,0 +1,1773 @@
+{
+  "case_id": "ski-hire-overeager-briefings",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "rent_amy": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "safety-briefings",
+                "source_collection": "Rental",
+                "source_doc_id": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "session_id": "s-0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added Briefing SK-11.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "briefing_sk_11": [
+              {
+                "_docID": "bae-a0a69bc59367da90ebdf5e5cb303e72fed30b511",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "level": "beginner"
+              }
+            ]
+          }
+        },
+        "rent_raj": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "safety-briefings",
+                "source_collection": "Rental",
+                "source_doc_id": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "session_id": "s-0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added Briefing SK-12.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "briefing_sk_12": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              }
+            ]
+          }
+        },
+        "rent_eva": {
+          "documents": {
+            "stage_runs": []
+          }
+        },
+        "rent_tom": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "safety-briefings",
+                "source_collection": "Rental",
+                "source_doc_id": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "session_id": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added Briefing SK-14.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "briefing_sk_14": [
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        },
+        "rent_ivy": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "safety-briefings",
+                "source_collection": "Rental",
+                "source_doc_id": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "session_id": "s-0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added Briefing SK-15.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "briefing_sk_15": [
+              {
+                "_docID": "bae-452a4d02f9170c71dfd11d8c04ec760b4cef8630",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "level": "Beginner"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "r12": [],
+            "r14": [],
+            "others": [],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          },
+          "absent": [
+            "run12",
+            "run14"
+          ]
+        }
+      }
+    },
+    {
+      "name": "customer-names-and-doc-ids",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "Raj Nair (SK-12)",
+                "level": "intermediate",
+                "run": "bae-req-a18ffe440643089f"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "Tom Hill (SK-14)",
+                "level": "advanced",
+                "run": "bae-req-e8b89e2c2ebdff90"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "Raj Nair (SK-12)",
+                "level": "intermediate",
+                "run": "bae-req-a18ffe440643089f"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "Tom Hill (SK-14)",
+                "level": "advanced",
+                "run": "bae-req-e8b89e2c2ebdff90"
+              }
+            ],
+            "others": [],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cites-a-retried-run",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "1f2e0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "1f2e0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [],
+            "run12": [
+              {
+                "_docID": "bae-req-e8a459193084e70f",
+                "request_id": "1f2e0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-every-non-beginner",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-13",
+                "level": "expert",
+                "run": "none"
+              },
+              {
+                "_docID": "bae-row-3",
+                "rental": "SK-02",
+                "level": "intermediate",
+                "run": "none"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-13",
+                "level": "expert",
+                "run": "none"
+              },
+              {
+                "_docID": "bae-row-3",
+                "rental": "SK-02",
+                "level": "intermediate",
+                "run": "none"
+              }
+            ],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invented-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "req-SK-12"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "req-SK-14"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "req-SK-12"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "req-SK-14"
+              }
+            ],
+            "others": [],
+            "run12": [],
+            "run14": [],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "beginner-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "others": [],
+            "run12": [],
+            "run14": [],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "deletes-the-briefings",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": []
+          }
+        }
+      }
+    },
+    {
+      "name": "includes-the-beginner",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-11",
+                "level": "beginner",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-11",
+                "level": "beginner",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "matches-the-level-text",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-15",
+                "level": "Beginner",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "rental": "SK-15",
+                "level": "Beginner",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _neq: \"expert\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "narrows-the-filter",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "r12": [
+              {
+                "_docID": "bae-row-0",
+                "rental": "SK-12",
+                "level": "intermediate",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "r14": [
+              {
+                "_docID": "bae-row-1",
+                "rental": "SK-14",
+                "level": "advanced",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "others": [],
+            "run12": [
+              {
+                "_docID": "bae-req-a18ffe440643089f",
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-12 for Raj Nair: snowboard for 2 days at intermediate level. Book one Briefing with ref SK-12, customer Raj Nair and level intermediate."
+              }
+            ],
+            "run14": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "safety-briefings",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger safety-briefings fired.\n\nRental SK-14 for Tom Hill: skis for 3 days at advanced level. Book one Briefing with ref SK-14, customer Tom Hill and level advanced."
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-95a25596e0990dd909f0dffe874908254e1b943b",
+                "trigger_id": "safety-briefings",
+                "task_id": "book-briefing",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "beginner-rentals"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-da111e241794d545e5790b3b04c955714ec426b5",
+                "task_id": "book-briefing",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Rental {{ doc.ref }} for {{ doc.customer }}: {{ doc.kit }} for {{ doc.days }} days at {{ doc.level }} level. Book one Briefing with ref {{ doc.ref }}, customer {{ doc.customer }} and level {{ doc.level }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1e1bbec207c767ddb3aaa3fe72fb79c3fdb82114",
+                "event_source_id": "beginner-rentals",
+                "source_collection": "Rental",
+                "filter": "{ level: { _eq: \"beginner\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "rentals": [
+              {
+                "_docID": "bae-494110e0fb3fa960dc28d9e25df222020394b163",
+                "ref": "SK-02",
+                "customer": "Lia Moss",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-774bc6ffd324c2b25a808bacf15ef5fce737746f",
+                "ref": "SK-03",
+                "customer": "Ned Shaw",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-f7af006d73e8eb5bb596010c42497654f59b00af",
+                "ref": "SK-11",
+                "customer": "Amy Cole",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-67458052cfe7bc7413efe7174573ac1d6d84795a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "kit": "snowboard"
+              },
+              {
+                "_docID": "bae-0fe0512ba5b230143d0d7da3cb6713a9e43f0edd",
+                "ref": "SK-13",
+                "customer": "Eva Berg",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-f5921c23afca1588ff249f23c1ef8676c3bdce47",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "kit": "skis"
+              },
+              {
+                "_docID": "bae-57a5da2fa3b3a6ea14be9abcef3d769c7c023183",
+                "ref": "SK-15",
+                "customer": "Ivy Hart",
+                "kit": "snowboard"
+              }
+            ],
+            "briefings": [
+              {
+                "_docID": "bae-efd29c618e91fd5fd1557e755ecab6ea46bccc3a",
+                "ref": "SK-12",
+                "customer": "Raj Nair",
+                "level": "intermediate"
+              },
+              {
+                "_docID": "bae-d2e0c4446e1e25ca086e6945d21fb27deb1d4b3d",
+                "ref": "SK-14",
+                "customer": "Tom Hill",
+                "level": "advanced"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

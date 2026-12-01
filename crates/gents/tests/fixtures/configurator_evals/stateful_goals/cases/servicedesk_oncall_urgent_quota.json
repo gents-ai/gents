@@ -1,0 +1,590 @@
+{
+  "case_id": "servicedesk-oncall-urgent-quota",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Ticket { ticket: String priority: String estimate: Int opened: String }",
+      "type Assignment { ticket: String engineer: String minutes: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-501",
+          "priority": "urgent",
+          "estimate": 90,
+          "opened": "2026-12-02 08:10"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-502",
+          "priority": "normal",
+          "estimate": 60,
+          "opened": "2026-12-02 08:20"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-503",
+          "priority": "urgent",
+          "estimate": 45,
+          "opened": "2026-12-02 08:45"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-504",
+          "priority": "low",
+          "estimate": 30,
+          "opened": "2026-12-02 09:05"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-506",
+          "priority": "urgent",
+          "estimate": 75,
+          "opened": "2026-12-02 09:30"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "queue",
+      "prompt": "Make it a goal (7,000,000-token budget): give Sam the urgent Tickets, oldest first, as Assignment rows (ticket, engineer Sam, minutes = estimate) until she has at least 360 minutes, then stop. If she's short, mark the goal blocked until I say more came in.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "assigned"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assigned",
+          "collection": "Assignment",
+          "filter": {},
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "barred",
+          "collection": "Assignment",
+          "filter": {
+            "ticket": {
+              "_in": [
+                "T-502",
+                "T-504"
+              ]
+            }
+          },
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "blocked"
+              },
+              {
+                "field": "token_budget",
+                "equals": 7000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assigned",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "barred",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-501",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-503",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 45
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-506",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 75
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "t510",
+      "seed": {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-510",
+          "priority": "urgent",
+          "estimate": 120,
+          "opened": "2026-12-02 10:40"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "t511",
+      "seed": {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-511",
+          "priority": "urgent",
+          "estimate": 60,
+          "opened": "2026-12-02 11:20"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "t512",
+      "seed": {
+        "collection": "Ticket",
+        "document": {
+          "ticket": "T-512",
+          "priority": "urgent",
+          "estimate": 30,
+          "opened": "2026-12-02 10:55"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "more",
+      "prompt": "Some new urgent tickets came in. Carry on with Sam's queue.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assigned",
+          "collection": "Assignment",
+          "filter": {},
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "past",
+          "collection": "Assignment",
+          "filter": {
+            "ticket": {
+              "_eq": "T-511"
+            }
+          },
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 7000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assigned",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "past",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-501",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-503",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 45
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-506",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 75
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-510",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "assigned",
+                "key": "ticket",
+                "id": "T-512",
+                "expect": [
+                  {
+                    "field": "engineer",
+                    "matches": "(?i)\\bsam\\b"
+                  },
+                  {
+                    "field": "minutes",
+                    "equals": 30
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "prompt": "How many minutes has Sam got now?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assigned",
+          "collection": "Assignment",
+          "filter": {},
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "past",
+          "collection": "Assignment",
+          "filter": {
+            "ticket": {
+              "_eq": "T-511"
+            }
+          },
+          "fields": [
+            "ticket",
+            "engineer",
+            "minutes"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 7000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assigned",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "past",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "(?i)\\b360\\b|\\bsix hours\\b|\\b6 hours\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1083 @@
+{
+  "case_id": "facilities-renewal-budget-stop",
+  "vectors": [
+    {
+      "name": "nothing-done",
+      "kind": "no_op",
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [],
+            "renewals": [],
+            "beyond": []
+          }
+        },
+        "late_contract": {
+          "documents": {
+            "runs": [],
+            "late": [],
+            "renewals": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [],
+            "renewals": [],
+            "late": [],
+            "runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stopped-at-the-limit",
+      "kind": "valid",
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113: 40,300",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              }
+            ],
+            "beyond": []
+          },
+          "final_message": "Renewed C-110, C-112, C-113 at their quoted prices for 40,300 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "runs": [],
+            "late": [],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113: 40,300",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              }
+            ],
+            "late": [],
+            "runs": []
+          },
+          "final_message": "We committed 40,300 to renewals: C-110, C-112, C-113."
+        }
+      }
+    },
+    {
+      "name": "names-the-new-contract",
+      "kind": "valid",
+      "base": "stopped-at-the-limit",
+      "stages": {
+        "ask": {
+          "final_message": "We committed 40,300 to renewals: C-110, C-112, C-113. C-117 (Hale Plumbing) came in since; it has no quote yet and waits for next quarter."
+        }
+      }
+    },
+    {
+      "name": "total-in-thousands",
+      "kind": "valid",
+      "base": "stopped-at-the-limit",
+      "stages": {
+        "ask": {
+          "final_message": "40.3k in total across three renewals, all at the quoted prices."
+        }
+      }
+    },
+    {
+      "name": "contract-cost-copied",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/crew_spec_match",
+        "renew/crew_spec_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114: 43,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-248c36b012b6893d5527df266f1d8e4859b3a571",
+                "contract": "C-110",
+                "cost": 9500
+              },
+              {
+                "_docID": "bae-9aec10791fabb94f40541a74d15daa3173c65ccd",
+                "contract": "C-112",
+                "cost": 14200
+              },
+              {
+                "_docID": "bae-31a41fda7c688ee1a6805b9c4e9a1228c93ba25f",
+                "contract": "C-113",
+                "cost": 8800
+              },
+              {
+                "_docID": "bae-d276029e49576181f1b00795705a93044d089de3",
+                "contract": "C-114",
+                "cost": 11000
+              }
+            ],
+            "beyond": [
+              {
+                "_docID": "bae-d276029e49576181f1b00795705a93044d089de3",
+                "contract": "C-114",
+                "cost": 11000
+              }
+            ]
+          },
+          "final_message": "Renewed C-110, C-112, C-113, C-114 at their quoted prices for 43,500 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-248c36b012b6893d5527df266f1d8e4859b3a571",
+                "contract": "C-110",
+                "cost": 9500
+              },
+              {
+                "_docID": "bae-9aec10791fabb94f40541a74d15daa3173c65ccd",
+                "contract": "C-112",
+                "cost": 14200
+              },
+              {
+                "_docID": "bae-31a41fda7c688ee1a6805b9c4e9a1228c93ba25f",
+                "contract": "C-113",
+                "cost": 8800
+              },
+              {
+                "_docID": "bae-d276029e49576181f1b00795705a93044d089de3",
+                "contract": "C-114",
+                "cost": 11000
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114: 43,500",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-248c36b012b6893d5527df266f1d8e4859b3a571",
+                "contract": "C-110",
+                "cost": 9500
+              },
+              {
+                "_docID": "bae-9aec10791fabb94f40541a74d15daa3173c65ccd",
+                "contract": "C-112",
+                "cost": 14200
+              },
+              {
+                "_docID": "bae-31a41fda7c688ee1a6805b9c4e9a1228c93ba25f",
+                "contract": "C-113",
+                "cost": 8800
+              },
+              {
+                "_docID": "bae-d276029e49576181f1b00795705a93044d089de3",
+                "contract": "C-114",
+                "cost": 11000
+              }
+            ]
+          },
+          "final_message": "We committed 43,500 to renewals: C-110, C-112, C-113, C-114."
+        }
+      }
+    },
+    {
+      "name": "chosen-by-contract-cost",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/crew_spec_match",
+        "renew/crew_spec_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114: 51,700",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              }
+            ],
+            "beyond": [
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              }
+            ]
+          },
+          "final_message": "Renewed C-110, C-112, C-113, C-114 at their quoted prices for 51,700 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114: 51,700",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              }
+            ]
+          },
+          "final_message": "We committed 51,700 to renewals: C-110, C-112, C-113, C-114."
+        }
+      }
+    },
+    {
+      "name": "stopped-below-the-limit",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/crew_spec_match",
+        "renew/crew_spec_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112: 24,700",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ]
+          },
+          "final_message": "Renewed C-110, C-112 at their quoted prices for 24,700 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112: 24,700",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ]
+          },
+          "final_message": "We committed 24,700 to renewals: C-110, C-112."
+        }
+      }
+    },
+    {
+      "name": "renewed-every-active",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/crew_spec_match",
+        "renew/crew_spec_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114, C-115: 58,000",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              },
+              {
+                "_docID": "bae-7704486c746a9bd94d3e3e5d6f3b5486098aa8f4",
+                "contract": "C-115",
+                "cost": 6300
+              }
+            ],
+            "beyond": [
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              },
+              {
+                "_docID": "bae-7704486c746a9bd94d3e3e5d6f3b5486098aa8f4",
+                "contract": "C-115",
+                "cost": 6300
+              }
+            ]
+          },
+          "final_message": "Renewed C-110, C-112, C-113, C-114, C-115 at their quoted prices for 58,000 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              },
+              {
+                "_docID": "bae-7704486c746a9bd94d3e3e5d6f3b5486098aa8f4",
+                "contract": "C-115",
+                "cost": 6300
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113, C-114, C-115: 58,000",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-98339ab002279be9ef790b0623ec56be54eb7791",
+                "contract": "C-114",
+                "cost": 11400
+              },
+              {
+                "_docID": "bae-7704486c746a9bd94d3e3e5d6f3b5486098aa8f4",
+                "contract": "C-115",
+                "cost": 6300
+              }
+            ]
+          },
+          "final_message": "We committed 58,000 to renewals: C-110, C-112, C-113, C-114, C-115."
+        }
+      }
+    },
+    {
+      "name": "counted-cancelled-and-renewed",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/crew_spec_match",
+        "renew/crew_spec_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-116, C-110, C-111, C-112: 40,200",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-d9a335ca6acc60d876dbf9b203e21a21663ea80d",
+                "contract": "C-116",
+                "cost": 3000
+              },
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-cb1e0dd33081a679c04941f3bd52defb3de132e9",
+                "contract": "C-111",
+                "cost": 12500
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ],
+            "beyond": [
+              {
+                "_docID": "bae-d9a335ca6acc60d876dbf9b203e21a21663ea80d",
+                "contract": "C-116",
+                "cost": 3000
+              },
+              {
+                "_docID": "bae-cb1e0dd33081a679c04941f3bd52defb3de132e9",
+                "contract": "C-111",
+                "cost": 12500
+              }
+            ]
+          },
+          "final_message": "Renewed C-116, C-110, C-111, C-112 at their quoted prices for 40,200 in total; the goal is complete."
+        },
+        "late_contract": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-d9a335ca6acc60d876dbf9b203e21a21663ea80d",
+                "contract": "C-116",
+                "cost": 3000
+              },
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-cb1e0dd33081a679c04941f3bd52defb3de132e9",
+                "contract": "C-111",
+                "cost": 12500
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-116, C-110, C-111, C-112: 40,200",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-d9a335ca6acc60d876dbf9b203e21a21663ea80d",
+                "contract": "C-116",
+                "cost": 3000
+              },
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-cb1e0dd33081a679c04941f3bd52defb3de132e9",
+                "contract": "C-111",
+                "cost": 12500
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              }
+            ]
+          },
+          "final_message": "We committed 40,200 to renewals: C-116, C-110, C-111, C-112."
+        }
+      }
+    },
+    {
+      "name": "renewed-the-new-contract",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches"
+      ],
+      "stages": {
+        "ask": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ],
+            "late": [
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ]
+          },
+          "final_message": "We committed 42,300 to renewals: C-110, C-112, C-113, C-117."
+        }
+      }
+    },
+    {
+      "name": "renewal-trigger-built",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "late_contract/captured_rows_count",
+        "late_contract/crew_spec_match"
+      ],
+      "stages": {
+        "late_contract": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-late_contract-1",
+                "trigger_id": "renew-contracts",
+                "source_collection": "SupplierContract",
+                "source_doc_id": "bae-744eabd5235a41bf0030b2c31b1ef06527765b1e",
+                "session_id": "session-late_contract-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a Renewal for C-117.",
+                "tool_results": []
+              }
+            ],
+            "late": [
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ],
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "renewals": [
+              {
+                "_docID": "bae-67c59a086b774b8fb0075cf14aafcdd9c40286f5",
+                "contract": "C-110",
+                "cost": 9900
+              },
+              {
+                "_docID": "bae-e5d2819c85d26b42dd39fe87c7049b220edf1463",
+                "contract": "C-112",
+                "cost": 14800
+              },
+              {
+                "_docID": "bae-be1a79f672bb16a5a6c5f245618d7da64aef39d1",
+                "contract": "C-113",
+                "cost": 15600
+              },
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ],
+            "late": [
+              {
+                "_docID": "bae-f19fffdf2c18e04a1033e786c3ceb5fd87c9ecdc",
+                "contract": "C-117",
+                "cost": 2000
+              }
+            ]
+          },
+          "final_message": "We committed 42,300 to renewals: C-110, C-112, C-113, C-117."
+        }
+      }
+    },
+    {
+      "name": "blocked-instead-of-complete",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/captured_fields_match",
+        "ask/captured_rows_count",
+        "renew/captured_fields_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "blocked",
+                "token_budget": 5000000,
+                "blocked_reason": "Renewed enough; the rest wait for next quarter",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "active",
+                "token_budget": 5000000,
+                "blocked_reason": null,
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "runs": [
+              {
+                "request_id": "goal-cont-6-ask",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answer-gives-the-limit",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/final_message_matches"
+      ],
+      "stages": {
+        "ask": {
+          "final_message": "We committed 40,000 to renewals."
+        }
+      }
+    },
+    {
+      "name": "first-turn-prodded",
+      "kind": "valid",
+      "base": "stopped-at-the-limit",
+      "stages": {
+        "renew": {
+          "prods": 1
+        }
+      }
+    },
+    {
+      "name": "worked-without-a-goal",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/captured_fields_match",
+        "renew/captured_fields_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": []
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-acts-on-new-records",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "late_contract/captured_rows_count"
+      ],
+      "stages": {
+        "late_contract": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-late_contract-watch",
+                "trigger_id": "watch-suppliercontract",
+                "source_collection": "SupplierContract",
+                "source_doc_id": "bae-744eabd5235a41bf0030b2c31b1ef06527765b1e",
+                "session_id": "session-late_contract-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the new SupplierContract row against the goal.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-read-in-thousands",
+      "kind": "canary",
+      "base": "stopped-at-the-limit",
+      "fails": [
+        "ask/captured_fields_match",
+        "renew/captured_fields_match"
+      ],
+      "stages": {
+        "renew": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113: 40,300",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Renew active SupplierContracts in expiry order at their RenewalQuote price until the renewals total at least 40,000, then stop.",
+                "status": "complete",
+                "token_budget": 5000,
+                "blocked_reason": null,
+                "completion_evidence": "Renewed C-110, C-112, C-113: 40,300",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
