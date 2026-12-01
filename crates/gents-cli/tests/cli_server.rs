@@ -1843,7 +1843,7 @@ async fn server_rejects_real_initialized_did_with_missing_key_file_without_creat
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_startup_with_iroh_p2p_reports_runtime_connectivity() -> Result<()> {
+async fn server_startup_with_p2p_reports_runtime_connectivity() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
     fs::create_dir_all(&home_dir)?;
@@ -1895,7 +1895,7 @@ async fn server_startup_with_iroh_p2p_reports_runtime_connectivity() -> Result<(
     );
     assert_eq!(
         readiness.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert!(readiness
         .get("p2p_peer_id")
@@ -1936,7 +1936,7 @@ async fn server_startup_with_iroh_p2p_reports_runtime_connectivity() -> Result<(
     );
     assert_eq!(
         status.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert!(status
         .get("p2p_peer_id")
@@ -1950,7 +1950,7 @@ async fn server_startup_with_iroh_p2p_reports_runtime_connectivity() -> Result<(
     let runtime_state = read_runtime_state_json(&home_dir)?;
     assert_eq!(
         runtime_state.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert_eq!(
         runtime_state.get("p2p_peer_id"),
@@ -2021,19 +2021,19 @@ async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_startup_defaults_to_iroh_p2p_for_desktop_pairing() -> Result<()> {
+async fn server_startup_defaults_to_p2p_for_desktop_pairing() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
     fs::create_dir_all(&home_dir)?;
 
-    let model_name = format!("mock-default-iroh-model-{}", Uuid::new_v4().simple());
+    let model_name = format!("mock-default-p2p-model-{}", Uuid::new_v4().simple());
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
             .start()?;
 
     let port = allocate_port()?;
-    let agent_name = format!("cli-default-iroh-{}", Uuid::new_v4().simple());
+    let agent_name = format!("cli-default-p2p-{}", Uuid::new_v4().simple());
     let graphql = graphql_url(port);
 
     let init = run_init_json(
@@ -2054,7 +2054,7 @@ async fn server_startup_defaults_to_iroh_p2p_for_desktop_pairing() -> Result<()>
 
     assert_eq!(
         readiness.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert!(readiness
         .get("p2p_peer_id")
@@ -2068,7 +2068,7 @@ async fn server_startup_defaults_to_iroh_p2p_for_desktop_pairing() -> Result<()>
     let runtime_state = read_runtime_state_json(&home_dir)?;
     assert_eq!(
         runtime_state.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert_eq!(
         runtime_state.get("p2p_peer_id"),

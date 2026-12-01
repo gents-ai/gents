@@ -438,7 +438,7 @@ async fn passive_snapshots_keep_the_runtime_identity_locked() {
         home.join("runtime.json"),
         json!({
             "node_name": "Local", "node_did": did, "graphql": graphql,
-            "p2p_transport": "iroh"
+            "p2p_transport": "peer"
         })
         .to_string(),
     )

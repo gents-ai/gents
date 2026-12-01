@@ -7,7 +7,7 @@ use gents_desktop_bridge::client_runtime::ClientRuntime;
 
 use super::agent::LiveAgentDocs;
 
-pub(super) async fn wait_for_runtime_iroh_addr(
+pub(super) async fn wait_for_runtime_p2p_addr(
     p2p: &Arc<dyn P2POperations>,
     label: &str,
 ) -> Result<String> {

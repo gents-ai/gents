@@ -946,7 +946,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(
             super::runtime_state_path(home.path()),
-            r#"{"home":"/Users/someone/.gents","graphql":"http://127.0.0.1:9191/api/v0/graphql","node_name":"Forge","node_did":"did:key:z6Mk","default_agent_id":"bae-1","p2p_transport":"iroh","p2p_peer_id":"peer","p2p_listen_addresses":[],"p2p_admission":{}}"#,
+            r#"{"home":"/Users/someone/.gents","graphql":"http://127.0.0.1:9191/api/v0/graphql","node_name":"Forge","node_did":"did:key:z6Mk","default_agent_id":"bae-1","p2p_transport":"peer","p2p_peer_id":"peer","p2p_listen_addresses":[],"p2p_admission":{}}"#,
         )
         .unwrap();
         assert!(super::read_runtime_state(home.path()).unwrap().is_none());

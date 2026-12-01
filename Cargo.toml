@@ -91,11 +91,10 @@ cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "12190
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 clap = { version = "4", features = ["derive", "env"] }
-# Current DefraDB includes the multiplexed Iroh protocol: upgrade clients and
-# runtimes together. Keep its iterative parent-DAG replay for deep iOS history,
-# retire connections after request timeouts, and let the database own durable
-# replication and recovery. Browsers sync as Iroh peers; DefraDB has no `/sync`
-# endpoint. DefraLevel validates transaction dependencies while allowing
+# Current DefraDB replicates over pinc only, a native transport: upgrade
+# clients and runtimes together. Keep its iterative parent-DAG replay for deep
+# iOS history, retire connections after request timeouts, and let the database
+# own durable replication and recovery. DefraDB has no `/sync` endpoint. DefraLevel validates transaction dependencies while allowing
 # classified document-head merges and disjoint field writes.
 # Branch-head reclamation must commit and head queries must avoid reclaimed
 # tombstone history (defradb.rs#1858, #1861, #1876–#1878; gents#2103).

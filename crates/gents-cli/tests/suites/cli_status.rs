@@ -122,11 +122,11 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
     let output = run_cli_json(&home_dir, &["status"])?;
     assert_eq!(
         output.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert_eq!(
         output.pointer("/p2p/p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("peer")
     );
     assert_eq!(
         output.get("p2p_enabled").and_then(Value::as_bool),
