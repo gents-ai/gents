@@ -338,11 +338,8 @@ pub async fn install_subject_for_tests(
     })
 }
 
-/// The process ceiling of an embedded trial. Bash is capped at
-/// `WorkspaceWrite`, so no grant an agent holds can write outside the trial
-/// root. A contained trial's bash runs unsandboxed, as the Linux Engineer's
-/// does: `WorkspaceWrite` has no enforcer on Linux and would refuse every
-/// command, and the container is the boundary instead.
+/// The native sandbox confines an embedded trial's bash to its workspace.
+/// A contained trial relies on the launcher-provided container boundary.
 fn trial_tool_ceiling(workspace: &Path, host_bash: bool, isolation: Isolation) -> ToolCeiling {
     let mut policy = ToolPolicySurface::ceiling_with_host_modes(
         FileToolMode::ReadWrite,

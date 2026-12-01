@@ -1,13 +1,15 @@
 use super::*;
 use agent::admit;
 use gents_documents::{validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyPlan};
-use gents_documents::{Agent, AgentContext, BashTools, FileTools, HostTools, Tools};
+use gents_documents::{Agent, AgentContext, FileTools, HostTools, Tools};
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::operations::agent::{
     AgentCreateInput, AgentMemoryShare, AgentOmittedCapability, AgentOperationError,
     AgentOperationKind, AgentOutcome, AgentReceipt,
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
+
+use crate::surface::presets::preset_package;
 
 use super::agent_admission::{
     admission_actor, admission_facts, admission_targets, catalog_from_documents, replacement,
@@ -522,24 +524,14 @@ pub(super) async fn agent_apply_in_txn(
                     operation != "clone",
                     AgentOperationError::ClonePresetRefused,
                 )?;
-                let fields = preset_fields(preset).ok_or(AgentOperationError::UnknownPreset)?;
-                let write = preset == crate::surface::presets::PRESET_WRITE;
+                let package = preset_package(preset).ok_or(AgentOperationError::UnknownPreset)?;
                 tools = Some(Tools {
                     host: Some(HostTools {
                         files: Some(FileTools {
-                            mode: gents_documents::FileToolMode::parse(&fields.file_tools_mode)?,
+                            mode: package.file_mode(),
                             ..Default::default()
                         }),
-                        bash: Some(BashTools {
-                            mode: gents_documents::BashMode::parse(&fields.bash_mode)?,
-                            execution_mode: write.then_some(if cfg!(target_os = "macos") {
-                                crate::native::CommandExecutionMode::WorkspaceWrite
-                            } else {
-                                crate::native::CommandExecutionMode::Unrestricted
-                            }),
-                            background_enabled: write,
-                            ..Default::default()
-                        }),
+                        bash: package.host_bash(),
                         ..Default::default()
                     }),
                     ..Default::default()

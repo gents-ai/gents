@@ -68,7 +68,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
-use crate::surface::presets::{builtin_preset_names, preset_fields};
+use crate::surface::presets::builtin_preset_names;
 use crate::surface::SelfConfigToolConfig;
 use defra_node::Node as EmbeddedNode;
 use gents_documents::patch::{SelfConfigPatch, SelfConfigTarget};

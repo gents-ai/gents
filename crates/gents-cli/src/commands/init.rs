@@ -10,14 +10,13 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use gents_documents::apply_desired_state_plan;
 use gents_documents::{
-    default_inference_profile_id_for_agent, load_agent, load_node, BashMode, FileToolMode,
-    InferenceProfile,
+    default_inference_profile_id_for_agent, load_agent, load_node, InferenceProfile,
 };
 use gents_documents::{
     read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
 };
 use gents_documents::{
-    Agent, AgentContext, AgentTargetDocument, AgentTools, BackendAuth, BashTools, BuiltInTools,
+    Agent, AgentContext, AgentTargetDocument, AgentTools, BackendAuth, BuiltInTools,
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
     InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
 };
@@ -28,7 +27,7 @@ use gents_store::{
     identity::NodeIdentity,
 };
 use gents_tools::builtin::self_config::engineer_self_config;
-use gents_tools::native::CommandExecutionMode;
+use gents_tools::surface::presets::HostPackage;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -72,7 +71,10 @@ Work like a strong command-line operator:
 - summarize exactly what changed and why
 - avoid broad or risky operations unless the user clearly wants them
 
-You have write-capable local tools. When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
+You have write-capable local tools."#;
+
+const STANDARD_FILE_WRITE_GUIDANCE: &str = "When the user asks you to make a change, read the relevant state first, make the smallest effective file edit, and report the concrete outcome.";
+const STANDARD_COMMAND_WRITE_GUIDANCE: &str = r#"When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
 
 For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash_unrestricted"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
 
@@ -1778,7 +1780,7 @@ pub(crate) fn default_agent_documents(
         system_prompt: Some(if args.engineer {
             ENGINEER_SYSTEM_PROMPT.to_string()
         } else {
-            standard_system_prompt(tool_package).to_string()
+            standard_system_prompt(tool_package, &tools)
         }),
         tools_id: Some(ids.tools_id.to_owned()),
         compaction_id: None,
@@ -1829,41 +1831,23 @@ fn tools_for_package(
     defra_query_collections: Vec<String>,
 ) -> Tools {
     let writes = matches!(tool_package, ToolPackageArg::Write | ToolPackageArg::Yolo);
-    let host = match tool_package {
+    let host_package = match tool_package {
         ToolPackageArg::Minimal | ToolPackageArg::Introspection => None,
-        ToolPackageArg::Readonly | ToolPackageArg::Write | ToolPackageArg::Yolo => {
-            Some(HostTools {
-                root: tool_root.map(|path| path.to_string_lossy().to_string()),
-                files: Some(FileTools {
-                    mode: match tool_package {
-                        ToolPackageArg::Readonly => FileToolMode::ReadOnly,
-                        _ => FileToolMode::ReadWrite,
-                    },
-                    ..Default::default()
-                }),
-                bash: Some(BashTools {
-                    mode: match tool_package {
-                        ToolPackageArg::Readonly => BashMode::ReadOnly,
-                        _ => BashMode::Unrestricted,
-                    },
-                    execution_mode: match tool_package {
-                        ToolPackageArg::Write if cfg!(target_os = "macos") => {
-                            Some(CommandExecutionMode::WorkspaceWrite)
-                        }
-                        ToolPackageArg::Write | ToolPackageArg::Yolo => {
-                            Some(CommandExecutionMode::Unrestricted)
-                        }
-                        _ => None,
-                    },
-                    background_enabled: writes,
-                    ..Default::default()
-                }),
-                cli: Vec::new(),
-                max_instruction_chars: None,
-                max_background_tool_calls: None,
-            })
-        }
+        ToolPackageArg::Readonly => Some(HostPackage::ReadOnly),
+        ToolPackageArg::Write => Some(HostPackage::Write),
+        ToolPackageArg::Yolo => Some(HostPackage::Unrestricted),
     };
+    let host = host_package.map(|package| HostTools {
+        root: tool_root.map(|path| path.to_string_lossy().to_string()),
+        files: Some(FileTools {
+            mode: package.file_mode(),
+            ..Default::default()
+        }),
+        bash: package.host_bash(),
+        cli: Vec::new(),
+        max_instruction_chars: None,
+        max_background_tool_calls: None,
+    });
     let privileged = !matches!(tool_package, ToolPackageArg::Minimal);
     Tools {
         tools_id: tools_id.to_string(),
@@ -2118,11 +2102,18 @@ fn default_backend_id_for_agent(node_did: &str) -> String {
     format!("{node_did}:backend")
 }
 
-fn standard_system_prompt(tool_package: ToolPackageArg) -> &'static str {
+fn standard_system_prompt(tool_package: ToolPackageArg, tools: &Tools) -> String {
     match tool_package {
-        ToolPackageArg::Write | ToolPackageArg::Yolo => STANDARD_READWRITE_SYSTEM_PROMPT,
+        ToolPackageArg::Write | ToolPackageArg::Yolo => {
+            let guidance = if tools.host.as_ref().is_some_and(|host| host.bash.is_some()) {
+                STANDARD_COMMAND_WRITE_GUIDANCE
+            } else {
+                STANDARD_FILE_WRITE_GUIDANCE
+            };
+            format!("{STANDARD_READWRITE_SYSTEM_PROMPT} {guidance}")
+        }
         ToolPackageArg::Minimal | ToolPackageArg::Introspection | ToolPackageArg::Readonly => {
-            STANDARD_READONLY_SYSTEM_PROMPT
+            STANDARD_READONLY_SYSTEM_PROMPT.to_owned()
         }
     }
 }

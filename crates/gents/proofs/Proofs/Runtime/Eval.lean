@@ -4,6 +4,17 @@ import Proofs.Documents.ScopeTemplates.State
 
 namespace Eval
 
+/-- Embedded trials share the host. They may admit a bash grant only when the
+subject opted in, the grant names workspace-write execution, and the host
+provides a backend to enforce it. -/
+def embeddedHostBashAdmitted
+    (subjectHostBash workspaceWriteSandbox workspaceWriteGrant : Bool) : Bool :=
+  subjectHostBash && workspaceWriteSandbox && workspaceWriteGrant
+
+theorem embedded_bash_requires_a_sandbox (subjectHostBash workspaceWriteGrant : Bool) :
+    embeddedHostBashAdmitted subjectHostBash false workspaceWriteGrant = false := by
+  simp [embeddedHostBashAdmitted]
+
 /-- Eval evidence may retain backend configuration metadata. Backend auth must
 not enter evidence through either a projection or a filter, and other credential
 collections remain excluded. DefraDB DID/ACP authorization still governs reads. -/

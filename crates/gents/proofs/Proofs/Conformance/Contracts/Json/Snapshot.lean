@@ -1,4 +1,5 @@
 import Proofs.Conformance.CoverageLedger
+import Proofs.Conformance.HostPreset
 import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Conformance.Contracts.Json.Shards.S01
 import Proofs.Conformance.Contracts.Json.Shards.S02

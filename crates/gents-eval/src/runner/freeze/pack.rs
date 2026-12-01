@@ -7,9 +7,10 @@ use super::documents::inference_binding;
 use super::{refused, CellRequest, CellSource, FrozenCell, RunRequest};
 use crate::runner::executor::Isolation;
 use crate::{CellSpec, SubjectRef};
-use gents_documents::BashMode;
-use gents_documents::PackConfig;
+use gents_documents::{BashMode, BashTools, PackConfig};
+use gents_loop::tool_policy::CommandExecutionMode;
 use gents_pack::pack::{declared_paths, digest_declared_assets, PackInstallOptions, PackManifest};
+use gents_session::workspace::sandbox::workspace_write_sandbox_enforced;
 use gents_store::config_client::ConfigAccess;
 
 pub(crate) struct LoadedPack {
@@ -140,36 +141,37 @@ pub(super) async fn validate_cell(
     ))
 }
 
-/// Under [`Isolation::Embedded`] the only host bash mode a pack may grant is
-/// [`BashMode::Off`]: an embedded trial shares this host, and `ReadOnly` is an
-/// argv allowlist with this host's network and no confining root, not a
-/// boundary the executor can enforce. Under [`Isolation::Contained`] a grant
-/// holds only when the definition's subject also opts in (`host_bash`), both
-/// the subject and the launcher having asked for it. Freezing and resuming
-/// both go through here, so a run frozen under one executor cannot be resumed
-/// into a weaker one and quietly lose the guarantee it was frozen with.
 pub(super) fn refuse_host_bash(
     config: &PackConfig,
     isolation: Isolation,
     subject_host_bash: bool,
 ) -> Result<Option<String>> {
-    if let Some((tools_id, mode)) = host_bash(config) {
-        let grant = format!("tools {tools_id:?} grants host bash (mode {mode:?})");
+    let sandbox_enforced = isolation == Isolation::Embedded && workspace_write_sandbox_enforced();
+    for (tools_id, bash) in host_bash(config) {
+        let grant = || format!("tools {tools_id:?} grants host bash (mode {:?})", bash.mode);
         match isolation {
             Isolation::Process => {}
             Isolation::Contained if subject_host_bash => {}
             Isolation::Contained => {
+                let grant = grant();
                 return Err(refused(format!(
                     "{grant}, but the eval definition's subject does not opt in to host bash \
                      (`subject.host_bash`)"
                 )));
             }
+            Isolation::Embedded
+                if embedded_host_bash_admitted(
+                    subject_host_bash,
+                    sandbox_enforced,
+                    bash.execution_mode == Some(CommandExecutionMode::WorkspaceWrite),
+                ) => {}
             Isolation::Embedded => {
+                let grant = grant();
                 return Err(refused(format!(
-                    "{grant}; an embedded trial shares this host, so only Off is allowed. Host \
-                     bash is for containerized runs only: launch the run inside a container \
-                     with --allow-host-bash (GENTS_EVAL_ALLOW_HOST_BASH=1), for a definition \
-                     whose subject sets `host_bash`"
+                    "{grant}; an embedded trial requires `subject.host_bash` and \
+                     `workspace_write` execution on a host that enforces the sandbox. \
+                     For containerized runs use --allow-host-bash \
+                     (GENTS_EVAL_ALLOW_HOST_BASH=1) with an opted-in subject"
                 )));
             }
         }
@@ -177,25 +179,25 @@ pub(super) fn refuse_host_bash(
     Ok(unrestricted_bash(config))
 }
 
-fn host_bash(config: &PackConfig) -> Option<(String, BashMode)> {
-    config.tools.iter().find_map(|tools| {
+pub(super) fn embedded_host_bash_admitted(
+    subject_host_bash: bool,
+    workspace_write_sandbox: bool,
+    workspace_write_grant: bool,
+) -> bool {
+    subject_host_bash && workspace_write_sandbox && workspace_write_grant
+}
+
+fn host_bash(config: &PackConfig) -> impl Iterator<Item = (&str, &BashTools)> {
+    config.tools.iter().filter_map(|tools| {
         let bash = tools.host.as_ref().and_then(|host| host.bash.as_ref())?;
-        (bash.mode != BashMode::Off).then(|| (tools.tools_id.clone(), bash.mode))
+        (bash.mode != BashMode::Off).then_some((tools.tools_id.as_str(), bash))
     })
 }
 
 fn unrestricted_bash(config: &PackConfig) -> Option<String> {
-    config
-        .tools
-        .iter()
-        .find(|tools| {
-            tools
-                .host
-                .as_ref()
-                .and_then(|host| host.bash.as_ref())
-                .is_some_and(|bash| bash.mode == BashMode::Unrestricted)
-        })
-        .map(|tools| tools.tools_id.clone())
+    host_bash(config)
+        .find(|(_, bash)| bash.mode == BashMode::Unrestricted)
+        .map(|(tools_id, _)| tools_id.to_owned())
 }
 
 pub(super) fn materialize_pack(cell: &FrozenCell, pack: &LoadedPack) -> Result<()> {

@@ -1357,6 +1357,7 @@ async fn init_pins_the_tool_root_under_an_explicit_workspace_root_policy() -> Re
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
+    let sandbox_enforced = gents_session::workspace::sandbox::workspace_write_sandbox_enforced();
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
     fs::create_dir_all(&home_dir)?;
@@ -1409,7 +1410,11 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
         },
         ExpectedModes {
             file_tools_mode: "ReadWrite",
-            bash_mode: "Unrestricted",
+            bash_mode: if sandbox_enforced {
+                "Unrestricted"
+            } else {
+                "Off"
+            },
             prompt_snippet: "write-capable local tools",
         },
     )
@@ -1427,22 +1432,17 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     )
     .await?;
     let tools = first_graphql_row(&response, "Tools")?;
-    let expected_command_policy = if cfg!(target_os = "macos") {
-        Some("workspace_write")
-    } else {
-        Some("unrestricted")
-    };
     assert_eq!(
         tools
             .pointer("/host/bash/execution_mode")
             .and_then(Value::as_str),
-        expected_command_policy
+        sandbox_enforced.then_some("workspace_write")
     );
     assert_eq!(
         tools
             .pointer("/host/bash/background_enabled")
             .and_then(Value::as_bool),
-        Some(true)
+        sandbox_enforced.then_some(true)
     );
 
     Ok(())

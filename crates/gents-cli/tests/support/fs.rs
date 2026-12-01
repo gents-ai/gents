@@ -349,8 +349,11 @@ pub async fn assert_runtime_init_state(
         Some(expected_file_tools_mode)
     );
     assert_eq!(
-        tools.pointer("/host/bash/mode").and_then(Value::as_str),
-        Some(expected_bash_mode)
+        tools
+            .pointer("/host/bash/mode")
+            .and_then(Value::as_str)
+            .unwrap_or("Off"),
+        expected_bash_mode
     );
 
     Ok(())
