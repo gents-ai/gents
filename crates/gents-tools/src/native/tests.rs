@@ -2447,6 +2447,30 @@ async fn edit_file_regex_mode_and_plain_insert() {
     );
 }
 
+#[tokio::test]
+async fn edit_file_batch_refusal_text_names_an_invalid_regex() {
+    let content = b"timeout = 1800\n";
+    let mut args = edit_args(
+        "c.toml",
+        &[(r"timeout = (\d+)", "timeout = 3600"), ("(unclosed", "x")],
+    );
+    args.match_mode = Some("regex".to_string());
+    let error = regex::RegexBuilder::new(&args.edits[1].old_text)
+        .build()
+        .unwrap_err();
+    let (output, file) = edit_in("gents-edit-batch-invalid-regex", content, args).await;
+    assert_eq!(
+        output.expect_err("refused").to_string(),
+        format!(
+            "edit refused 1 of 2 edits in c.toml; nothing was written.\n\
+             edits[1]: regex failed to parse: {error}.\n\
+             Resend the whole call with those edits rebuilt from the current content; \
+             next call: read {{\"path\":\"c.toml\"}}"
+        )
+    );
+    assert_eq!(file, content);
+}
+
 async fn edit_in(
     name: &str,
     content: &[u8],
@@ -2588,8 +2612,10 @@ async fn edit_file_batch_refuses_edits_that_cancel_out() {
         edit_args("a.txt", &[("foo", "foobar"), ("bar", "")]),
     )
     .await;
-    let text = output.expect_err("unchanged").to_string();
-    assert!(text.contains("unchanged"), "{text}");
+    assert_eq!(
+        output.expect_err("unchanged").to_string(),
+        r#"the edits together leave a.txt unchanged; nothing was written; next call: read {"path":"a.txt"}"#
+    );
     assert_eq!(file, content);
 }
 
@@ -2647,6 +2673,43 @@ fn edit_file_args_refuse_stringified_edits() {
     let error = gents_loop::tool::parse_tool_args::<EditFileArgs>(r#"{"path":"a","edits":"[]"}"#)
         .expect_err("a stringified edits array is refused");
     assert!(error.to_string().contains("expected a sequence"), "{error}");
+}
+
+#[tokio::test]
+async fn edit_file_definition_is_the_designed_schema() {
+    let tool = EditFileTool::new(ToolContext::new(temp_root("gents-edit-schema"), false).unwrap());
+    let definition = gents_loop::tool::Tool::definition(&tool, String::new()).await;
+    assert_eq!(
+        serde_json::to_value(definition).unwrap(),
+        serde_json::json!({
+            "name": "edit",
+            "description": "Edit an existing file under workspace/root. Each edits[] old_text must match one unique place in the original file (tolerates whitespace/CRLF drift); edits must not overlap; all apply or none.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old_text": {"type": "string", "description": "Text or regex."},
+                                "new_text": {"type": "string", "description": "Replacement (regex: $1..)."},
+                                "replace_all": {"type": "boolean", "default": false}
+                            },
+                            "required": ["old_text", "new_text"]
+                        }
+                    },
+                    "dry_run": {"type": "boolean", "default": false},
+                    "match_mode": {"type": "string", "enum": ["ladder", "regex"], "default": "ladder", "description": "ladder (tolerant) or regex."},
+                    "expected_content_hash": {"type": "string", "description": "content_hash guard."},
+                    "raw_json": {"type": "boolean", "default": false, "description": "JSON."}
+                },
+                "required": ["path", "edits"]
+            }
+        })
+    );
 }
 
 #[tokio::test]

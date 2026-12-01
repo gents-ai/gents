@@ -80,17 +80,41 @@ async fn run_live_edit(name: &str, file: &str, seed: &str, prompt: &str) -> Stri
 
     let calls = fetch_tool_call_payloads_for_request_as(reader, &request_id).await;
     assert!(!calls.is_empty(), "tool calls must be persisted");
-    let edit_completed = calls
+    let completed_edits = calls
         .iter()
-        .any(|c| c.tool_name == "edit" && c.lifecycle_state.as_deref() == Some("completed"));
+        .filter(|c| c.tool_name == "edit" && c.lifecycle_state.as_deref() == Some("completed"))
+        .collect::<Vec<_>>();
     assert!(
-        edit_completed,
+        !completed_edits.is_empty(),
         "a completed edit call is required; calls: {:?}",
         calls
             .iter()
             .map(|c| (c.tool_name.clone(), c.lifecycle_state.clone()))
             .collect::<Vec<_>>()
     );
+    for call in completed_edits {
+        let result = call.result.as_deref().unwrap_or_else(|| {
+            panic!(
+                "the result of completed edit call {} did not load",
+                call.tool_call_id
+            )
+        });
+        let header = result
+            .strip_prefix("gents_fs: ")
+            .map_or(result, |rest| rest.lines().next().unwrap_or_default());
+        let metadata: serde_json::Value = serde_json::from_str(header).unwrap_or_else(|error| {
+            panic!("the edit result header is not JSON ({error}): {result}")
+        });
+        assert!(
+            metadata["edits"].as_array().is_some_and(|edits| {
+                !edits.is_empty()
+                    && edits
+                        .iter()
+                        .all(|edit| edit["strategy"].as_str().is_some_and(|s| !s.is_empty()))
+            }),
+            "a completed edit call carries a match strategy per edit: {result}"
+        );
+    }
     booted.shutdown().await;
 
     String::from_utf8_lossy(&std::fs::read(workspace.path().join(file)).unwrap()).into_owned()
