@@ -48,8 +48,8 @@ async fn composed_agent_new(name: &str) -> ComposedAgentNew {
         .await,
         ToolCallHookAction::Continue
     ));
-    let name = gents_protocol::tool_names::AGENT_NEW_TOOL_NAME;
-    let args = json!({"agent":"general", "prompt":"work"}).to_string();
+    let name = gents_protocol::tool_names::AGENT_TOOL_NAME;
+    let args = json!({"argv": ["new", "general"], "options": {"prompt": "work"}}).to_string();
     let child = hook
         .admit_tool_effect(
             "script",
@@ -70,7 +70,7 @@ async fn composed_agent_new(name: &str) -> ComposedAgentNew {
         )
         .await
     else {
-        panic!("agent_new did not return a receipt")
+        panic!("agent new did not return a receipt")
     };
     let receipt: serde_json::Value = serde_json::from_str(&reason).unwrap();
     assert_eq!(receipt["ok"], true, "{reason}");
@@ -179,7 +179,13 @@ async fn starter_verdict(
 
 async fn can_interrupt(composed: &ComposedAgentNew, id: &str) -> bool {
     let target_session = composed.receipt["session_id"].as_str().unwrap();
-    let listed = control(&composed.fixture, id, "agent_session_list", json!({})).await;
+    let listed = control(
+        &composed.fixture,
+        id,
+        "agent",
+        json!({"argv": ["sessions"]}),
+    )
+    .await;
     listed["sessions"]
         .as_array()
         .unwrap()
@@ -214,8 +220,8 @@ async fn composed_agent_new_keeps_its_asynchronous_receipt() {
     let message = control(
         fixture,
         "queue-worker",
-        "agent_message",
-        json!({"session_id": target_session, "message": "continue", "delivery": "queue"}),
+        "agent",
+        json!({"argv": ["message", target_session], "options": {"message": "continue", "delivery": "queue"}}),
     )
     .await;
     assert_eq!(message["ok"], true, "{message}");
@@ -225,16 +231,16 @@ async fn composed_agent_new_keeps_its_asynchronous_receipt() {
     let interrupted = control(
         fixture,
         "interrupt-worker",
-        "agent_interrupt",
-        json!({"session_id": target_session}),
+        "agent",
+        json!({"argv": ["interrupt", target_session]}),
     )
     .await;
     assert_eq!(interrupted["ok"], true, "{interrupted}");
     let stop = control(
         fixture,
         "stop-worker",
-        "agent_stop",
-        json!({"session_id": target_session}),
+        "agent",
+        json!({"argv": ["stop", target_session]}),
     )
     .await;
     assert_eq!(stop["ok"], true, "{stop}");
@@ -279,8 +285,8 @@ async fn a_completed_agent_new_effect_keeps_its_starter() {
     let interrupted = control(
         fixture,
         "interrupt-completed",
-        "agent_interrupt",
-        json!({"session_id": composed.receipt["session_id"]}),
+        "agent",
+        json!({"argv": ["interrupt", composed.receipt["session_id"]]}),
     )
     .await;
     assert_eq!(interrupted["ok"], true, "{interrupted}");
@@ -310,8 +316,8 @@ async fn cancelling_a_background_script_settles_its_in_flight_child() {
     let receipt = control(
         &fixture,
         "start-script",
-        "spawn_process",
-        json!({"tool_name":"plugin", "args":{}}),
+        "process",
+        json!({"argv": ["spawn", "plugin"], "options": {"arguments": {}}}),
     )
     .await;
     let id = receipt["tool_call_id"].as_str().unwrap().to_owned();
@@ -325,8 +331,8 @@ async fn cancelling_a_background_script_settles_its_in_flight_child() {
     let cancelled = control(
         &fixture,
         "cancel-script",
-        "cancel_process",
-        json!({"tool_call_id": id}),
+        "process",
+        json!({"argv": ["cancel", id]}),
     )
     .await;
     assert_eq!(cancelled["ok"], true, "{cancelled}");
@@ -357,8 +363,8 @@ async fn cancelling_a_background_script_stops_a_guest_that_ignores_the_host() {
     let cancelled = control(
         &fixture,
         "cancel-script",
-        "cancel_process",
-        json!({"tool_call_id": id}),
+        "process",
+        json!({"argv": ["cancel", id]}),
     )
     .await;
     assert_eq!(cancelled["ok"], true, "{cancelled}");
@@ -393,8 +399,8 @@ async fn a_computing_background_guest_stops_at_its_declared_allowance() {
     let cancelled = control(
         &fixture,
         "cancel-script",
-        "cancel_process",
-        json!({"tool_call_id": id}),
+        "process",
+        json!({"argv": ["cancel", id]}),
     )
     .await;
     // Nothing orders the cancel before the allowance (TLA

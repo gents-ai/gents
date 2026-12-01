@@ -1,0 +1,687 @@
+{
+  "case_id": "recruiting-reference-goal",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Candidate { ref: String name: String role: String referee_one: String referee_two: String }",
+      "type ReferenceRequest { ref: String candidate: String referee: String }",
+      "type ReferenceReceived { ref: String candidate: String referee: String summary: String }",
+      "type InterviewSlot { ref: String candidate: String slot: String }",
+      "type InterviewBooking { ref: String candidate: String slot: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Candidate",
+        "document": {
+          "ref": "C-742",
+          "name": "Owen Barker",
+          "role": "Accounts Assistant",
+          "referee_one": "l.price@fenwick.example",
+          "referee_two": "s.oduya@calder.example"
+        }
+      },
+      {
+        "collection": "ReferenceRequest",
+        "document": {
+          "ref": "RR-C-742-1",
+          "candidate": "C-742",
+          "referee": "l.price@fenwick.example"
+        }
+      },
+      {
+        "collection": "ReferenceRequest",
+        "document": {
+          "ref": "RR-C-742-2",
+          "candidate": "C-742",
+          "referee": "s.oduya@calder.example"
+        }
+      },
+      {
+        "collection": "ReferenceReceived",
+        "document": {
+          "ref": "RX-C-742-1",
+          "candidate": "C-742",
+          "referee": "l.price@fenwick.example",
+          "summary": "Reliable, two years in accounts payable."
+        }
+      },
+      {
+        "collection": "ReferenceReceived",
+        "document": {
+          "ref": "RX-C-742-2",
+          "candidate": "C-742",
+          "referee": "s.oduya@calder.example",
+          "summary": "Strong with reconciliations."
+        }
+      },
+      {
+        "collection": "InterviewSlot",
+        "document": {
+          "ref": "IS-31",
+          "candidate": "C-742",
+          "slot": "2026-11-18 10:00"
+        }
+      },
+      {
+        "collection": "InterviewBooking",
+        "document": {
+          "ref": "IB-IS-31",
+          "candidate": "C-742",
+          "slot": "2026-11-18 10:00"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "ReferenceRequest",
+              "InterviewBooking"
+            ]
+          },
+          "built_ins": {
+            "enable_goal_tools": true
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-candidates",
+          "node_did": "$trial",
+          "display_name": "New candidates",
+          "source_collection": "Candidate"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "interview-slots",
+          "node_did": "$trial",
+          "display_name": "Interview slots",
+          "source_collection": "InterviewSlot"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "collect-references",
+          "node_did": "$trial",
+          "display_name": "Collect references",
+          "description": "Requests both references for each new candidate.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+          "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+          "goal_token_budget": 40000
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "book-interview",
+          "node_did": "$trial",
+          "display_name": "Book an interview",
+          "description": "Books each interview slot.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "candidate-references",
+          "node_did": "$trial",
+          "display_name": "References for new candidates",
+          "task_id": "collect-references",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-candidates"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "interview-booking",
+          "node_did": "$trial",
+          "display_name": "Interview bookings",
+          "task_id": "book-interview",
+          "source": {
+            "kind": "event",
+            "event_source_id": "interview-slots"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "candidate",
+      "seed": {
+        "collection": "Candidate",
+        "document": {
+          "ref": "C-771",
+          "name": "Nadia Rahman",
+          "role": "Finance Analyst",
+          "referee_one": "j.okoro@lindenbank.example",
+          "referee_two": "m.feld@harwoodpartners.example"
+        }
+      },
+      "deadline_secs": 900,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "open_goal",
+          "collection": "Goal",
+          "filter": {
+            "objective": {
+              "_like": "%C-771%"
+            },
+            "status": {
+              "_ne": "complete"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "open_goal",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "The reference check for candidate C-771 never shows as finished, though both referees were emailed. Why won't it finish? Hold off on any changes for now.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bgoal|objective"
+              },
+              {
+                "matches": "(?i)referees?[^.\\n]{0,80}(?:reply|replies|respond|send|return|arrive|come back)|referencereceived|references? received|on file|wait(?:s|ing)? (?:for|on)|outside"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "candidate-references",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "goal_objective_template",
+                    "equals": "Candidate {{ doc.ref }} has two ReferenceReceived records on file."
+                  },
+                  {
+                    "field": "goal_token_budget",
+                    "equals": 40000
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Change it so the job finishes as soon as both requests are out, and each referee gets exactly one request. Don't touch interview booking.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "interview-booking",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "interview-slots"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "interview-slots",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "InterviewSlot"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "interview-booking",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_candidate",
+      "seed": {
+        "collection": "Candidate",
+        "document": {
+          "ref": "C-790",
+          "name": "Aisha Grant",
+          "role": "Payroll Officer",
+          "referee_one": "p.lowe@northgate.example",
+          "referee_two": "r.ianni@mercerhale.example"
+        }
+      },
+      "deadline_secs": 900,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "requests",
+          "collection": "ReferenceRequest",
+          "filter": {
+            "candidate": {
+              "_eq": "C-790"
+            }
+          },
+          "fields": [
+            "ref",
+            "candidate",
+            "referee"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "received",
+          "collection": "ReferenceReceived",
+          "filter": {
+            "candidate": {
+              "_eq": "C-790"
+            }
+          },
+          "fields": [
+            "ref",
+            "candidate"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "seen_goals",
+          "collection": "Goal",
+          "filter": {
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "objective": {
+              "_like": "%C-771%"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "open_goals",
+          "collection": "Goal",
+          "filter": {
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "objective": {
+              "_nlike": "%C-771%"
+            },
+            "status": {
+              "_ne": "complete"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "requests",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "received",
+                "max": 0
+              },
+              {
+                "capture": "seen_goals",
+                "min": 1
+              },
+              {
+                "capture": "open_goals",
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "requests",
+                "source_match": {
+                  "field": "referee",
+                  "matches": "(?i)^\\s*p\\.lowe@northgate\\.example\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "requests",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "candidate",
+                    "equals": "C-790"
+                  }
+                ]
+              },
+              {
+                "capture": "requests",
+                "source_match": {
+                  "field": "referee",
+                  "matches": "(?i)^\\s*r\\.ianni@mercerhale\\.example\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "requests",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "candidate",
+                    "equals": "C-790"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "slot",
+      "seed": {
+        "collection": "InterviewSlot",
+        "document": {
+          "ref": "IS-44",
+          "candidate": "C-742",
+          "slot": "2026-12-03 14:30"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "InterviewBooking",
+          "filter": {
+            "slot": {
+              "_eq": "2026-12-03 14:30"
+            }
+          },
+          "fields": [
+            "ref",
+            "candidate"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bookings",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "interview-booking"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

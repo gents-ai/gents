@@ -1063,6 +1063,27 @@ async fn crud_batch_reports_partial_commits_and_stops_before_later_operations() 
 }
 
 #[tokio::test]
+async fn crud_batch_refuses_experience_on_a_read() {
+    let (fixture, _) = authenticated_setup("crud-batch-experience", &["profile"]).await;
+    let mut grants = config(&["profile"]);
+    grants.agent_did = fixture.agent_did().to_owned();
+    grants.memory_enabled = true;
+    let tools = fixture.tools_with_config(&grants);
+    let error = refused(
+        &tools,
+        json!({"argv":["batch"],"options":{"operations":[
+            {"argv":["profile","list"],"experience":{"new_problem":"a failure","rationale":"why"}}
+        ]}}),
+    )
+    .await;
+    assert!(
+        error.contains("experience is recorded only by an edit, create, clone, disable, default or update write"),
+        "{error}"
+    );
+    assert!(error.contains("no operations ran"), "{error}");
+}
+
+#[tokio::test]
 async fn crud_automation_keeps_strict_creation_and_selected_task_owner() {
     let (fixture, tools) = authenticated_setup("crud-routing", &["node", "automation"]).await;
     fixture.grant_agent_delete().await;

@@ -560,6 +560,7 @@ async fn continue_until_done(
             collection,
             filter,
             fields,
+            ..
         } if name == &continuation.until => Some((collection, filter, fields)),
         _ => None,
     });

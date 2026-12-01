@@ -63,8 +63,9 @@ async fn background_admission_contention_concurrent_turn() {
             "Begin" if !offered.contains(&i) => {
                 chunks.push(StreamChunk::tool_call(
                     format!("spawn-{i}"),
-                    "spawn_process",
-                    json!({"tool_name":"bash","args": read_line(&inputs[i])}).to_string(),
+                    "process",
+                    json!({"argv": ["spawn", "bash"], "options": {"arguments": read_line(&inputs[i])}})
+                        .to_string(),
                 ));
                 offered.push(i);
             }
@@ -181,7 +182,7 @@ async fn background_admission_contention_concurrent_turn() {
         .await;
         let mut parents: Vec<_> = rows(&checkpoint)
             .iter()
-            .filter(|r| r["tool_name"] == "spawn_process" && !r["started_at"].is_null())
+            .filter(|r| r["tool_name"] == "process" && !r["started_at"].is_null())
             .collect();
         parents.sort_by_key(|r| r["started_at"].as_str().unwrap());
         let parent = parents.get(ordinal).unwrap_or_else(|| {
@@ -218,14 +219,14 @@ async fn background_admission_contention_concurrent_turn() {
     let observed = rows_when(&access, "AgentToolCall", &query, |data| {
         rows(data)
             .iter()
-            .filter(|r| r["tool_name"] == "spawn_process" && !r["completed_at"].is_null())
+            .filter(|r| r["tool_name"] == "process" && !r["completed_at"].is_null())
             .count()
             == count
     })
     .await;
     let mut parents: Vec<_> = rows(&observed)
         .iter()
-        .filter(|r| r["tool_name"] == "spawn_process")
+        .filter(|r| r["tool_name"] == "process")
         .collect();
     parents.sort_by_key(|r| r["started_at"].as_str().unwrap());
     let sequential = parents

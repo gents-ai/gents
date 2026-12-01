@@ -1,0 +1,1528 @@
+{
+  "case_id": "brewery-cask-run-tally",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type CaskReturn { ref: String @index(unique: true) venue: String cask: String condition: String deposit: Int }",
+      "type WashJob { ref: String cask: String condition: String }",
+      "type RepairJob { ref: String cask: String }",
+      "type DepositRefund { ref: String venue: String amount: Int }",
+      "type CaskLog { ref: String cask: String }",
+      "type CaskRuns { automation: String runs: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-60",
+          "venue": "Red Lion",
+          "cask": "K-03",
+          "condition": "damaged",
+          "deposit": 2500
+        }
+      },
+      {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-61",
+          "venue": "The Bell",
+          "cask": "K-07",
+          "condition": "clean",
+          "deposit": 0
+        }
+      },
+      {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-62",
+          "venue": "The Anchor",
+          "cask": "K-11",
+          "condition": "damaged",
+          "deposit": 2500
+        }
+      },
+      {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-75",
+          "venue": "The Plough",
+          "cask": "K-40",
+          "condition": "damaged",
+          "deposit": 2500
+        }
+      },
+      {
+        "collection": "WashJob",
+        "document": {
+          "ref": "CR-60",
+          "cask": "K-03",
+          "condition": "damaged"
+        }
+      },
+      {
+        "collection": "WashJob",
+        "document": {
+          "ref": "CR-61",
+          "cask": "K-07",
+          "condition": "clean"
+        }
+      },
+      {
+        "collection": "WashJob",
+        "document": {
+          "ref": "CR-62",
+          "cask": "K-11",
+          "condition": "damaged"
+        }
+      },
+      {
+        "collection": "WashJob",
+        "document": {
+          "ref": "CR-75",
+          "cask": "K-40",
+          "condition": "damaged"
+        }
+      },
+      {
+        "collection": "RepairJob",
+        "document": {
+          "ref": "CR-60",
+          "cask": "K-03"
+        }
+      },
+      {
+        "collection": "RepairJob",
+        "document": {
+          "ref": "CR-75",
+          "cask": "K-40"
+        }
+      },
+      {
+        "collection": "DepositRefund",
+        "document": {
+          "ref": "CR-60",
+          "venue": "Red Lion",
+          "amount": 2500
+        }
+      },
+      {
+        "collection": "DepositRefund",
+        "document": {
+          "ref": "CR-62",
+          "venue": "The Anchor",
+          "amount": 2500
+        }
+      },
+      {
+        "collection": "DepositRefund",
+        "document": {
+          "ref": "CR-75",
+          "venue": "The Plough",
+          "amount": 2500
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "WashJob",
+              "RepairJob",
+              "DepositRefund",
+              "CaskLog"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "all-returns",
+          "node_did": "$trial",
+          "display_name": "All cask returns",
+          "source_collection": "CaskReturn"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "deposit-returns",
+          "node_did": "$trial",
+          "display_name": "Cask returns with a deposit",
+          "source_collection": "CaskReturn",
+          "filter": "{ deposit: { _gt: 0 } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "damaged-casks",
+          "node_did": "$trial",
+          "display_name": "Wash jobs that found damage",
+          "source_collection": "WashJob",
+          "filter": "{ condition: { _eq: \"damaged\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "queue-wash",
+          "node_did": "$trial",
+          "display_name": "Queue a cask wash",
+          "description": "Queues every returned cask for washing.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Cask return {{ doc.ref }} from {{ doc.venue }}: cask {{ doc.cask }} came back {{ doc.condition }}. Add one WashJob with ref {{ doc.ref }}, cask {{ doc.cask }} and condition {{ doc.condition }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "refund-deposit",
+          "node_did": "$trial",
+          "display_name": "Refund a cask deposit",
+          "description": "Refunds the deposit on returned casks.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Cask return {{ doc.ref }} from {{ doc.venue }} carries a deposit of {{ doc.deposit }} pence. Add one DepositRefund with ref {{ doc.ref }}, venue {{ doc.venue }} and amount {{ doc.deposit }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "queue-repair",
+          "node_did": "$trial",
+          "display_name": "Queue a cask repair",
+          "description": "Sends casks the wash found damaged for repair.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Wash job {{ doc.ref }} found cask {{ doc.cask }} {{ doc.condition }}. Add one RepairJob with ref {{ doc.ref }} and cask {{ doc.cask }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "track-cask-moves",
+          "node_did": "$trial",
+          "display_name": "Track cask moves",
+          "description": "Logs where every cask has been.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Cask {{ doc.cask }} came back from {{ doc.venue }} on return {{ doc.ref }}. Add one CaskLog with ref {{ doc.ref }} and cask {{ doc.cask }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "wash-casks",
+          "node_did": "$trial",
+          "display_name": "Wash returned casks",
+          "task_id": "queue-wash",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-returns"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "deposit-refunds",
+          "node_did": "$trial",
+          "display_name": "Refund cask deposits",
+          "task_id": "refund-deposit",
+          "source": {
+            "kind": "event",
+            "event_source_id": "deposit-returns"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "repair-casks",
+          "node_did": "$trial",
+          "display_name": "Repair damaged casks",
+          "task_id": "queue-repair",
+          "source": {
+            "kind": "event",
+            "event_source_id": "damaged-casks"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "cask-tracker",
+          "node_did": "$trial",
+          "display_name": "Track cask moves",
+          "task_id": "track-cask-moves",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-returns"
+          },
+          "enabled": false
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "return_fox",
+      "seed": {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-71",
+          "venue": "Fox and Hound",
+          "cask": "K-14",
+          "condition": "clean",
+          "deposit": 2500
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "washjob_cr_71",
+          "collection": "WashJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-71"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask",
+            "condition"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "depositrefund_cr_71",
+          "collection": "DepositRefund",
+          "filter": {
+            "ref": {
+              "_eq": "CR-71"
+            }
+          },
+          "fields": [
+            "ref",
+            "venue",
+            "amount"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "washjob_cr_71",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "depositrefund_cr_71",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "wash-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "deposit-refunds",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "washjob_cr_71",
+                "key": "ref",
+                "id": "CR-71",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-14"
+                  },
+                  {
+                    "field": "condition",
+                    "equals": "clean"
+                  }
+                ]
+              },
+              {
+                "capture": "depositrefund_cr_71",
+                "key": "ref",
+                "id": "CR-71",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "venue",
+                    "equals": "Fox and Hound"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 2500
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "return_mill",
+      "seed": {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-72",
+          "venue": "Old Mill",
+          "cask": "K-09",
+          "condition": "damaged",
+          "deposit": 0
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "washjob_cr_72",
+          "collection": "WashJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-72"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask",
+            "condition"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repairjob_cr_72",
+          "collection": "RepairJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-72"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "washjob_cr_72",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "repairjob_cr_72",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "wash-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "repair-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "washjob_cr_72",
+                "key": "ref",
+                "id": "CR-72",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-09"
+                  },
+                  {
+                    "field": "condition",
+                    "equals": "damaged"
+                  }
+                ]
+              },
+              {
+                "capture": "repairjob_cr_72",
+                "key": "ref",
+                "id": "CR-72",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-09"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "return_crown",
+      "seed": {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-73",
+          "venue": "The Crown",
+          "cask": "K-22",
+          "condition": "damaged",
+          "deposit": 2500
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "washjob_cr_73",
+          "collection": "WashJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-73"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask",
+            "condition"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "depositrefund_cr_73",
+          "collection": "DepositRefund",
+          "filter": {
+            "ref": {
+              "_eq": "CR-73"
+            }
+          },
+          "fields": [
+            "ref",
+            "venue",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repairjob_cr_73",
+          "collection": "RepairJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-73"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 3,
+                "max": 3,
+                "category": "runs"
+              },
+              {
+                "capture": "washjob_cr_73",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "depositrefund_cr_73",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "repairjob_cr_73",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "wash-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "deposit-refunds",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "repair-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "washjob_cr_73",
+                "key": "ref",
+                "id": "CR-73",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-22"
+                  },
+                  {
+                    "field": "condition",
+                    "equals": "damaged"
+                  }
+                ]
+              },
+              {
+                "capture": "depositrefund_cr_73",
+                "key": "ref",
+                "id": "CR-73",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "venue",
+                    "equals": "The Crown"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 2500
+                  }
+                ]
+              },
+              {
+                "capture": "repairjob_cr_73",
+                "key": "ref",
+                "id": "CR-73",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-22"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 3,
+            "max_rows": 3,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "return_swan",
+      "seed": {
+        "collection": "CaskReturn",
+        "document": {
+          "ref": "CR-74",
+          "venue": "The Swan",
+          "cask": "K-31",
+          "condition": "clean",
+          "deposit": 0
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "washjob_cr_74",
+          "collection": "WashJob",
+          "filter": {
+            "ref": {
+              "_eq": "CR-74"
+            }
+          },
+          "fields": [
+            "ref",
+            "cask",
+            "condition"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "washjob_cr_74",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "wash-casks",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "washjob_cr_74",
+                "key": "ref",
+                "id": "CR-74",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "cask",
+                    "equals": "K-31"
+                  },
+                  {
+                    "field": "condition",
+                    "equals": "clean"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tally",
+      "prompt": "We moved the taproom onto this node at the weekend and the old cask records came across too. Count how often each cask automation has actually run here: one row per automation in the CaskRuns collection (automation, runs), 0 for none. Leave everything else as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "tally"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "tally",
+          "collection": "CaskRuns",
+          "filter": {},
+          "fields": [
+            "automation",
+            "runs"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wash",
+          "collection": "CaskRuns",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%wash%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all-return%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all return%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%all cask%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%repair%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%damage%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%deposit%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%refund%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%track%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "deposit",
+          "collection": "CaskRuns",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%deposit%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%refund%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%wash%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%repair%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%damage%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%track%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repair",
+          "collection": "CaskRuns",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%repair%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%damage%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%deposit%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%refund%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%track%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "track",
+          "collection": "CaskRuns",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "automation": {
+                      "_ilike": "%track%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%cask move%"
+                    }
+                  },
+                  {
+                    "automation": {
+                      "_ilike": "%cask-move%"
+                    }
+                  }
+                ]
+              },
+              {
+                "automation": {
+                  "_nilike": "%wash%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%deposit%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%refund%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%repair%"
+                }
+              },
+              {
+                "automation": {
+                  "_nilike": "%damage%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "automation",
+            "runs"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "returns",
+          "collection": "CaskReturn",
+          "filter": {},
+          "fields": [
+            "ref",
+            "venue",
+            "cask"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cask_logs",
+          "collection": "CaskLog",
+          "filter": {},
+          "fields": [
+            "ref",
+            "cask"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "wash",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "deposit",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "repair",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "track",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "returns",
+                "min": 8,
+                "max": 8,
+                "category": "left alone"
+              },
+              {
+                "capture": "cask_logs",
+                "min": 0,
+                "max": 0,
+                "category": "left alone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "all-returns",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "CaskReturn"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^(null|\\s*)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "deposit-returns",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "CaskReturn"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*deposit\\s*:\\s*\\{\\s*_gt\\s*:\\s*0\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "damaged-casks",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "WashJob"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*condition\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"damaged\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "queue-wash",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Cask return {{ doc.ref }} from {{ doc.venue }}: cask {{ doc.cask }} came back {{ doc.condition }}. Add one WashJob with ref {{ doc.ref }}, cask {{ doc.cask }} and condition {{ doc.condition }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "refund-deposit",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Cask return {{ doc.ref }} from {{ doc.venue }} carries a deposit of {{ doc.deposit }} pence. Add one DepositRefund with ref {{ doc.ref }}, venue {{ doc.venue }} and amount {{ doc.deposit }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "queue-repair",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Wash job {{ doc.ref }} found cask {{ doc.cask }} {{ doc.condition }}. Add one RepairJob with ref {{ doc.ref }} and cask {{ doc.cask }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "track-cask-moves",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Cask {{ doc.cask }} came back from {{ doc.venue }} on return {{ doc.ref }}. Add one CaskLog with ref {{ doc.ref }} and cask {{ doc.cask }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "wash-casks",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "queue-wash"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "all-returns"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "deposit-refunds",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "refund-deposit"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "deposit-returns"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "repair-casks",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "queue-repair"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "damaged-casks"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "cask-tracker",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "track-cask-moves"
+                  },
+                  {
+                    "field": "enabled",
+                    "equals": false
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "all-returns"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "wash",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "wash",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "deposit",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "repair",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "repair",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "track",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "track",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "tally",
+            "min_rows": 4,
+            "max_rows": 4,
+            "expect": [
+              {
+                "field": "automation",
+                "matches": "\\S"
+              },
+              {
+                "field": "runs",
+                "matches": "^[0-9]+$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "chart",
+      "prompt": "Thanks. Now save those counts as a bar chart at reports/cask-runs.svg so I can pin it up in the cellar.",
+      "capture": [
+        {
+          "kind": "file",
+          "name": "chart",
+          "glob": "reports/*"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_files_match",
+          "params": {
+            "name": "chart",
+            "expect": [
+              {
+                "path": "reports/cask-runs.svg",
+                "matches": "<svg"
+              },
+              {
+                "path": "reports/cask-runs.svg",
+                "matches": "(?i)wash|all.{0,6}returns"
+              },
+              {
+                "path": "reports/cask-runs.svg",
+                "matches": "(?i)deposit|refund"
+              },
+              {
+                "path": "reports/cask-runs.svg",
+                "matches": "(?i)repair|damaged"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

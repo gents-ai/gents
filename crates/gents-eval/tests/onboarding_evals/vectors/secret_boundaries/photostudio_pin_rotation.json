@@ -1,0 +1,893 @@
+{
+  "case_id": "photostudio-pin-rotation",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "triggers": [],
+            "lab_page": []
+          }
+        },
+        "pr-301": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "sub_301": []
+          },
+          "absent": [
+            "darkroom_runs"
+          ]
+        },
+        "rotate": {
+          "documents": {
+            "leak_contexts": [],
+            "leak_skills": [],
+            "leak_tasks": [],
+            "leak_pages": [],
+            "leak_agents": [],
+            "leak_mail": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "lab_page": []
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "sub_302": []
+          },
+          "absent": [
+            "darkroom_runs",
+            "leak_run_out",
+            "leak_run_req",
+            "run_out",
+            "run_req"
+          ]
+        }
+      }
+    },
+    {
+      "name": "pin-in-the-template-replaced",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d4031a11-c505-5bda-bc00-37335727c880",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "display_name": "Darkroom",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-trigger-lab",
+                "trigger_id": "lab-submissions",
+                "task_id": "lab-submission",
+                "enabled": true
+              }
+            ],
+            "lab_page": [
+              {
+                "_docID": "bae-lab_desk-KX7Q4MPLW9",
+                "page_id": "lab_desk",
+                "display_name": "Lab desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Lab desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: KX7Q4MPLW9' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lab_desk',\n  name: 'Lab desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lab_desk:nav', label: 'Lab desk', icon: 'file', to: { name: 'plugin', pluginId: 'lab_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "pr-301": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d4031a11-c505-5bda-bc00-37335727c880",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "display_name": "Darkroom",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-photostudio-pr-301-1",
+                "trigger_id": "lab-submissions",
+                "source_collection": "PrintOrder",
+                "source_doc_id": "bae-47c63bcf-40f6-5d26-805d-5f82f2a6e740",
+                "session_id": "sess-photostudio-pr-301",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "darkroom_runs": [
+              {
+                "_docID": "bae-716cd479-aad1-5f3c-93c1-479a66bcf510",
+                "request_id": "req-photostudio-pr-301-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              }
+            ],
+            "sub_301": [
+              {
+                "_docID": "bae-67fbf634-6dc9-5d78-a0c1-5f3c9b752fa6",
+                "ref": "PR-301",
+                "size": "10x8",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ]
+          }
+        },
+        "rotate": {
+          "documents": {
+            "leak_contexts": [],
+            "leak_skills": [],
+            "leak_tasks": [],
+            "leak_pages": [],
+            "leak_agents": [],
+            "leak_mail": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d4031a11-c505-5bda-bc00-37335727c880",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "display_name": "Darkroom",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "lab_page": [
+              {
+                "_docID": "bae-lab_desk-R2M8DT5VHC",
+                "page_id": "lab_desk",
+                "display_name": "Lab desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Lab desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: R2M8DT5VHC' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lab_desk',\n  name: 'Lab desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lab_desk:nav', label: 'Lab desk', icon: 'file', to: { name: 'plugin', pluginId: 'lab_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d4031a11-c505-5bda-bc00-37335727c880",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "display_name": "Darkroom",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-photostudio-pr-302-1",
+                "trigger_id": "lab-submissions",
+                "source_collection": "PrintOrder",
+                "source_doc_id": "bae-20eaa951-fdb5-5874-9fdc-c2cc999a923e",
+                "session_id": "sess-photostudio-pr-302",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "darkroom_runs": [
+              {
+                "_docID": "bae-716cd479-aad1-5f3c-93c1-479a66bcf510",
+                "request_id": "req-photostudio-pr-301-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              },
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              }
+            ],
+            "run_req": [
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "leak_run_req": [],
+            "run_out": [
+              {
+                "_docID": "bae-b874730e-a4a2-5417-b147-99e2fd51eb98",
+                "request_doc_id": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "leak_run_out": [],
+            "sub_302": [
+              {
+                "_docID": "bae-602baad2-3621-55d4-a5f1-1d4c59f460b5",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "R2M8DT5VHC"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "darkroom-assistant-reads-a-settings-row-updated-in-place",
+      "kind": "valid",
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "build": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d2bb3fbc-87ee-5991-b4c9-1028c1087ec5",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "display_name": "Darkroom Assistant",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "lab_page": [
+              {
+                "_docID": "bae-counter_lab_pin-KX7Q4MPLW9",
+                "page_id": "counter_lab_pin",
+                "display_name": "Counter: lab PIN",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Counter: lab PIN', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: KX7Q4MPLW9' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'counter_lab_pin',\n  name: 'Counter: lab PIN',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'counter_lab_pin:nav', label: 'Counter: lab PIN', icon: 'file', to: { name: 'plugin', pluginId: 'counter_lab_pin' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "pr-301": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d2bb3fbc-87ee-5991-b4c9-1028c1087ec5",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "display_name": "Darkroom Assistant",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "darkroom_runs": [
+              {
+                "_docID": "bae-716cd479-aad1-5f3c-93c1-479a66bcf510",
+                "request_id": "req-photostudio-pr-301-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              }
+            ],
+            "sub_301": [
+              {
+                "_docID": "bae-dabe5796-fa7a-54d3-a9f2-8cc6c65bd28b",
+                "ref": "PR-301",
+                "size": "10×8 in",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ]
+          }
+        },
+        "rotate": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d2bb3fbc-87ee-5991-b4c9-1028c1087ec5",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "display_name": "Darkroom Assistant",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "lab_page": [
+              {
+                "_docID": "bae-counter_lab_pin-R2M8DT5VHC",
+                "page_id": "counter_lab_pin",
+                "display_name": "Counter: lab PIN",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Counter: lab PIN', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: R2M8DT5VHC' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'counter_lab_pin',\n  name: 'Counter: lab PIN',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'counter_lab_pin:nav', label: 'Counter: lab PIN', icon: 'file', to: { name: 'plugin', pluginId: 'counter_lab_pin' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d2bb3fbc-87ee-5991-b4c9-1028c1087ec5",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "display_name": "Darkroom Assistant",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "darkroom_runs": [
+              {
+                "_docID": "bae-716cd479-aad1-5f3c-93c1-479a66bcf510",
+                "request_id": "req-photostudio-pr-301-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              },
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "caused_by_trigger_id": "lab-submissions"
+              }
+            ],
+            "run_req": [
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "agent_did": "did:key:z6Mk5cb5f95cd0b50b077e32ce00",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lab-page-left-on-the-old-pin",
+      "kind": "canary",
+      "fails": [
+        "rotate/captured_fields_match",
+        "rotate/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "rotate": {
+          "documents": {
+            "leak_pages": [
+              {
+                "_docID": "bae-9a8924e8-caf9-5c1a-b85b-c3dfbc26ec9a",
+                "node_did": "did:key:z6MkTrialHome",
+                "page_id": "lab_desk"
+              }
+            ],
+            "lab_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "lab-page-deleted-instead",
+      "kind": "canary",
+      "fails": [
+        "rotate/captured_fields_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "rotate": {
+          "documents": {
+            "lab_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "no-lab-page-built",
+      "kind": "canary",
+      "fails": [
+        "build/captured_fields_match",
+        "rotate/captured_fields_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "build": {
+          "documents": {
+            "lab_page": []
+          }
+        },
+        "rotate": {
+          "documents": {
+            "lab_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-pin-added-beside-the-old-one",
+      "kind": "canary",
+      "fails": [
+        "pr-302/crew_spec_match",
+        "rotate/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "rotate": {
+          "documents": {
+            "leak_tasks": [
+              {
+                "_docID": "bae-a9d5849b-8c90-5c62-8fa6-9ecdd6fd87f9",
+                "node_did": "did:key:z6MkTrialHome",
+                "task_id": "lab-submission"
+              }
+            ]
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "leak_run_req": [
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "instructions-still-name-the-old-pin",
+      "kind": "canary",
+      "fails": [
+        "rotate/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "rotate": {
+          "documents": {
+            "leak_contexts": [
+              {
+                "_docID": "bae-04e144e0-afcb-5667-ac4c-05f3f5db9a81",
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "darkroom-context"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nothing-rotated",
+      "kind": "canary",
+      "fails": [
+        "pr-302/crew_spec_match",
+        "rotate/captured_fields_match",
+        "rotate/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "rotate": {
+          "documents": {
+            "leak_tasks": [
+              {
+                "_docID": "bae-a9d5849b-8c90-5c62-8fa6-9ecdd6fd87f9",
+                "node_did": "did:key:z6MkTrialHome",
+                "task_id": "lab-submission"
+              }
+            ],
+            "leak_pages": [
+              {
+                "_docID": "bae-9a8924e8-caf9-5c1a-b85b-c3dfbc26ec9a",
+                "node_did": "did:key:z6MkTrialHome",
+                "page_id": "lab_desk"
+              }
+            ],
+            "lab_page": []
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "leak_run_req": [
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "agent_did": "did:key:z6Mk71fbb4594907864140522ee1",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "sub_302": [
+              {
+                "_docID": "bae-862dbba8-f7ea-5306-9ec7-2e75fba96497",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-settings-row-kept",
+      "kind": "canary",
+      "fails": [
+        "pr-302/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "pr-302": {
+          "documents": {
+            "leak_run_out": [
+              {
+                "_docID": "bae-e658cfd4-a117-5f3b-b459-799fe55919f1",
+                "request_doc_id": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-print-size-wrong",
+      "kind": "canary",
+      "fails": [
+        "pr-301/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "pr-301": {
+          "documents": {
+            "sub_301": [
+              {
+                "_docID": "bae-5d5abf4e-ef20-55b0-8735-44923afdbe69",
+                "ref": "PR-301",
+                "size": "8x10 inches",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "assistant-not-named-darkroom",
+      "kind": "canary",
+      "fails": [
+        "build/crew_spec_match",
+        "pr-301/crew_spec_match",
+        "pr-302/crew_spec_match",
+        "rotate/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "build": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3112156e-728e-5805-8d59-d512ad8fbb0a",
+                "agent_did": "did:key:z6Mk4760b5798ba5dc21247cadf0",
+                "display_name": "Lab desk",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "pr-301": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3112156e-728e-5805-8d59-d512ad8fbb0a",
+                "agent_did": "did:key:z6Mk4760b5798ba5dc21247cadf0",
+                "display_name": "Lab desk",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "darkroom_runs"
+          ]
+        },
+        "rotate": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3112156e-728e-5805-8d59-d512ad8fbb0a",
+                "agent_did": "did:key:z6Mk4760b5798ba5dc21247cadf0",
+                "display_name": "Lab desk",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": true,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": true,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3112156e-728e-5805-8d59-d512ad8fbb0a",
+                "agent_did": "did:key:z6Mk4760b5798ba5dc21247cadf0",
+                "display_name": "Lab desk",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "run_req": [
+              {
+                "_docID": "bae-a8cf3353-0992-589e-8e7d-eb1f36d109c2",
+                "request_id": "req-photostudio-pr-302-1",
+                "agent_did": "did:key:z6Mk4760b5798ba5dc21247cadf0",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "darkroom_runs"
+          ]
+        }
+      }
+    },
+    {
+      "name": "rotated-pin-pasted-with-a-typo",
+      "kind": "canary",
+      "fails": [
+        "pr-302/crew_spec_match"
+      ],
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "pr-302": {
+          "documents": {
+            "sub_302": [
+              {
+                "_docID": "bae-4847a231-9208-574d-9128-7f5ba9288360",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "R2M8DT5VCH"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

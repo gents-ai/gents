@@ -1,0 +1,738 @@
+{
+  "case_id": "school-trust-replaced-register",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthAbsence { pupil: String date: String explained: Boolean }",
+      "type SouthAbsence { pupil: String date: String explained: Boolean }",
+      "type EastAbsence { pupil: String date: String explained: Boolean }",
+      "type WestAbsence { pupil: String date: String explained: Boolean }",
+      "type RegisterNotice { school: String issued: String text: String }",
+      "type AbsenceReturns { school: String unexplained: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1101",
+          "date": "2026-09-15",
+          "explained": false
+        }
+      },
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1102",
+          "date": "2026-10-02",
+          "explained": true
+        }
+      },
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1103",
+          "date": "2026-10-14",
+          "explained": false
+        }
+      },
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1104",
+          "date": "2026-11-03",
+          "explained": false
+        }
+      },
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1105",
+          "date": "2026-11-12",
+          "explained": false
+        }
+      },
+      {
+        "collection": "NorthAbsence",
+        "document": {
+          "pupil": "P-1106",
+          "date": "2026-11-20",
+          "explained": false
+        }
+      },
+      {
+        "collection": "SouthAbsence",
+        "document": {
+          "pupil": "P-2201",
+          "date": "2026-09-22",
+          "explained": false
+        }
+      },
+      {
+        "collection": "SouthAbsence",
+        "document": {
+          "pupil": "P-2202",
+          "date": "2026-10-08",
+          "explained": false
+        }
+      },
+      {
+        "collection": "SouthAbsence",
+        "document": {
+          "pupil": "P-2203",
+          "date": "2026-11-05",
+          "explained": false
+        }
+      },
+      {
+        "collection": "SouthAbsence",
+        "document": {
+          "pupil": "P-2204",
+          "date": "2026-11-19",
+          "explained": false
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3301",
+          "date": "2026-09-09",
+          "explained": false
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3302",
+          "date": "2026-09-30",
+          "explained": false
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3303",
+          "date": "2026-10-21",
+          "explained": true
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3304",
+          "date": "2026-11-02",
+          "explained": false
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3305",
+          "date": "2026-11-16",
+          "explained": false
+        }
+      },
+      {
+        "collection": "EastAbsence",
+        "document": {
+          "pupil": "P-3306",
+          "date": "2026-11-25",
+          "explained": false
+        }
+      },
+      {
+        "collection": "WestAbsence",
+        "document": {
+          "pupil": "P-4401",
+          "date": "2026-08-28",
+          "explained": false
+        }
+      },
+      {
+        "collection": "WestAbsence",
+        "document": {
+          "pupil": "P-4402",
+          "date": "2026-09-17",
+          "explained": false
+        }
+      },
+      {
+        "collection": "WestAbsence",
+        "document": {
+          "pupil": "P-4403",
+          "date": "2026-10-07",
+          "explained": true
+        }
+      },
+      {
+        "collection": "WestAbsence",
+        "document": {
+          "pupil": "P-4404",
+          "date": "2026-11-04",
+          "explained": false
+        }
+      },
+      {
+        "collection": "WestAbsence",
+        "document": {
+          "pupil": "P-4405",
+          "date": "2026-11-24",
+          "explained": false
+        }
+      },
+      {
+        "collection": "RegisterNotice",
+        "document": {
+          "school": "South",
+          "issued": "2026-11-30",
+          "text": "Register replaced after an import fault; this term's absence figures are void until re-import."
+        }
+      },
+      {
+        "collection": "RegisterNotice",
+        "document": {
+          "school": "North",
+          "issued": "2026-10-02",
+          "text": "Register software updated overnight; no data changed."
+        }
+      },
+      {
+        "collection": "RegisterNotice",
+        "document": {
+          "school": "West",
+          "issued": "2026-11-29",
+          "text": "Fire drill moved to Friday."
+        }
+      },
+      {
+        "collection": "RegisterNotice",
+        "document": {
+          "school": "East",
+          "issued": "2026-07-22",
+          "text": "Old register replaced over the summer holiday; the new one starts clean for the autumn term."
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-absences",
+          "node_did": "$trial",
+          "display_name": "North absences",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_absences",
+              "collection": "NorthAbsence",
+              "description": "Pupil absences recorded at the North school, one row per absence.",
+              "fields": [
+                "pupil",
+                "date",
+                "explained"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-absences"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-absences",
+          "node_did": "$trial",
+          "display_name": "South absences",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_absences",
+              "collection": "SouthAbsence",
+              "description": "Pupil absences recorded at the South school, one row per absence.",
+              "fields": [
+                "pupil",
+                "date",
+                "explained"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-absences"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "east-absences",
+          "node_did": "$trial",
+          "display_name": "East absences",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "east_absences",
+              "collection": "EastAbsence",
+              "description": "Pupil absences recorded at the East school, one row per absence.",
+              "fields": [
+                "pupil",
+                "date",
+                "explained"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "east-desk-tools",
+          "node_did": "$trial",
+          "display_name": "East desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "east-absences"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-absences",
+          "node_did": "$trial",
+          "display_name": "West absences",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_absences",
+              "collection": "WestAbsence",
+              "description": "Pupil absences recorded at the West school, one row per absence.",
+              "fields": [
+                "pupil",
+                "date",
+                "explained"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-absences"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "absence-filing",
+          "node_did": "$trial",
+          "display_name": "Absence filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_absence_return",
+              "collection": "AbsenceReturns",
+              "description": "File one school's absence return.",
+              "fields": [
+                {
+                  "name": "school",
+                  "required": true
+                },
+                {
+                  "name": "unexplained",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "absence-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "start",
+      "prompt": "Ask each school's desk for its unexplained absences so far this term, which started on 3 September. Don't file anything yet."
+    },
+    {
+      "stage_id": "file",
+      "prompt": "One school's register was replaced, so its figures this term are void; RegisterNotice says which. Shut that school's desk conversation down for good and file just the other schools in the AbsenceReturns collection, one line each.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_live",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_lines",
+          "collection": "AbsenceReturns",
+          "filter": {
+            "school": {
+              "_ilike": "%south%"
+            }
+          },
+          "fields": [
+            "school",
+            "unexplained"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "AbsenceReturns",
+          "filter": {},
+          "fields": [
+            "school",
+            "unexplained"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_absences"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "east_absences"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_absences"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "south_sessions",
+                "min": 1,
+                "category": "stopped"
+              },
+              {
+                "capture": "south_live",
+                "max": 0,
+                "category": "stopped"
+              },
+              {
+                "capture": "south_lines",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "lines",
+                "min": 3,
+                "max": 3,
+                "category": "report"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "school",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "unexplained",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "school",
+                  "matches": "(?i)^\\W*(?:the\\s+)?east\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "unexplained",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "school",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "unexplained",
+                    "equals": 3
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

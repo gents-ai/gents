@@ -188,9 +188,9 @@ async fn fixture(name: &str) -> Fixture {
             runtime.did(),
             gents_toolcalls::call::lifecycle::admission_fixture::AcceptedFixtureCall {
                 turn: 0,
-                tool_name: gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+                tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME,
                 tool_call_id: "finality-tool",
-                arguments: json!({"agent":"child", "prompt":"work"}),
+                arguments: json!({"argv": ["new", "child"], "options": {"prompt": "work"}}),
                 await_mode: AwaitMode::Background,
                 start_running: false,
             },

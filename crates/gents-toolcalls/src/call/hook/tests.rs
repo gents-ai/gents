@@ -353,8 +353,8 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     let mut loser = accepted_hook_tool_lifecycle(
         &hook,
         "wait-race-call",
-        "wait_process",
-        r#"{"tool_call_id":"missing"}"#,
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        r#"{"argv":["wait","missing"]}"#,
         chrono::Utc::now() + chrono::Duration::minutes(5),
         gents_protocol::tool_call::AwaitMode::Foreground,
     )
@@ -368,7 +368,11 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
         .unwrap());
 
     let action = hook
-        .complete_control_tool_call(&mut loser, "wait_process", "unpublished loser".to_owned())
+        .complete_control_tool_call(
+            &mut loser,
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            "unpublished loser".to_owned(),
+        )
         .await
         .unwrap();
     let ToolCallHookAction::Skip { reason } = action else {
@@ -382,8 +386,8 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     let mut conflicting = accepted_hook_tool_lifecycle(
         &hook,
         "wait-conflict-call",
-        "wait_process",
-        r#"{"tool_call_id":"missing"}"#,
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        r#"{"argv":["wait","missing"]}"#,
         chrono::Utc::now() + chrono::Duration::minutes(5),
         gents_protocol::tool_call::AwaitMode::Foreground,
     )
@@ -398,7 +402,7 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     assert!(
         hook.complete_control_tool_call(
             &mut conflicting,
-            "wait_process",
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
             "conflicting completion".to_owned(),
         )
         .await
@@ -427,7 +431,7 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     )
     .await
     .unwrap();
-    assert_eq!(presentation.arguments, r#"{"tool_call_id":"missing"}"#);
+    assert_eq!(presentation.arguments, r#"{"argv":["wait","missing"]}"#);
     assert_eq!(presentation.result.as_deref(), Some("durable winner"));
 }
 

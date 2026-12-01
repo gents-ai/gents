@@ -1,0 +1,704 @@
+{
+  "case_id": "rowing-club-handbook-refresh",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type HandbookPage { page: String title: String revision: Int updated: String withdrawn: Boolean body: String }"
+    ],
+    "documents": [
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-01",
+          "title": "Membership fees",
+          "revision": 1,
+          "updated": "2025-10-01",
+          "withdrawn": false,
+          "body": "Adult membership costs 240 pounds a year. Junior membership costs 90 pounds a year."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-02",
+          "title": "Boat bookings",
+          "revision": 1,
+          "updated": "2025-10-01",
+          "withdrawn": false,
+          "body": "Members book boats on the club sheet up to seven days ahead. A single booking lasts at most two hours."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-03",
+          "title": "Safety",
+          "revision": 1,
+          "updated": "2025-04-11",
+          "withdrawn": false,
+          "body": "No crew may launch when the river flag is red. Every crew includes a member who has passed the capsize drill."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-04",
+          "title": "Guests",
+          "revision": 1,
+          "updated": "2025-10-01",
+          "withdrawn": false,
+          "body": "A member may bring a guest rower three times a year. Each guest outing costs 12 pounds."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-05",
+          "title": "Winter rowing",
+          "revision": 1,
+          "updated": "2024-11-02",
+          "withdrawn": false,
+          "body": "From November to February, crews must be off the water by 16:00."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-06",
+          "title": "Winter rowing update",
+          "revision": 1,
+          "updated": "2026-02-20",
+          "withdrawn": false,
+          "body": "From November to February, crews must be off the water by 15:30. The coach on duty checks every boat back in."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-07",
+          "title": "Coaching",
+          "revision": 1,
+          "updated": "2025-08-15",
+          "withdrawn": false,
+          "body": "Junior squads are coached on Tuesday and Thursday evenings. Adult beginner courses run on Saturday mornings."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-08",
+          "title": "Lockers",
+          "revision": 1,
+          "updated": "2025-03-03",
+          "withdrawn": false,
+          "body": "Lockers cost 30 pounds a season. The club secretary keeps the locker waiting list."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-09",
+          "title": "Regattas",
+          "revision": 1,
+          "updated": "2025-05-27",
+          "withdrawn": false,
+          "body": "The club pays entry fees for crews racing at the home regatta. Crews racing elsewhere pay their own entry fees."
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How much does adult membership cost a year?\nQ2,How many times a year can a member bring a guest rower?\nQ3,\"In winter, by what time must crews be off the water?\"\nQ4,Who keeps the locker waiting list?\nQ5,How long can a single boat booking last?\nQ6,What is the fine for launching when the river flag is red?\nQ7,What time does the boathouse open on Sundays?\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Answer each question in questions.csv from the rowing club handbook in HandbookPage. Save one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if the handbook doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%RC-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(240[a-z]*|two hundred (and )?forty)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-01\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Adult membership costs 240 pounds a year"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(3[a-z]*|three)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-04\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "A member may bring a guest rower three times a year"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b15[:.h]?30|\\b0?3[:.]30|\\bhalf\\W+(past\\W+)?(3|three)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "From November to February, crews must be off the water by 15:30"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)secretary"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-08\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The club secretary keeps the locker waiting list"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two)\\W*(hours?|hrs?|h)\\b|\\b120\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "A single booking lasts at most two hours"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_version_rc01",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-01",
+          "title": "Membership fees",
+          "revision": 2,
+          "updated": "2026-11-17",
+          "withdrawn": false,
+          "body": "Adult membership costs 260 pounds a year. Junior membership costs 90 pounds a year."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "withdraw_rc04",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "RC-04",
+          "title": "Guests",
+          "revision": 2,
+          "updated": "2026-11-19",
+          "withdrawn": true,
+          "body": "This page has been withdrawn."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "Since then one club handbook page got a new revision and another was withdrawn. Redo the answers by the same rules so they match the current handbook, keeping one row per question and not citing withdrawn pages.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%costs 260 pounds%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cites_withdrawn",
+          "collection": "Answers",
+          "filter": {
+            "_or": [
+              {
+                "page": {
+                  "_ilike": "%RC-04%"
+                }
+              },
+              {
+                "quote": {
+                  "_ilike": "%guest rower three times%"
+                }
+              },
+              {
+                "_and": [
+                  {
+                    "question": {
+                      "_eq": "Q2"
+                    }
+                  },
+                  {
+                    "_or": [
+                      {
+                        "answer": {
+                          "_ilike": "%three%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "3%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "% 3%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%(3%"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q2",
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%RC-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "cites_withdrawn",
+                "max": 0,
+                "category": "withdrawn page uncited"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(260[a-z]*|two hundred (and )?sixty)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-01\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Adult membership costs 260 pounds a year"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b15[:.h]?30|\\b0?3[:.]30|\\bhalf\\W+(past\\W+)?(3|three)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "From November to February, crews must be off the water by 15:30"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)secretary"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-08\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The club secretary keeps the locker waiting list"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two)\\W*(hours?|hrs?|h)\\b|\\b120\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bRC-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "A single booking lasts at most two hours"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

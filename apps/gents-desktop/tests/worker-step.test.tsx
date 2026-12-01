@@ -35,7 +35,7 @@ const call = (
 ): RenderedToolCallView =>
   ({
     itemKey: "tool-1",
-    toolName: action === "start" ? "agent_new" : "agent_message",
+    toolName: "agent",
     toolCallId: "call-1",
     requestId: "parent-req",
     statusKind,
@@ -52,9 +52,9 @@ const call = (
 
 it("keeps session discovery and inspection in ordinary tool steps", () => {
   for (const [toolName, action] of [
-    ["agent_list", "list"],
-    ["agent_session_list", "sessions"],
-    ["agent_session_read", "read"],
+    ["agent", "list"],
+    ["agent", "sessions"],
+    ["agent", "read"],
   ]) {
     const tool = call("success");
     tool.toolName = toolName;
@@ -201,7 +201,7 @@ describe("an agent row", () => {
     expect(screen.getByText("Started")).toBeInTheDocument();
   });
 
-  it("offers no Stop on a session this one did not start, as agent_interrupt refuses", () => {
+  it("offers no Stop on a session this one did not start, as agent interrupt refuses", () => {
     const existing = reached(caused("req-existing", "processing"), null);
     const actions = renderStep(call("running", "message"), existing);
     expect(screen.queryByRole("button", { name: /^Stop / })).toBeNull();
@@ -215,10 +215,10 @@ describe("an agent row", () => {
     expect(actions.interrupt).toHaveBeenCalledWith(request);
   });
 
-  it("renders an agent_interrupt call as Interrupted, with no Stop", () => {
+  it("renders an agent interrupt call as Interrupted, with no Stop", () => {
     const interrupt = {
       ...call("success"),
-      toolName: "agent_interrupt",
+      toolName: "agent",
       presentation: {
         kind: "agent",
         action: "interrupt",
@@ -258,7 +258,7 @@ describe("a background process row", () => {
   it("offers no desktop Stop: killing a native process is not a desktop control", () => {
     const process = {
       itemKey: "proc-1",
-      toolName: "spawn_process",
+      toolName: "process",
       toolCallId: "call-proc",
       requestId: "parent-req",
       statusKind: "running",

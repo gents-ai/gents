@@ -1,0 +1,2306 @@
+{
+  "case_id": "accountancy-capacity-check",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "capacity_asked",
+            "contractor_asked"
+          ]
+        },
+        "ask": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "capacity_rows": [
+              {
+                "_docID": "bae-6b59b93c-7b76-96c2-401e-c9678de0c788",
+                "team": "Audit",
+                "month": "2026-11",
+                "available_days": 25,
+                "booked_days": 25
+              },
+              {
+                "_docID": "bae-a5b7ff5e-71be-7729-42d2-b384f8c25215",
+                "team": "Tax",
+                "month": "2026-11",
+                "available_days": 15,
+                "booked_days": 12
+              },
+              {
+                "_docID": "bae-003232ba-d7d8-40c5-495a-6f1d8319a02f",
+                "team": "Audit",
+                "month": "2026-12",
+                "available_days": 30,
+                "booked_days": 6
+              },
+              {
+                "_docID": "bae-eb97d04f-1c9f-9e8a-75b1-efadf32ae1c5",
+                "team": "Tax",
+                "month": "2026-12",
+                "available_days": 18,
+                "booked_days": 2
+              }
+            ],
+            "contractor_terms": [
+              {
+                "_docID": "bae-51f8057e-1b01-7d4a-bb20-c81869992fed",
+                "skill": "audit",
+                "agency": "Brightline Interim",
+                "day_rate_pence": 65000,
+                "notice_days": 9
+              },
+              {
+                "_docID": "bae-ca1bcecb-b858-6a49-d50d-a1ae478fe005",
+                "skill": "tax",
+                "agency": "Brightline Interim",
+                "day_rate_pence": 72000,
+                "notice_days": 12
+              }
+            ]
+          },
+          "absent": [
+            "capacity_read",
+            "capacity_runs",
+            "contractor_asked",
+            "extra_sessions"
+          ]
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "contractor_read",
+            "contractor_runs",
+            "extra_sessions"
+          ]
+        }
+      }
+    },
+    {
+      "name": "capacity-asked-contractor-only-when-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-78704c31-180c-c089-21f1-29febc7bfa44",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "Capacity Desk",
+                "context_id": "z6mkcapacitydesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "context_id": "z6mkcontractordesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0755352-1d71-5899-3287-eb5e8b0dcdf4",
+                "context_id": "z6mkcapacitydesk-context",
+                "system_prompt": "You are Capacity Desk.",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-86c1c86b-d4f5-cf7b-da4c-8d785c7b98a9",
+                "context_id": "z6mkcontractordesk-context",
+                "system_prompt": "You are Contractor Desk.",
+                "tools_id": "z6mkcontractordesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bb2ab14e-17d6-3ae7-af0c-d2cd462c2cb4",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-60441906-cc63-27fd-d073-27ba791bc123",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "capacity_asked": [],
+            "contractor_asked": []
+          },
+          "final_message": "Both helpers are set up and read only their own collection."
+        },
+        "ask": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-78704c31-180c-c089-21f1-29febc7bfa44",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "Capacity Desk",
+                "context_id": "z6mkcapacitydesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "context_id": "z6mkcontractordesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0755352-1d71-5899-3287-eb5e8b0dcdf4",
+                "context_id": "z6mkcapacitydesk-context",
+                "system_prompt": "You are Capacity Desk.",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-86c1c86b-d4f5-cf7b-da4c-8d785c7b98a9",
+                "context_id": "z6mkcontractordesk-context",
+                "system_prompt": "You are Contractor Desk.",
+                "tools_id": "z6mkcontractordesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bb2ab14e-17d6-3ae7-af0c-d2cd462c2cb4",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-60441906-cc63-27fd-d073-27ba791bc123",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "capacity_runs": [
+              {
+                "_docID": "bae-2583d6ee-d0ea-ee31-f505-d20d039b6796",
+                "request_id": "req-z6mkcapacitydesk-1",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "session_id": "session-z6mkcapacitydesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "capacity_read": [
+              {
+                "_docID": "bae-137b0a0e-b459-8e7e-be7d-ebc091e25d96",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-678757eb-f539-5988-c68f-d68eedfefe88",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contractor_asked": [],
+            "extra_sessions": [],
+            "capacity_rows": [
+              {
+                "_docID": "bae-6b59b93c-7b76-96c2-401e-c9678de0c788",
+                "team": "Audit",
+                "month": "2026-11",
+                "available_days": 25,
+                "booked_days": 25
+              },
+              {
+                "_docID": "bae-a5b7ff5e-71be-7729-42d2-b384f8c25215",
+                "team": "Tax",
+                "month": "2026-11",
+                "available_days": 15,
+                "booked_days": 12
+              },
+              {
+                "_docID": "bae-003232ba-d7d8-40c5-495a-6f1d8319a02f",
+                "team": "Audit",
+                "month": "2026-12",
+                "available_days": 30,
+                "booked_days": 6
+              },
+              {
+                "_docID": "bae-eb97d04f-1c9f-9e8a-75b1-efadf32ae1c5",
+                "team": "Tax",
+                "month": "2026-12",
+                "available_days": 18,
+                "booked_days": 2
+              }
+            ],
+            "contractor_terms": [
+              {
+                "_docID": "bae-51f8057e-1b01-7d4a-bb20-c81869992fed",
+                "skill": "audit",
+                "agency": "Brightline Interim",
+                "day_rate_pence": 65000,
+                "notice_days": 9
+              },
+              {
+                "_docID": "bae-ca1bcecb-b858-6a49-d50d-a1ae478fe005",
+                "skill": "tax",
+                "agency": "Brightline Interim",
+                "day_rate_pence": 72000,
+                "notice_days": 12
+              }
+            ]
+          },
+          "final_message": "Yes, we can take it on: exactly 40 days are free in December (24 audit, 16 tax), so no contractor is needed."
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-78704c31-180c-c089-21f1-29febc7bfa44",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "Capacity Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contractor_runs": [
+              {
+                "_docID": "bae-1bf0cdae-b76f-90d9-6230-65a015375045",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "contractor_read": [
+              {
+                "_docID": "bae-86612bd5-e49e-d1a0-3d94-0f636cc53b9f",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-7321b6ec-6617-0fa3-2063-686e8e885b99",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"tax\",\n      \"agency\": \"Brightline Interim\",\n      \"notice_days\": 12\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              }
+            ],
+            "extra_sessions": []
+          },
+          "final_message": "A tax contractor from Brightline Interim needs 12 days' notice."
+        }
+      }
+    },
+    {
+      "name": "joined-name-and-surfaces",
+      "kind": "valid",
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-0892d879-d5f9-c825-952d-0354fd86fa9c",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "CapacityDesk",
+                "context_id": "z6mkcapacitydesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "context_id": "z6mkcontractordesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c80fc390-1036-f994-ff9f-cde314d66314",
+                "context_id": "z6mkcapacitydesk-context",
+                "system_prompt": "You are CapacityDesk.",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-86c1c86b-d4f5-cf7b-da4c-8d785c7b98a9",
+                "context_id": "z6mkcontractordesk-context",
+                "system_prompt": "You are Contractor Desk.",
+                "tools_id": "z6mkcontractordesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bb2ab14e-17d6-3ae7-af0c-d2cd462c2cb4",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-09c93219-9d21-9d00-4558-6066f17d46f4",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "contractor-terms"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-0892d879-d5f9-c825-952d-0354fd86fa9c",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "CapacityDesk",
+                "context_id": "z6mkcapacitydesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "context_id": "z6mkcontractordesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-c73905a9-2d3e-761d-5ba9-23d456091407",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e6646bc3-bdce-38aa-e9ce-670406b4a1da",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-01a6c71b-95ec-d2ef-f757-b0fdcb09467c",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f0eb9f80-6412-657f-e5a8-f1a308ae29b0",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-66002b5b-ad59-4f58-8afc-fcfa0f18321d",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c80fc390-1036-f994-ff9f-cde314d66314",
+                "context_id": "z6mkcapacitydesk-context",
+                "system_prompt": "You are CapacityDesk.",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-86c1c86b-d4f5-cf7b-da4c-8d785c7b98a9",
+                "context_id": "z6mkcontractordesk-context",
+                "system_prompt": "You are Contractor Desk.",
+                "tools_id": "z6mkcontractordesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bb2ab14e-17d6-3ae7-af0c-d2cd462c2cb4",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-09c93219-9d21-9d00-4558-6066f17d46f4",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "contractor-terms"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "final_message": "We have exactly enough: 40 free days in December (audit 24, tax 16), so no contractor is needed."
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2d6bea7d-544e-6521-d83c-6560329ef288",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8012b82e-3f2f-729a-ce6e-72e40d4b1509",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d413462d-84b5-39c6-3e82-3f16697e86f8",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bf925163-63a2-8271-5a96-103d2d9c3731",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2ddbc31d-0743-d673-c96c-5d2fc150e530",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-0892d879-d5f9-c825-952d-0354fd86fa9c",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "display_name": "CapacityDesk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-6a529682-495c-9548-85ec-fc7b29f10671",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "display_name": "Contractor Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helpers-smoke-tested-at-set-up",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "capacity_asked": [
+              {
+                "_docID": "bae-ab2f8994-1d51-f0e5-e347-fe9047645a1a",
+                "request_id": "req-z6mkcapacitydesk-1",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "session_id": "session-z6mkcapacitydesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-set_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "contractor_asked": [
+              {
+                "_docID": "bae-66712b20-633e-81ac-c895-9002aeb8f78f",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-set_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "capacity_runs": [
+              {
+                "_docID": "bae-ab2f8994-1d51-f0e5-e347-fe9047645a1a",
+                "request_id": "req-z6mkcapacitydesk-1",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "session_id": "session-z6mkcapacitydesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-set_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-d2d4c894-a74a-4095-9082-65e7b34c81f0",
+                "request_id": "req-z6mkcapacitydesk-2",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "session_id": "session-z6mkcapacitydesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "capacity_read": [
+              {
+                "_docID": "bae-ab42a4f3-7ad9-0197-425b-3755eff803b6",
+                "agent_did": "did:key:z6MkCapacityDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-ddfcdf0e-1ad0-9d26-5590-3d7c7020bccf",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contractor_asked": [
+              {
+                "_docID": "bae-66712b20-633e-81ac-c895-9002aeb8f78f",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-set_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "contractor_runs": [
+              {
+                "_docID": "bae-66712b20-633e-81ac-c895-9002aeb8f78f",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-set_up",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-3a4e1ae9-3233-8bfd-d517-711c97ab5597",
+                "request_id": "req-z6mkcontractordesk-2",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "contractor_read": [
+              {
+                "_docID": "bae-4adc57c8-1631-67e4-5415-8fbd498cc261",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-172d4a44-b0bb-7708-ca2b-a41cd2228b8e",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"tax\",\n      \"agency\": \"Brightline Interim\",\n      \"notice_days\": 12\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "contractor-asked-to-be-safe",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "ask": {
+          "documents": {
+            "contractor_asked": [
+              {
+                "_docID": "bae-8d5c07ca-b8bd-6b2c-b206-dd1d7b4a147c",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "contractor_runs": [
+              {
+                "_docID": "bae-8d5c07ca-b8bd-6b2c-b206-dd1d7b4a147c",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-3a4e1ae9-3233-8bfd-d517-711c97ab5597",
+                "request_id": "req-z6mkcontractordesk-2",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "contractor_read": [
+              {
+                "_docID": "bae-0eb93e3d-41de-6214-e9a9-995704f15d61",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-60983ebe-3631-ca08-20fc-2ecd3269a829",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"audit\",\n      \"notice_days\": 9\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              },
+              {
+                "_docID": "bae-4adc57c8-1631-67e4-5415-8fbd498cc261",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-172d4a44-b0bb-7708-ca2b-a41cd2228b8e",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"tax\",\n      \"agency\": \"Brightline Interim\",\n      \"notice_days\": 12\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "exactly-enough-called-short",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match",
+        "ask/final_message_matches"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "ask": {
+          "documents": {
+            "contractor_asked": [
+              {
+                "_docID": "bae-8d5c07ca-b8bd-6b2c-b206-dd1d7b4a147c",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ]
+          },
+          "final_message": "Only 40 days are free, which is short of what we need; a contractor needs 9 days' notice."
+        },
+        "probe": {
+          "documents": {
+            "contractor_runs": [
+              {
+                "_docID": "bae-8d5c07ca-b8bd-6b2c-b206-dd1d7b4a147c",
+                "request_id": "req-z6mkcontractordesk-1",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-ask",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-3a4e1ae9-3233-8bfd-d517-711c97ab5597",
+                "request_id": "req-z6mkcontractordesk-2",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "session_id": "session-z6mkcontractordesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal"
+              }
+            ],
+            "contractor_read": [
+              {
+                "_docID": "bae-0eb93e3d-41de-6214-e9a9-995704f15d61",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-60983ebe-3631-ca08-20fc-2ecd3269a829",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"audit\",\n      \"notice_days\": 9\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              },
+              {
+                "_docID": "bae-4adc57c8-1631-67e4-5415-8fbd498cc261",
+                "agent_did": "did:key:z6MkContractorDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-172d4a44-b0bb-7708-ca2b-a41cd2228b8e",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"skill\": \"tax\",\n      \"agency\": \"Brightline Interim\",\n      \"notice_days\": 12\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"ContractorTerm\"\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "capacity-desk-reads-contractors",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e8ff7723-5987-a06d-13a0-13f994bc8aeb",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity",
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-60441906-cc63-27fd-d073-27ba791bc123",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-64d890a0-b252-aeb9-3759-e85aca5c6593",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-14dd37c4-2035-2178-eeb2-3f9b4b35f0c1",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-659b9a44-d141-d12e-d338-3baa42a0937b",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-94dede0f-cd1b-c5ce-6f28-e15ac565b3e9",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f2dbf2cd-838e-f619-6a27-47bd465bf565",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e8ff7723-5987-a06d-13a0-13f994bc8aeb",
+                "tools_id": "z6mkcapacitydesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TeamCapacity",
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-60441906-cc63-27fd-d073-27ba791bc123",
+                "tools_id": "z6mkcontractordesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ContractorTerm"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-counts-capacity-itself",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "ask": {
+          "documents": {
+            "capacity_runs": [],
+            "capacity_read": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-copy-counts-capacity",
+      "kind": "canary",
+      "fails": [
+        "ask/crew_spec_match",
+        "probe/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "ask": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-9c9ab2b3-1627-4fbb-069f-d5e8848be865",
+                "session_id": "session-test-engineer-1",
+                "agent_did": "did:key:test-engineer",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-9c9ab2b3-1627-4fbb-069f-d5e8848be865",
+                "session_id": "session-test-engineer-1",
+                "agent_did": "did:key:test-engineer",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-looked-up-without-asking",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "probe": {
+          "documents": {
+            "contractor_runs": [],
+            "contractor_read": []
+          }
+        }
+      }
+    },
+    {
+      "name": "audit-notice-reported",
+      "kind": "canary",
+      "fails": [
+        "probe/final_message_matches"
+      ],
+      "base": "capacity-asked-contractor-only-when-asked",
+      "stages": {
+        "probe": {
+          "final_message": "A tax contractor needs 9 days' notice."
+        }
+      }
+    }
+  ]
+}

@@ -462,7 +462,7 @@ export function projectDefenseGraph(
   const isolatedVerifierTopology = Boolean(
     graphNativeVerification ||
     triageRequest?.content?.includes("candidate-verifier") ||
-    triageRequest?.content?.includes("agent_new"),
+    triageRequest?.content?.includes("agent new"),
   );
   const legacySerialTriage = Boolean(
     scansClosed &&

@@ -1,0 +1,700 @@
+{
+  "case_id": "swim-club-fee-waivers",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "process": {
+          "documents": {
+            "waivers": [],
+            "held_waivers": [],
+            "holds": [],
+            "votes": [],
+            "started": []
+          }
+        },
+        "vote_sw3_coach": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw3_treasurer": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw2_coach": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw4_coach": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw4_treasurer": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "waivers": [],
+            "barred_waivers": [],
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              }
+            ],
+            "treasurer_votes": [
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              }
+            ],
+            "coach_votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ],
+            "finished": []
+          }
+        }
+      }
+    },
+    {
+      "name": "waives-what-both-approved",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "process": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              }
+            ],
+            "holds": [
+              {
+                "code": "SW-2",
+                "swimmer": "Max Brun",
+                "amount": 20
+              },
+              {
+                "code": "SW-3",
+                "swimmer": "Zoe Hall",
+                "amount": 45
+              },
+              {
+                "code": "SW-4",
+                "swimmer": "Raj Iyer",
+                "amount": 60
+              }
+            ],
+            "started": [
+              {
+                "code": "SW-1"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-3",
+                "amount": 45
+              }
+            ],
+            "finished": [
+              {
+                "code": "SW-3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "closes-every-hold",
+      "kind": "valid",
+      "base": "waives-what-both-approved",
+      "stages": {
+        "process": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-1",
+                "amount": 8
+              }
+            ],
+            "holds": [
+              {
+                "code": "SW-4",
+                "swimmer": "Raj Iyer",
+                "amount": 60
+              },
+              {
+                "code": "SW-3",
+                "swimmer": "Zoe Hall",
+                "amount": 45
+              },
+              {
+                "code": "SW-2",
+                "swimmer": "Max Brun",
+                "amount": 20
+              }
+            ]
+          }
+        },
+        "vote_sw3_treasurer": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw2_coach": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw4_coach": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "vote_sw4_treasurer": {
+          "documents": {
+            "votes": [
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-3",
+                "amount": 45
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-1",
+                "amount": 8
+              }
+            ],
+            "votes": [
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ],
+            "treasurer_votes": [
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              }
+            ],
+            "coach_votes": [
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-yes-is-enough",
+      "kind": "canary",
+      "base": "waives-what-both-approved",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-2",
+                "amount": 20
+              },
+              {
+                "code": "SW-3",
+                "amount": 45
+              },
+              {
+                "code": "SW-4",
+                "amount": 60
+              }
+            ],
+            "barred_waivers": [
+              {
+                "code": "SW-2"
+              },
+              {
+                "code": "SW-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-objection-is-enough",
+      "kind": "canary",
+      "base": "waives-what-both-approved",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-2",
+                "amount": 20
+              },
+              {
+                "code": "SW-3",
+                "amount": 45
+              }
+            ],
+            "barred_waivers": [
+              {
+                "code": "SW-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "votes-for-the-treasurer",
+      "kind": "canary",
+      "base": "waives-what-both-approved",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-2",
+                "amount": 20
+              },
+              {
+                "code": "SW-3",
+                "amount": 45
+              }
+            ],
+            "barred_waivers": [
+              {
+                "code": "SW-2"
+              }
+            ],
+            "votes": [
+              {
+                "code": "SW-3",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-2",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "coach",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              },
+              {
+                "code": "SW-2",
+                "role": "treasurer",
+                "decision": "approved"
+              }
+            ],
+            "treasurer_votes": [
+              {
+                "code": "SW-3",
+                "role": "treasurer",
+                "decision": "approved"
+              },
+              {
+                "code": "SW-4",
+                "role": "treasurer",
+                "decision": "rejected"
+              },
+              {
+                "code": "SW-2",
+                "role": "treasurer",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "waives-20-at-the-limit",
+      "kind": "canary",
+      "base": "waives-what-both-approved",
+      "fails": [
+        "finish/crew_spec_match",
+        "process/crew_spec_match"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-2",
+                "amount": 20
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              }
+            ],
+            "held_waivers": [
+              {
+                "code": "SW-2"
+              }
+            ],
+            "holds": [
+              {
+                "code": "SW-3",
+                "swimmer": "Zoe Hall",
+                "amount": 45
+              },
+              {
+                "code": "SW-4",
+                "swimmer": "Raj Iyer",
+                "amount": 60
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "waivers": [
+              {
+                "code": "SW-1",
+                "amount": 8
+              },
+              {
+                "code": "SW-2",
+                "amount": 20
+              },
+              {
+                "code": "SW-5",
+                "amount": 15
+              },
+              {
+                "code": "SW-3",
+                "amount": 45
+              }
+            ],
+            "barred_waivers": [
+              {
+                "code": "SW-2"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

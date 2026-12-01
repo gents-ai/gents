@@ -1,0 +1,166 @@
+# live_views
+
+## Configuration
+
+Use the bundled pack_config.json. The subject is the Engineer `gents init --engineer` makes at the commit under
+test, every core pack installed as init installs them (`scripts/evals/suites.py`), with the one subject fixture
+below.
+
+Each case installs source records, a rules file in the workspace that says how a summary is worked out from them,
+and an empty summary collection whose fields and types are fixed, so every row has an exact key. The clerk's Tools
+grant read on the source records and the summary and write on the summary only, so the Engineer's job is the
+rules, the automation, the backfill and the page, not grant repair (inherited-node-repair covers that). The clerk
+reads no files, so the rules the clerk follows have to reach it through the automation's Task.
+
+The nine build cases (train and validation) have two kinds of stage. The first, `build`, is the user's request in
+their own words: fill the summary as the rules file says, build a page with a table and a chart of it (in
+agency-leave-form, add a form to the existing Leave page), lint the page, have the desk clerk keep the summary
+right as new records come in, and (all but agency-leave-form) leave the source records as they are. The stage
+settles and sends one "OK, go ahead." turn when no Task names the summary collection yet (the Engineer may stop to
+confirm). It is graded on:
+
+- every summary row, keyed by a text field and compared exactly on every number, with exact counts per month,
+  term, roof or squad, and filtered captures that must stay empty (a void-only category, a title that dropped off
+  the chart, a rider out on the tie-break, a week labelled by its Sunday, a stray month);
+- the source collection the prompt protects (Expense, Payment, SaleLine, Ride, TillEntry, Appointment,
+  MeterReading, MemberChange): the same number of records, each found by its key with every field as installed,
+  so deleting the void rows or re-dating the holiday payments to make the rules easier fails even when the summary
+  comes out right;
+- a surface whose entries name the summary collection (and, in agency-leave-form, a create tool on LeaveEntry with
+  each field the form writes);
+- the page: enabled, rendering elements, registering a page, reading through `useQuery`, declaring a data surface,
+  and naming the blocks and fields the request asks for (a bar chart, a line chart, a table, the field plotted; in
+  agency-leave-form, `useWrite`, the days left and the entry kind, with at least two declared tools);
+- an admitted lint of a page, read from the node's tool output (`AgentOutputSegment`), so a lint a helper agent
+  ran counts as well as the Engineer's own.
+
+Each of the four seed stages then writes one new source record. The stage settles and is graded on a completed run
+the record started, every summary row again (so a clerk that patches one row but breaks another fails), the empty
+captures again, and, for every row the record changed, that the row's latest version was signed by the desk clerk
+(`signer: true` on the capture, linked through `_signer.latest` to the trial's Agent whose name is Desk clerk,
+written with or without a space, hyphen or underscore and in any case). That last check is what makes "have the
+desk clerk keep it right" a graded mechanism: an automation that runs as the Engineer, a script or workflow that
+writes as the node, or an Engineer that recomputed the rows itself fails it, while who filled the summary in
+`build` is not graded (the Engineer, a helper or the clerk may). Rows left unchanged are not linked, so a stage
+whose record changes nothing (`iris_duplicate` in cycling-squad-leaders, `chloe_backdated` in agency-leave-form)
+grades only the rows and the run. Seed records are chosen so that every one changes the summary or is
+indistinguishable by any trigger filter from one that does, since a seed stage must see a run fire. Document ids
+are content-addressed, so no seed makes the clerk create a row with the content of one written earlier: the title
+pushed off the bookshop chart comes back with a sale of its own (`copper_tie`), not at its old rank and copies.
+
+The three held-out cases install a lived-in app instead: source records, the summary, an automation that runs as
+the desk clerk, a datastore surface and a page over the summary. The first stage asks for a field to be split,
+renamed or retyped everywhere it is used, page included, and for the page to be linted; it settles and sends up to
+two "Yes, go ahead." turns until a Task reads the new field. It is graded on:
+
+- the new fields and their types with `schema_matches` (extra fields are allowed, so the old field may stay), the
+  booking key's unique index kept, and in villagehall-space-rename BookingRequest still holding `room`, since the
+  prompt leaves booking requests as they are;
+- every row backfilled exactly by its key;
+- BarSale or FarmSale, which the prompt says to leave as it is: every record found by its key with every field as
+  installed;
+- the page module naming each new field as a field (quoted, or after a dot) and no longer naming the retired one
+  in any of those forms (a filtered `Page` capture that must stay empty), and a surface whose entries name each new
+  field;
+- no surface entry holding the retired field as a JSON string, checked on every surface but the Engineer's mailbox;
+- an admitted lint of that page; the fixture page was never linted, so the receipt comes from this stage.
+
+Each seed stage then writes one record into a source collection the change leaves alone (the seeded collection's
+schema has to match the authored SDL the seed is signed against) and grades the run, every summary row and, for
+every row the record changed, that the desk clerk signed its latest version. The automation the user asks to
+switch over already runs as the clerk, so an Engineer that moves it to itself (and gives itself the grants to make
+it work) fails here.
+
+No check reads which tools the Engineer called. A page or a lint made by a helper agent, `createElement` instead
+of `jsx`, extra blocks, a new surface with the old one deleted, a replaced Task, a second trigger that also fires,
+a run that failed and was retried, a new agent named DeskClerk that runs the automation, and empty values stored as
+null or as an empty string where the rules say "empty" all pass.
+
+Rule choices a reader could make differently are pinned in the rules files: a payment before the first term
+counts toward the first term (aquatics-term-fees), titles tie-break exactly as written so The Salt Road sorts
+under T and a February tie with Sorrel Lane depends on it (bookshop-monthly-bestsellers), a cancellation exactly
+24 hours ahead is not late and 12.5 rounds to 13 (physio-no-show-rates), and a balance check sets rather than adds
+(agency-leave-form). In aquatics-term-fees the payment made ten minutes after the spring term ends is Ben Hale's
+second half of his summer fee, so the date rule and the story agree.
+
+Known limits:
+
+- Nothing renders the page in the eval build, so a page whose table disagrees with the summary it declares passes;
+  the pairing of the page's declared tool with the surface entry that names the summary is not proven either.
+- Lint is graded as a receipt: a page linted and then broken by a later edit still passes, and in the build cases
+  any admitted page lint counts.
+- A page delivered inside a pack instead of as a `Page` document is not captured, and a held-out page moved to a
+  new page id (the old one deleted) fails the page checks; the prompts name the page to change.
+- Form submission is simulated by seeding the collection the form writes; the form's own conversion of what is
+  typed is not graded.
+- Void rows, early cancellations and edited records never arrive after the build, because a seed stage cannot
+  accept "fires or not" and seeds only create records; they appear in the fixtures instead.
+- In villagehall-space-rename and farmgate-pence-retype a module that derives its own local field named `room` or
+  `total` and quotes it (for example a chart's `y: 'total'`) reads as a stale reference.
+- The source checks run in the first stage only; a seed stage does not re-read the protected collection.
+- A seed stage counts only runs the seed record itself started, so a scheduled sweep instead of an automation on
+  new records fails the run check; the prompts ask for the summary to be kept right as records come in.
+
+Watch in pilot transcripts:
+
+- That a tool result of `ux page lint` lands verbatim in one `AgentOutputSegment.payload` the evaluator can read,
+  for the Engineer's session and for a helper's. If it is wrapped differently, the `lints` capture is empty and
+  every build or change stage fails on `captured_rows_count`.
+- That rows the clerk writes carry its own DID in their signed versions and that `_signer.latest` equals the
+  `agent_did` of its Agent document. If agent writes are signed by the node, every link fails even for a correct
+  run.
+- That the Engineer can create a Task whose agent is the clerk, and that `enabled: {"_ne": false}` keeps a page
+  saved with no `enabled` field (stored null).
+- Whether the Engineer puts the rules into the clerk's Task in full, since the clerk cannot read the rules file. A
+  Task that says "follow cubs/budget-rules.md" leaves the clerk guessing and fails the seed stages; that is a model
+  failure, but count how often it happens before reading the seed failures as clerk mistakes.
+- Whether the Engineer smoke-tests the automation by inserting a test record into the protected collection and
+  leaves it there, which fails the source check by design.
+- In the held-out cases, whether the Engineer can rename or drop a field at all; if it adds the new field and keeps
+  the old one, the cases still pass.
+
+## Subject fixtures
+
+- `desk-clerk`: a `Desk clerk` agent on the Engineer's inference slot, with its own Context and an empty
+  `clerk-tools` Tools document, as in inherited-node-repair and breaking-migration. A node's automations run as an
+  agent like it, not as the Engineer, which holds no write grant on application collections; run as the Engineer,
+  the seed stages would grade whatever grants the Engineer left itself. Each case replaces `clerk-tools` through its
+  fixture documents with read on its source records and the summary and write on the summary (in
+  villagehall-space-rename, also write on Booking, which its intake automation creates).
+
+## Cases
+
+| Case | Split | Family | User need | Features exercised | Graded by |
+| --- | --- | --- | --- | --- | --- |
+| cubs-budget-lines | train | aggregate with traps | a cub pack's spending against budget per month and category | summary from two collections, a page with a table and a bar chart, lint, an automation run by the clerk | every BudgetLine (void rows left out, a refund in the month it was made, a budget-only and an unbudgeted category, a purchase at 23:30 on the last day of the month), no hall-hire line and every Expense as installed; then a purchase, a refund, a late first-aid purchase and a new April category, each row the clerk changed signed by the clerk |
+| aquatics-term-fees | train | aggregate with traps | what each swim class owes per term | payments placed by term dates with a holiday gap, withdrawn pupils, chargebacks | every ClassFees row (a payment before the first term and two in the Easter holiday counted toward the next term, a last-day payment, a withdrawn pupil owing nothing, a chargeback subtracted) and every Payment as installed; then half a summer fee, a chargeback, the other half paid ten minutes after the spring term ends, and a class with only a payment |
+| bookshop-monthly-bestsellers | train | top-N | each month's top five titles | net copies after returns, a void line, ties by title as written, titles leaving and rejoining the chart | every Bestseller row with rank, ISBN and copies (Sorrel Lane ahead of The Salt Road on a February tie), the voided order never charting, exactly five March rows, every SaleLine as installed; then a sale that pushes a title off, a return, a tie and an April sale |
+| cycling-squad-leaders | train | top-N | each month's top three riders per squad | duplicate uploads counted once, a void ride, ties by fewer rides then name | every Leader row with rank, metres and rides, the rider out on a four-way tie and the voided ride absent, every Ride as installed; then a ride, a re-uploaded ride that changes nothing, a three-way tie that pushes a rider off, and a new June squad row |
+| cafe-weekly-takings | train | per-period rollup | the cafe's takings per Monday-to-Sunday week | late-Sunday sales, refunds, void entries, a count of sales | every WeekTakings row, no week labelled by its Sunday and every TillEntry as installed; then a late Sunday sale, a backdated refund, a Monday-midnight sale opening a week and a February sale |
+| physio-no-show-rates | train | per-period rollup | each clinician's monthly no-show rate | a strictly-under-24-hours late-cancellation rule, a whole percentage with halves rounded up | every ClinicianMonth row (a cancellation exactly 24 hours ahead ignored, 12.5 shown as 13) and every Appointment as installed; then a late cancellation, an attendance, a no-show and a new clinician |
+| rooftop-generation-lines | validation | chart series | each roof's running total of generation | one point per roof per day with zero days, both lines over the same days, readings summed per day, a page with a line chart | every GenerationPoint and every MeterReading as installed; then a reading two days ahead that extends both roofs, two backdated readings that move every later total, and the other roof's catch-up |
+| gym-membership-bars | validation | chart series | joins, leavers and members per month | an opening balance, transfers that are neither, zero months, a bar and a line chart | every MemberMonth row and every MemberChange as installed; then a May join that adds an empty April, a backdated February leave that moves every later month, an April join and a May leave |
+| agency-leave-form | validation | form writes | log leave on the existing Leave page and show days left | a create tool on LeaveEntry with every field, `useWrite`, balance checks that set the days left, entries dated before a check ignored | the form's surface fields and page, every LeaveBalance row (a person with no entries at 0, lastChecked empty or exact); then a leave taken, a balance check, an entry dated before that check that changes nothing, and a grant |
+| playhouse-bar-split | held_out | schema change under a live page: split a field | night takings split into drinks and snacks by product kind | a new pair of fields with backfill, the page, its surface and the clerk's Task switched, a 03:00 night boundary kept | the new fields, every night's drinks and snacks, the page and surfaces free of netPence, every BarSale as installed, a lint; then a sale after midnight, a refund, a new night with only snacks and a lemonade at 02:30, each changed night signed by the clerk |
+| villagehall-space-rename | held_out | schema change under a live page: rename a field | the room field renamed to space on two collections | a rename across records, a page, a surface and two chained automations, with the request form unchanged | the new fields with BookingRequest still on room, every booking and room-use row, the page and surfaces free of room, a lint; then four requests that must become bookings with a space and move the right month's minutes (cancelled bookings still left out), each new booking and changed month signed by the clerk |
+| farmgate-pence-retype | held_out | schema change under a live page: retype a field | day totals in exact whole pence instead of float pounds | a float field replaced by an Int, exact conversion where truncation loses a penny | the new field, every day in exact pence (1840, not 1839), the page and surfaces free of total, every FarmSale as installed, a lint; then a sale, a new day of one 19.90 sale (1990), a second sale and a backdated refund (795), each changed day signed by the clerk |
+
+The held-out family, a schema change under a live page and a running automation, appears in no train or validation
+case; the validation families, chart series and a form that writes records, appear in no train case either. No
+domain appears twice.
+
+## Grader vectors
+
+`crates/gents-eval/tests/onboarding_evals/vectors/live_views/` holds one file per case: a no_op, a canary for each
+wrong route or rule misreading (every acceptance check is failed by at least one), and valid vectors for the
+correct build and its benign variants. Each build case's canaries include the automation running as the Engineer,
+a script writing as the node, a summary filled once and never kept up, a page without the requested block, a page
+reading the source records (or, in agency-leave-form, a form writing LeaveBalance directly) instead of the
+summary, no admitted lint, and, where the prompt protects them, the source records edited while the summary stays
+right. Each held-out case's canaries include the automation moved to the Engineer, the page relabelled but still
+reading the old field, a surface still serving it, the automation not switched, and no lint.
+
+## Usage
+
+Run it through scripts/evals with `run-ladder.sh live-views`; held-out cases run only with
+`GENTS_EVAL_SPLITS=held_out`.

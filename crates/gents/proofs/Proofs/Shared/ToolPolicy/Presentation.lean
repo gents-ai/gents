@@ -38,7 +38,7 @@ def admissionDecision (granted hidden : Bool) (origin : Origin) : AdmissionDecis
 /-- The tools a model needs to reach every other one: hiding them would leave
 no way to call what is hidden or to repair the configuration. -/
 def isGateway (name : String) : Bool :=
-  ["script", "config", "load_skill", "spawn_process"].contains name
+  ["script", "config", "load_skill", "process"].contains name
 
 /-- A listed tool is hidden only while `script`, the way left to call it, is
 on the built surface. When `script` is not selected, or a ceiling removed it,

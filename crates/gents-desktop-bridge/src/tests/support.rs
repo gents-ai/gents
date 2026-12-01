@@ -341,8 +341,8 @@ pub async fn provenance_fixture() -> ProvenanceFixture {
                 "PARENT-OPENS-WORK",
                 vec![StreamChunk::tool_call(
                     "tc_start",
-                    "agent_new",
-                    serde_json::json!({"agent": "worker", "prompt": "CHILD-OPENING-WORK"})
+                    "agent",
+                    serde_json::json!({"argv": ["new", "worker"], "options": {"prompt": "CHILD-OPENING-WORK"}})
                         .to_string(),
                 )],
             )],
@@ -395,14 +395,14 @@ pub async fn provenance_fixture() -> ProvenanceFixture {
             vec![
                 StreamChunk::tool_call(
                     "tc_message",
-                    "agent_message",
-                    serde_json::json!({"session_id": child_session, "message": "CHILD-FOLLOW-UP"})
+                    "agent",
+                    serde_json::json!({"argv": ["message", child_session], "options": {"message": "CHILD-FOLLOW-UP"}})
                         .to_string(),
                 ),
                 StreamChunk::tool_call(
                     "tc_existing",
-                    "agent_message",
-                    serde_json::json!({"session_id": "sess_existing", "message": "EXISTING-FOLLOW-UP"})
+                    "agent",
+                    serde_json::json!({"argv": ["message", "sess_existing"], "options": {"message": "EXISTING-FOLLOW-UP"}})
                         .to_string(),
                 ),
             ],

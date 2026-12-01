@@ -1,0 +1,18 @@
+{
+  "id": "plugin-authoring",
+  "title": "Engineer plugin authoring",
+  "coverage": [
+    "pure JavaScript sealed rules plugin built, tested with inline cases and refusals, and run live",
+    "data-backed plugin using data_calls reads and atomic writes with balance and duplicate-sequence invariants",
+    "in-place plugin rebuild bumping version with automatic Tools digest pin migration",
+    "least-privilege specialist agent executing a compiled data-mutating plugin",
+    "zero-bash pack export and pack build bundling a compiled WASM plugin with schema and linted UI page",
+    "exact rule plugins whose own test cases pass and which an agent calls on every new record, graded on hidden records against a reference implementation",
+    "largest-remainder and Sainte-Laguë splits with remainder and tie rules",
+    "marginal tariff and levy bands rounded once at the end",
+    "month-end, leap-day and weekend date schedules",
+    "loan schedules in minor units past 2^53 with half-even and half-up rounding",
+    "ISO 11649 and ISO 7064 check characters over long digit strings",
+    "64-bit linear congruential lottery draws"
+  ]
+}

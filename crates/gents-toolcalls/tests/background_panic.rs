@@ -48,11 +48,11 @@ async fn accepted_background_panic_terminalizes_and_notifies_before_release() {
     bind_claimed_hook_request(&hook, claimed.lifecycle).await;
     hook.on_completion_call(&user_text_message("run tool"), &[])
         .await;
-    let args = r#"{"tool_name":"panicking_tool","args":{}}"#;
-    accept_hook_tool_call(&hook, "meta-background-panic", "spawn_process", args, None).await;
+    let args = r#"{"argv":["spawn","panicking_tool"],"options":{"arguments":{}}}"#;
+    accept_hook_tool_call(&hook, "meta-background-panic", "process", args, None).await;
     let action = hook
         .on_tool_call(
-            "spawn_process",
+            "process",
             None,
             "meta-background-panic",
             args,

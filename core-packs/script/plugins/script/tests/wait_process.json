@@ -5,16 +5,19 @@
   "tools": {
     "definitions": [
       {
-        "name": "wait_process",
-        "description": "Waits for a process.",
+        "name": "process",
+        "description": "Manages background processes.",
         "parameters": {
           "type": "object",
           "properties": {
-            "tool_call_id": {
-              "type": "string"
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "timeout_secs": {
-              "type": "integer"
+            "options": {
+              "type": "object"
             }
           }
         }
@@ -22,10 +25,15 @@
     ],
     "calls": [
       {
-        "tool_name": "wait_process",
+        "tool_name": "process",
         "arguments": {
-          "tool_call_id": "spawned:p-1",
-          "timeout_secs": 5
+          "argv": [
+            "wait",
+            "spawned:p-1"
+          ],
+          "options": {
+            "timeout_secs": 5
+          }
         },
         "result": {
           "ok": true,

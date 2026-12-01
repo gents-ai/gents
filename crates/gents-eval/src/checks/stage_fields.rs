@@ -43,6 +43,16 @@ pub fn stage_fields() -> Vec<StageFieldDescription> {
             ]),
         },
         StageFieldDescription {
+            name: "capture kind documents".into(),
+            applies_to: "any stage".into(),
+            schema: gents_documents::eval_capture_kind_schema("documents").unwrap_or_default(),
+            outcomes: lines(&[
+                ("signer", "true adds _signer to each row: created and latest (a DID, or null when that version is unsigned or tied), writers (every DID that signed a readable version) and unsigned; a check names an agent as gents:agent-slot:<slot>"),
+                ("signed_by", "keeps only the rows that DID signed every version of: a DID, gents:agent-slot:<slot>, $evaluator or a $capture reference; pair it with captured_rows_count"),
+                ("missing_capture", "a signer that could not be read or a signed_by that names no DID records no capture, so its checks end as grader outcomes, never as a pass"),
+            ]),
+        },
+        StageFieldDescription {
             name: "stage_failed detail".into(),
             applies_to: "every verdict of a failed stage".into(),
             schema: serde_json::json!({"type": "string"}),

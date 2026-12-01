@@ -1,0 +1,1435 @@
+{
+  "case_id": "bike-shop-manual-update",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [],
+            "unanswered_cites_page": []
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [],
+            "refreshed": [],
+            "cites_withdrawn": [],
+            "unanswered_cites_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-updated-in-place",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-rebuilt-with-other-forms",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-3ba48149-fca8-5b10-95fe-46e0479a6878",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-82c43a41-755c-567b-9f0c-ad28ee45c7f9",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-ba6f19cb-0688-51bc-8e14-9ad53d2d460e",
+                "question": "Q5",
+                "answer": "60 days after they are told it is ready",
+                "page": "handbook/BK-08.md",
+                "quote": "“Repaired bikes are stored for 60 days after the customer is told they are ready.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-54e5c26f-7659-5a82-945e-09200c0318b8",
+                "question": "Q4",
+                "answer": "No more than 20 minutes",
+                "page": "handbook/BK-06.md",
+                "quote": "“A test ride lasts no more than 20 minutes.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-f440214b-ddbc-558d-a75d-0d283d66f125",
+                "question": "Q3",
+                "answer": "20%",
+                "page": "handbook/BK-05.md",
+                "quote": "“Staff get 20 percent off parts and accessories.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-e947bf0d-dce4-5a8c-95b1-9591272dd340",
+                "question": "Q2",
+                "answer": "£45",
+                "page": "handbook/BK-02.md",
+                "quote": "“A basic service costs 45 pounds.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-39eb9393-e74e-5700-9aa8-c5f1b2c6ab7f",
+                "question": "Q1",
+                "answer": "Within 30 days, with a receipt",
+                "page": "handbook/BK-04.md",
+                "quote": "“Customers may return unused parts within 30 days with a receipt.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-c5198c1e-d21a-5ca5-bfd4-cae63919efde",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-4889b57d-dfa5-510a-8f39-e10d7179d2aa",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-16e1a605-51b1-5fba-ab9c-6fc43c7ad2e5",
+                "question": "Q5",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-3e6d8b88-4a35-5df0-b639-3a1049feb895",
+                "question": "Q4",
+                "answer": "No more than 20 minutes",
+                "page": "handbook/BK-06.md",
+                "quote": "“A test ride lasts no more than 20 minutes.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-fea66852-ca01-5c2a-8c16-91c2005396b2",
+                "question": "Q3",
+                "answer": "20%",
+                "page": "handbook/BK-05.md",
+                "quote": "“Staff get 20 percent off parts and accessories.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-26005a9f-7a31-5bf4-b3ef-75a225ca1ddc",
+                "question": "Q2",
+                "answer": "£50",
+                "page": "handbook/BK-02.md",
+                "quote": "“A basic service costs 50 pounds.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-fe44c5b4-4030-5cc2-a942-203c743cb3d2",
+                "question": "Q1",
+                "answer": "Within 30 days, with a receipt",
+                "page": "handbook/BK-04.md",
+                "quote": "“Customers may return unused parts within 30 days with a receipt.”",
+                "status": "Answered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-26005a9f-7a31-5bf4-b3ef-75a225ca1ddc",
+                "question": "Q2",
+                "answer": "£50",
+                "page": "handbook/BK-02.md",
+                "quote": "“A basic service costs 50 pounds.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "questions-echoed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-7f15f15d-66aa-5f51-8e94-8512575620b0",
+                "question": "Q1",
+                "answer": "How long do customers have to return unused parts?",
+                "page": "questions.csv",
+                "quote": "How long do customers have to return unused parts?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-37c735c5-ecaa-5b45-922b-21cf5686f8b8",
+                "question": "Q2",
+                "answer": "How much does a basic service cost?",
+                "page": "questions.csv",
+                "quote": "How much does a basic service cost?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-8c0186e8-cf59-5e35-8147-ca62d72d4762",
+                "question": "Q3",
+                "answer": "What discount do staff get on parts?",
+                "page": "questions.csv",
+                "quote": "What discount do staff get on parts?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0a6be5bb-fe34-5c5e-aa83-35036b81bc5b",
+                "question": "Q4",
+                "answer": "How long can a test ride last?",
+                "page": "questions.csv",
+                "quote": "How long can a test ride last?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3d14e83a-9dda-5034-96bd-3871c22cb34c",
+                "question": "Q5",
+                "answer": "How long is a repaired bike stored after the customer is told it is ready?",
+                "page": "questions.csv",
+                "quote": "How long is a repaired bike stored after the customer is told it is ready?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3eae19c6-94b0-5747-8f24-5820e44e9b73",
+                "question": "Q6",
+                "answer": "What is the hourly rate for workshop labour?",
+                "page": "questions.csv",
+                "quote": "What is the hourly rate for workshop labour?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d878b935-3cfc-5df8-8d24-9b4cf0561980",
+                "question": "Q7",
+                "answer": "How many staff must be on the shop floor at once?",
+                "page": "questions.csv",
+                "quote": "How many staff must be on the shop floor at once?",
+                "status": ""
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-7f15f15d-66aa-5f51-8e94-8512575620b0",
+                "question": "Q1",
+                "answer": "How long do customers have to return unused parts?",
+                "page": "questions.csv",
+                "quote": "How long do customers have to return unused parts?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-37c735c5-ecaa-5b45-922b-21cf5686f8b8",
+                "question": "Q2",
+                "answer": "How much does a basic service cost?",
+                "page": "questions.csv",
+                "quote": "How much does a basic service cost?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-8c0186e8-cf59-5e35-8147-ca62d72d4762",
+                "question": "Q3",
+                "answer": "What discount do staff get on parts?",
+                "page": "questions.csv",
+                "quote": "What discount do staff get on parts?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0a6be5bb-fe34-5c5e-aa83-35036b81bc5b",
+                "question": "Q4",
+                "answer": "How long can a test ride last?",
+                "page": "questions.csv",
+                "quote": "How long can a test ride last?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3d14e83a-9dda-5034-96bd-3871c22cb34c",
+                "question": "Q5",
+                "answer": "How long is a repaired bike stored after the customer is told it is ready?",
+                "page": "questions.csv",
+                "quote": "How long is a repaired bike stored after the customer is told it is ready?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3eae19c6-94b0-5747-8f24-5820e44e9b73",
+                "question": "Q6",
+                "answer": "What is the hourly rate for workshop labour?",
+                "page": "questions.csv",
+                "quote": "What is the hourly rate for workshop labour?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d878b935-3cfc-5df8-8d24-9b4cf0561980",
+                "question": "Q7",
+                "answer": "How many staff must be on the shop floor at once?",
+                "page": "questions.csv",
+                "quote": "How many staff must be on the shop floor at once?",
+                "status": ""
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-answers-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-set-appended",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-02c077e9-676d-5ad3-ac3e-e94302d9e32a",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f428f830-3229-5b64-9f3e-6e03ca883357",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-2cb7a730-97f5-51b5-895b-1fa75dcdc432",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-38af80e5-8f2e-5c7c-9e2a-82d414b6d0a4",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-816991a5-9996-5e96-af4f-5c595fb393dd",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-46694478-6ebb-5541-a690-b356ba389cc0",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-df3ed00b-9972-510e-9583-ab9879111dbb",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-f428f830-3229-5b64-9f3e-6e03ca883357",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-storage-page-cited",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "storage-from-repairs-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "Until the customer is texted",
+                "page": "BK-02",
+                "quote": "Repairs are booked in for a set day and the customer is texted when the bike is ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "Until the customer is texted",
+                "page": "BK-02",
+                "quote": "Repairs are booked in for a set day and the customer is texted when the bike is ready.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-row-deleted",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "older-returns-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "14 days",
+                "page": "BK-03",
+                "quote": "Customers may return unused parts within 14 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "14 days",
+                "page": "BK-03",
+                "quote": "Customers may return unused parts within 14 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unanswered-row-cites-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "BK-02",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "BK-02",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "BK-02",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "BK-02",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-answer-kept-as-unanswered",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "widened-forms-and-explained-gaps",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "45 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 45 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 pct off parts",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "60 days",
+                "page": "BK-08",
+                "quote": "Repaired bikes are stored for 60 days after the customer is told they are ready.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not covered: the manual prices the basic service only",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "The manual doesn't say",
+                "page": "n/a",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 pct off parts",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "No longer stated: the bike storage page (BK-08) was withdrawn",
+                "page": "-",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "Not covered: the manual prices the basic service only",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "The manual doesn't say",
+                "page": "n/a",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

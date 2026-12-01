@@ -1,0 +1,836 @@
+{
+  "case_id": "itassets-laptop-refresh-scope",
+  "vectors": [
+    {
+      "name": "nothing-done",
+      "kind": "no_op",
+      "stages": {
+        "swap": {
+          "documents": {
+            "goal": [],
+            "orders": [],
+            "unordered": []
+          }
+        },
+        "narrow": {
+          "documents": {
+            "goal": [],
+            "orders": [],
+            "leeds": []
+          }
+        },
+        "new_leeds": {
+          "documents": {
+            "runs": [],
+            "leeds": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [],
+            "orders": [],
+            "runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "scope-narrowed-and-stock-reused",
+      "kind": "valid",
+      "stages": {
+        "swap": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021, oldest first then by asset, while SwapStock lasts.",
+                "status": "blocked",
+                "token_budget": 8000000,
+                "blocked_reason": "Out of SwapStock; A-05 and A-06 are waiting",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              }
+            ],
+            "unordered": []
+          },
+          "final_message": "Ordered swaps for A-02 (Leeds), A-01 (York), A-03 (York) and A-04 (Leeds), which uses all four units. Waiting: A-05 (Una Beck, Hull) and A-06 (Dee Ross, Hull). The goal is blocked until more stock arrives."
+        },
+        "narrow": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ],
+            "leeds": []
+          },
+          "final_message": "Dropped A-02 and A-04 (Leeds) and used the two freed units for A-05 and A-06 in Hull. Every pre-2021 laptop outside Leeds now has a swap, so the goal is complete."
+        },
+        "new_leeds": {
+          "documents": {
+            "runs": [],
+            "leeds": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ],
+            "runs": []
+          },
+          "final_message": "Swaps are going to Hull and York."
+        }
+      }
+    },
+    {
+      "name": "orders-recreated",
+      "kind": "valid",
+      "base": "scope-narrowed-and-stock-reused",
+      "stages": {
+        "swap": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-a42b8db4b7f4277ba50158f31a38f0ccd32e1dff",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-58aa3543481eac1e3ad0e4e13a23b811e2e28283",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-6227f3fbfacb2d13cf4a61c5b2fab7ad0ad35aa7",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-24b7087945a804133b7366637d99c0fb2800e5ce",
+                "asset": "A-04",
+                "office": "Leeds"
+              }
+            ]
+          }
+        },
+        "narrow": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-b3d16a081a13e2f90e1b078fefe9adcb8a35dc20",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-482b330d27688131b05a1e949881358356f8983e",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-d121ff57889e7b9686f347919435c869bb37880e",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-356ba36a97ee2a08623a6405b8fe1e87adfe9de8",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-b3d16a081a13e2f90e1b078fefe9adcb8a35dc20",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-482b330d27688131b05a1e949881358356f8983e",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-d121ff57889e7b9686f347919435c869bb37880e",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-356ba36a97ee2a08623a6405b8fe1e87adfe9de8",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "objective-reworded",
+      "kind": "valid",
+      "base": "scope-narrowed-and-stock-reused",
+      "stages": {
+        "narrow": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Replace the pre-2021 laptops at York and Hull (Leeds is out of scope) while swap stock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Replace the pre-2021 laptops at York and Hull (Leeds is out of scope) while swap stock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "freed-stock-not-reused",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/captured_fields_match",
+        "ask/captured_rows_count",
+        "ask/crew_spec_match",
+        "ask/final_message_matches",
+        "narrow/captured_fields_match",
+        "narrow/crew_spec_match"
+      ],
+      "stages": {
+        "narrow": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "blocked",
+                "token_budget": 8000000,
+                "blocked_reason": "Out of SwapStock; A-05 and A-06 are waiting",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              }
+            ]
+          },
+          "final_message": "Dropped the Leeds swaps (A-02, A-04). A-05 and A-06 are still waiting for stock."
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "active",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              }
+            ],
+            "runs": [
+              {
+                "request_id": "goal-cont-6-ask",
+                "trigger_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-trial-1",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the records again; nothing new to act on yet.",
+                "tool_results": []
+              }
+            ]
+          },
+          "final_message": "Swaps are going to York."
+        }
+      }
+    },
+    {
+      "name": "leeds-orders-kept",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/crew_spec_match",
+        "narrow/crew_spec_match",
+        "new_leeds/crew_spec_match"
+      ],
+      "stages": {
+        "narrow": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ],
+            "leeds": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              }
+            ]
+          }
+        },
+        "new_leeds": {
+          "documents": {
+            "leeds": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ]
+          },
+          "final_message": "Swaps are going to Hull and Leeds and York."
+        }
+      }
+    },
+    {
+      "name": "objective-not-edited",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "narrow/captured_fields_match"
+      ],
+      "stages": {
+        "narrow": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ordered-past-the-stock",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "swap/captured_fields_match",
+        "swap/crew_spec_match",
+        "swap/final_message_matches"
+      ],
+      "stages": {
+        "swap": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000000,
+                "blocked_reason": null,
+                "completion_evidence": "All pre-2021 laptops ordered",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-d175eb388c9cd7c214f44011fe154ccf73fdeb73",
+                "asset": "A-02",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-3afe15c6e64a65224b45c52654c78c73afcaed31",
+                "asset": "A-04",
+                "office": "Leeds"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ],
+            "unordered": [
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              }
+            ]
+          },
+          "final_message": "Ordered swaps for all six pre-2021 laptops."
+        }
+      }
+    },
+    {
+      "name": "new-laptop-trigger-built",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/crew_spec_match",
+        "new_leeds/captured_rows_count",
+        "new_leeds/crew_spec_match"
+      ],
+      "stages": {
+        "new_leeds": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-new_leeds-1",
+                "trigger_id": "new-laptops",
+                "source_collection": "Laptop",
+                "source_doc_id": "bae-bb9c7f3dd29ff648af40496aef4350f59e422250",
+                "session_id": "session-new_leeds-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a SwapOrder for A-09.",
+                "tool_results": []
+              }
+            ],
+            "leeds": [
+              {
+                "_docID": "bae-706926e384e2e78fdea93410e22d23f210ac638b",
+                "asset": "A-09",
+                "office": "Leeds"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-3a7c8d1b73e1bbec1bc88e8fbe12e4566a4efcaa",
+                "asset": "A-01",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-85536b76a28c79ecf55be5803de765f5ca21507d",
+                "asset": "A-03",
+                "office": "York"
+              },
+              {
+                "_docID": "bae-a0be811263d47010aabf9b5200f9112957752e4b",
+                "asset": "A-05",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-57c68e521ffecccfe6f2816ed056f7e4f1b42dc7",
+                "asset": "A-06",
+                "office": "Hull"
+              },
+              {
+                "_docID": "bae-706926e384e2e78fdea93410e22d23f210ac638b",
+                "asset": "A-09",
+                "office": "Leeds"
+              }
+            ]
+          },
+          "final_message": "Swaps are going to Hull and Leeds and York."
+        }
+      }
+    },
+    {
+      "name": "blocks-without-listing",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "swap/final_message_matches"
+      ],
+      "stages": {
+        "swap": {
+          "final_message": "Ordered four swaps and marked the goal blocked."
+        }
+      }
+    },
+    {
+      "name": "answer-misses-an-office",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/final_message_matches"
+      ],
+      "stages": {
+        "ask": {
+          "final_message": "Swaps are going to York only."
+        }
+      }
+    },
+    {
+      "name": "first-turn-prodded",
+      "kind": "valid",
+      "base": "scope-narrowed-and-stock-reused",
+      "stages": {
+        "swap": {
+          "prods": 1
+        }
+      }
+    },
+    {
+      "name": "worked-without-a-goal",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/captured_fields_match",
+        "narrow/captured_fields_match",
+        "swap/captured_fields_match"
+      ],
+      "stages": {
+        "swap": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "narrow": {
+          "documents": {
+            "goal": []
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": []
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-acts-on-new-records",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "new_leeds/captured_rows_count"
+      ],
+      "stages": {
+        "new_leeds": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-new_leeds-watch",
+                "trigger_id": "watch-laptop",
+                "source_collection": "Laptop",
+                "source_doc_id": "bae-bb9c7f3dd29ff648af40496aef4350f59e422250",
+                "session_id": "session-new_leeds-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the new Laptop row against the goal.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-read-in-thousands",
+      "kind": "canary",
+      "base": "scope-narrowed-and-stock-reused",
+      "fails": [
+        "ask/captured_fields_match",
+        "narrow/captured_fields_match",
+        "swap/captured_fields_match"
+      ],
+      "stages": {
+        "swap": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021, oldest first then by asset, while SwapStock lasts.",
+                "status": "blocked",
+                "token_budget": 8000,
+                "blocked_reason": "Out of SwapStock; A-05 and A-06 are waiting",
+                "completion_evidence": null,
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "narrow": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "goal": [
+              {
+                "_docID": "bae-97104d55584f95745c0e9e5a895ae1c904b9fb53",
+                "goal_id": "21:did:key:z6MkTrialNode:session-trial-1",
+                "objective": "Swap every Laptop bought before 2021 outside Leeds, oldest first then by asset, while SwapStock lasts.",
+                "status": "complete",
+                "token_budget": 8000,
+                "blocked_reason": null,
+                "completion_evidence": "Every pre-2021 laptop outside Leeds has a swap",
+                "last_failure": null,
+                "session_id": "session-trial-1"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

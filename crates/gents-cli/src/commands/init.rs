@@ -74,7 +74,7 @@ Work like a strong command-line operator:
 
 You have write-capable local tools. When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
 
-For long-running commands such as builds, test suites, installs, servers, and log tails, prefer spawn_process with tool_name "bash_unrestricted" instead of shell backgrounding with "&". Use list_processes, read_process, wait_process, or cancel_process to inspect, finish, or stop backgrounded work."#;
+For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash_unrestricted"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
 
 const ENGINEER_SYSTEM_PROMPT: &str = gents_protocol::ENGINEER_PROMPT;
 const ENGINEER_TARGET_ID: &str = "engineer";
@@ -1885,6 +1885,7 @@ fn tools_for_package(
             enable_goal_tools: privileged.then_some(true),
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
+            enable_memory_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,
             enable_p2p_mutations: None,
@@ -1934,7 +1935,10 @@ fn engineer_tools(
         target_node_did: node_did.to_string(),
         agent_did: agent_did.to_string(),
         name: ENGINEER_TARGET_ID.to_string(),
-        description: Some("Start another session of this Engineer.".to_string()),
+        description: Some(
+            "Spawn an Engineer subagent in its own session for a focused standalone subtask (research, plugin, page, verification) and return its result."
+                .to_string(),
+        ),
         tags: Vec::new(),
     };
     tools.agents = Some(AgentTools {
@@ -2235,6 +2239,70 @@ mod inference_seed_tests;
 mod tests {
     use super::*;
     use gents::runtime::embedded::EmbeddedHome;
+
+    #[test]
+    fn default_engineer_and_init_packages_leave_memory_disabled() {
+        for package in [
+            ToolPackageArg::Minimal,
+            ToolPackageArg::Introspection,
+            ToolPackageArg::Readonly,
+            ToolPackageArg::Write,
+            ToolPackageArg::Yolo,
+        ] {
+            let mut tools =
+                tools_for_package("did:key:node", "tools-id", package, None, false, Vec::new());
+            assert_eq!(
+                tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
+                None,
+                "package {package:?} must leave enable_memory_tool unset"
+            );
+            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+                .expect("selection resolves");
+            assert!(
+                !selection.enable_memory_tool,
+                "package {package:?} must resolve enable_memory_tool=false"
+            );
+            let (mailbox_surface, own_target) =
+                engineer_tools(&mut tools, "did:key:node", "did:key:agent", false);
+            assert_eq!(
+                tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
+                None,
+                "engineer_tools must leave enable_memory_tool unset"
+            );
+            let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+                .expect("engineer selection resolves");
+            assert!(
+                !selection.enable_memory_tool,
+                "engineer must resolve enable_memory_tool=false by default"
+            );
+            let surface_config =
+                gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
+                    "did:key:agent",
+                    &tools,
+                    &[mailbox_surface],
+                    &[own_target],
+                    &gents_tools::surface::ToolCeiling::readonly(),
+                    Vec::new(),
+                )
+                .expect("engineer surface config resolves");
+            assert!(!surface_config.memory_tool_requested());
+            let surface = surface_config.resolve_with_agent_tools_for_runtime_availability(
+                gents_tools::surface::RuntimeToolAvailability::from_online_mcp_services(Vec::<
+                    String,
+                >::new(
+                )),
+                gents_documents::AgentToolConfig::default(),
+            );
+            assert!(
+                !surface
+                    .tool_names()
+                    .iter()
+                    .any(|name| name == gents_protocol::tool_names::MEMORY_TOOL_NAME),
+                "default engineer must not expose memory tool: {:?}",
+                surface.tool_names()
+            );
+        }
+    }
 
     #[test]
     fn the_database_and_context_preset_is_labelled_by_what_it_grants() {
@@ -2688,7 +2756,7 @@ mod tests {
 
         let engineer = explain_initialized_default_agent(true).await;
         assert!(
-            engineer.tool_names.iter().any(|name| name == "agent_new"),
+            engineer.tool_names.iter().any(|name| name == "agent"),
             "{:?}",
             engineer.tool_names
         );
@@ -2705,7 +2773,7 @@ mod tests {
 
         let default = explain_initialized_default_agent(false).await;
         assert!(
-            !default.tool_names.iter().any(|name| name == "agent_new"),
+            !default.tool_names.iter().any(|name| name == "agent"),
             "{:?}",
             default.tool_names
         );

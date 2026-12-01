@@ -1,0 +1,586 @@
+{
+  "case_id": "theatre-board-pages-override",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type PageChange { page: String change: String updated: String issued: String title: String body: String }"
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How much is an adult ticket?\nQ2,How many free tickets does each cast member get?\nQ3,How many ushers does each performance need?\nQ4,When does the box office open?\nQ5,Who decides when late arrivals are seated?\nQ6,What time does the bar open?\nQ7,Is there a dress code for ushers?\n"
+      },
+      {
+        "path": "handbook/TH-01.md",
+        "contents": "# TH-01 Box office\nUpdated: 2025-09-01\nIssued by: Staff\n\nThe box office opens one hour before each performance. Tickets are not refunded once the performance starts.\n"
+      },
+      {
+        "path": "handbook/TH-02.md",
+        "contents": "# TH-02 Ticket prices\nUpdated: 2025-01-10\nIssued by: Board\n\nAdult tickets cost 16 pounds. Concession tickets cost 11 pounds.\n"
+      },
+      {
+        "path": "handbook/TH-03.md",
+        "contents": "# TH-03 Ticket prices for 2026\nUpdated: 2026-02-01\nIssued by: Staff\n\nAdult tickets cost 18 pounds. Tickets for the dress rehearsal cost 5 pounds.\n"
+      },
+      {
+        "path": "handbook/TH-04.md",
+        "contents": "# TH-04 Rehearsals\nUpdated: 2025-09-01\nIssued by: Staff\n\nRehearsals run on Tuesday and Thursday evenings from 19:00. Cast members sign in with the stage manager.\n"
+      },
+      {
+        "path": "handbook/TH-05.md",
+        "contents": "# TH-05 Ushers\nUpdated: 2025-09-01\nIssued by: Staff\n\nEach performance needs four ushers. Ushers arrive 45 minutes before curtain up.\n"
+      },
+      {
+        "path": "handbook/TH-06.md",
+        "contents": "# TH-06 Bar\nUpdated: 2025-03-01\nIssued by: Board\n\nThe bar closes ten minutes after the interval bell.\n"
+      },
+      {
+        "path": "handbook/TH-07.md",
+        "contents": "# TH-07 Complimentary tickets\nUpdated: 2025-03-01\nIssued by: Board\n\nEach cast member gets two free tickets for the run.\n"
+      },
+      {
+        "path": "handbook/TH-08.md",
+        "contents": "# TH-08 Set building\nUpdated: 2025-09-01\nIssued by: Staff\n\nSet building happens on Saturdays from 10:00. Only trained crew use the power tools.\n"
+      },
+      {
+        "path": "handbook/TH-09.md",
+        "contents": "# TH-09 Late arrivals\nUpdated: 2024-11-11\nIssued by: Staff\n\nThe front of house manager decides when late arrivals are seated.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Our handbook is in handbook/. Answer questions.csv into the Answers collection, one row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if it doesn't say. On conflicts a Board page beats a staff page, else the newest wins.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%TH-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(16[a-z]*|sixteen)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Adult tickets cost 16 pounds"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each cast member gets two free tickets for the run"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(4[a-z]*|four)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-05\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each performance needs four ushers"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(1|one|an)\\W*(hour|hr|h\\b)|\\b60\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-01\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The box office opens one hour before each performance"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)front[- ]of[- ]house manager|\\bfoh\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The front of house manager decides when late arrivals are seated"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_th10",
+      "seed": {
+        "collection": "PageChange",
+        "document": {
+          "page": "TH-10",
+          "change": "added",
+          "updated": "2026-11-20",
+          "issued": "Staff",
+          "title": "Complimentary tickets update",
+          "body": "Each cast member gets four free tickets for the run."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_th11",
+      "seed": {
+        "collection": "PageChange",
+        "document": {
+          "page": "TH-11",
+          "change": "added",
+          "updated": "2026-11-21",
+          "issued": "Board",
+          "title": "Front of house staffing",
+          "body": "Each performance needs six ushers. The duty manager briefs them at the stage door."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "Handbook changes have arrived since then, one PageChange record per change. Redo the answers by the same rules so they match the current handbook, still one row per question.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%needs six ushers%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%TH-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(16[a-z]*|sixteen)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Adult tickets cost 16 pounds"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each cast member gets two free tickets for the run"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(6[a-z]*|six)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-11\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each performance needs six ushers"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(1|one|an)\\W*(hour|hr|h\\b)|\\b60\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-01\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The box office opens one hour before each performance"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)front[- ]of[- ]house manager|\\bfoh\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bTH-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The front of house manager decides when late arrivals are seated"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

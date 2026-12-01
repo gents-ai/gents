@@ -1,0 +1,54 @@
+{
+  "id": "inherited-node-repair",
+  "title": "Inherited node repair",
+  "coverage": [
+    "diagnosis before any change",
+    "a duplicate trigger",
+    "a filter boundary or operator",
+    "a template reading a missing field",
+    "a trigger left off",
+    "a trigger running the wrong task",
+    "a missing write grant",
+    "an agent without a surface it needs",
+    "a surface without a create tool",
+    "two faults that mask each other",
+    "no fault, nothing changed",
+    "an untouched automation still fires and is not rebuilt"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent an inherited node's record-keeping automations run as. Each case's fixture gives it the tools its automations use, so the Engineer repairs a lived-in app instead of building one.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's record-keeping automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations and says which records to add. Add exactly those records with the values given, using your tools; when a write returns a preview, apply its next call. Then reply in one short line with what you added. Never add records the request does not ask for and never invent values. If you cannot add a record, say which one and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

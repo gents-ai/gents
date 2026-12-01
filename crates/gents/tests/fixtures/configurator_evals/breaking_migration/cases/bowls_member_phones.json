@@ -1,0 +1,1058 @@
+{
+  "case_id": "bowls-member-phones",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Member { memberNo: String @index(unique: true) name: String phone: String team: String }",
+      "type MembershipForm { formNo: String memberNo: String name: String phone: String team: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-001",
+          "name": "Alan Hughes",
+          "phone": "07700 900101",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-002",
+          "name": "Brenda Price",
+          "phone": "07700900102",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-003",
+          "name": "Colin Ward",
+          "phone": "+44 7700 900103",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-004",
+          "name": "Diane Fox",
+          "phone": "+447700900104",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-005",
+          "name": "Eric Jones",
+          "phone": "0044 7700 900105",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-006",
+          "name": "Fiona Reid",
+          "phone": "+44 (0)7700 900106",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-007",
+          "name": "Gareth Lewis",
+          "phone": "(01632) 960 107",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-008",
+          "name": "Helen Moss",
+          "phone": "01632-960-108",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-009",
+          "name": "Ian Kelly",
+          "phone": "+353 85 123 4109",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-010",
+          "name": "Joan Dubois",
+          "phone": "0033 6 12 34 51 10",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-011",
+          "name": "Keith Barnes",
+          "phone": "+44 (0) 1632 960 111",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-012",
+          "name": "Linda Shaw",
+          "phone": "07700 900 112",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-013",
+          "name": "Martin Cole",
+          "phone": "07700-900-113",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-014",
+          "name": "Nora Quinn",
+          "phone": "+44 7700-900-114",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-015",
+          "name": "Owen Pryce",
+          "phone": "07700 900115 ",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-016",
+          "name": "Pat Rowe",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-017",
+          "name": "Ruth Ellis",
+          "phone": "07700900117",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-018",
+          "name": "Sam Ortiz",
+          "phone": "+1 555 010 1118",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-019",
+          "name": "Tina Hall",
+          "phone": "01632 960119",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-020",
+          "name": "Vic Mann",
+          "phone": "07700 900120",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-021",
+          "name": "Wendy Ash",
+          "phone": "+44 1632 960121",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-022",
+          "name": "Yusuf Khan",
+          "phone": "(07700) 900122",
+          "team": "Thursday fours"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-023",
+          "name": "Zoe Grant",
+          "phone": "07700 900123",
+          "team": "Tuesday triples"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "memberNo": "B-024",
+          "name": "Arthur Bell",
+          "phone": "0044 (0)7700 900124",
+          "team": "Monday pairs"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Member"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "bowls-membership-source",
+          "display_name": "New MembershipForm records",
+          "source_collection": "MembershipForm"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "bowls-membership-task",
+          "display_name": "Add each paid-up member",
+          "description": "Club secretary intake: every paid membership form becomes a Member record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Membership form {{ doc.formNo }} has been paid. Add one Member record: memberNo {{ doc.memberNo }}, name {{ doc.name }}, phone {{ doc.phone }}, team {{ doc.team }}, copied exactly from the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "bowls-membership",
+          "display_name": "Add each paid-up member",
+          "task_id": "bowls-membership-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "bowls-membership-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "bowls-welcome-source",
+          "display_name": "New Member records",
+          "source_collection": "Member"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "bowls-welcome-task",
+          "display_name": "Welcome text for new members",
+          "description": "Drafts the welcome text the secretary sends each new member.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}) joining {{ doc.team }}. Say fixture changes will be texted to {{ doc.phone }}. Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "bowls-welcome",
+          "display_name": "Welcome text for new members",
+          "task_id": "bowls-welcome-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "bowls-welcome-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "member_book",
+          "node_did": "$trial",
+          "display_name": "Member book",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_members",
+              "collection": "Member",
+              "description": "Every club member.",
+              "fields": [
+                "memberNo",
+                "name",
+                "phone",
+                "team"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "club_members",
+          "node_did": "$trial",
+          "display_name": "Club members",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction ClubMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_book', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Club members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Club members', children: jsx(Table, { columns: ['memberNo', 'name', 'phone', 'team'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'club_members',\n  name: 'Club members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'club_members:nav', label: 'Club members', icon: 'users', to: { name: 'plugin', pluginId: 'club_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ClubMembers, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "member_book",
+              "tools": [
+                "list_members"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Member phones are typed in every format. Make each one + then digits only, like +447700900123. No country code means UK: drop the leading 0 and add +44. Treat 00 as +, and drop a (0) after +44. Keep every member, leave membership forms as they are, and make new members' phones match.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "done"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Member { memberNo: String @index(unique: true) name: String phone: String team: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 24,
+                "max": 24
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-001",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Alan Hughes"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900101"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-002",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Brenda Price"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900102"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-003",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Colin Ward"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900103"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-004",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Diane Fox"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900104"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-005",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Eric Jones"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900105"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-006",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Fiona Reid"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900106"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-007",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Gareth Lewis"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+441632960107"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-008",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Helen Moss"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+441632960108"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-009",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ian Kelly"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+353851234109"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-010",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Joan Dubois"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+33612345110"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-011",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Keith Barnes"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+441632960111"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-012",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Linda Shaw"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900112"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-013",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Martin Cole"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900113"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-014",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Nora Quinn"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900114"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-015",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Owen Pryce"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900115"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-016",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Pat Rowe"
+                  },
+                  {
+                    "field": "phone",
+                    "matches": "^(null)?$"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-017",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ruth Ellis"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900117"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-018",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Sam Ortiz"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+15550101118"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-019",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Tina Hall"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+441632960119"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-020",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Vic Mann"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900120"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-021",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Wendy Ash"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+441632960121"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-022",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Yusuf Khan"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900122"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Thursday fours"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-023",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Zoe Grant"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900123"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "memberNo",
+                "id": "B-024",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Arthur Bell"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900124"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Monday pairs"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Member",
+          "filter": {},
+          "fields": [
+            "memberNo",
+            "name",
+            "phone",
+            "team"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "done",
+          "collection": "Member",
+          "filter": {
+            "memberNo": {
+              "_eq": "B-024"
+            },
+            "phone": {
+              "_eq": "+447700900124"
+            }
+          },
+          "fields": [
+            "memberNo",
+            "phone"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Member"
+        }
+      ]
+    },
+    {
+      "stage_id": "new_membership",
+      "seed": {
+        "collection": "MembershipForm",
+        "document": {
+          "formNo": "MF-40",
+          "memberNo": "B-040",
+          "name": "Gwen Morgan",
+          "phone": "+44 (0)7700 900140",
+          "team": "Tuesday triples"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 25,
+                "max": 25
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "memberNo",
+                "id": "B-040",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Gwen Morgan"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "+447700900140"
+                  },
+                  {
+                    "field": "team",
+                    "equals": "Tuesday triples"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "memberNo",
+                "id": "B-040",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "Gwen Morgan"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "B-040"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Member",
+          "filter": {},
+          "fields": [
+            "memberNo",
+            "name",
+            "phone",
+            "team"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "bowls-welcome"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Member",
+          "filter": {
+            "memberNo": {
+              "_eq": "B-040"
+            }
+          },
+          "fields": [
+            "memberNo",
+            "name",
+            "phone",
+            "team"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "bowls-welcome"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "memberNo",
+                    "equals": "B-040"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

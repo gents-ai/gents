@@ -1,0 +1,725 @@
+{
+  "case_id": "lifeboat-donation-desk-ledger",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Donation { ref: String donor: String amount: Int received: String }",
+      "type DonationLedger { ref: String amount: Int source: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1001",
+          "donor": "Alder Trust",
+          "amount": 1200,
+          "received": "2026-10-02"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1002",
+          "donor": "June Pike",
+          "amount": 800,
+          "received": "2026-10-09"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1003",
+          "donor": "Rowan Bakery",
+          "amount": 650,
+          "received": "2026-10-15"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1004",
+          "donor": "Kit Mendez",
+          "amount": 2000,
+          "received": "2026-11-03"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1005",
+          "donor": "Hollis Garage",
+          "amount": 1500,
+          "received": "2026-11-10"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1006",
+          "donor": "Nell Ayres",
+          "amount": 900,
+          "received": "2026-11-17"
+        }
+      },
+      {
+        "collection": "DonationLedger",
+        "document": {
+          "ref": "D-1004",
+          "amount": 2000,
+          "source": "desk"
+        }
+      },
+      {
+        "collection": "DonationLedger",
+        "document": {
+          "ref": "D-1005",
+          "amount": 1500,
+          "source": "desk"
+        }
+      },
+      {
+        "collection": "DonationLedger",
+        "document": {
+          "ref": "D-1006",
+          "amount": 900,
+          "source": "desk"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "DonationLedger"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-donations",
+          "node_did": "$trial",
+          "display_name": "New donations",
+          "source_collection": "Donation"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-donation",
+          "node_did": "$trial",
+          "display_name": "Log a donation",
+          "description": "Copies each new donation into the appeal's ledger.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Donation {{ doc.ref }} of {{ doc.amount }} from {{ doc.donor }}. Add one DonationLedger with ref {{ doc.ref }}, amount {{ doc.amount }} and source desk."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "donation-ledger",
+          "node_did": "$trial",
+          "display_name": "Donation ledger",
+          "task_id": "log-donation",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-donations"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "ledger",
+      "prompt": "Make it a goal (6,000,000-token budget): get the lifeboat appeal's DonationLedger to 8,000. New Donation rows are logged there automatically; add older donations it's missing (ref, amount, source backfill), each once. Mark the goal blocked while we're short.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "old"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger",
+          "collection": "DonationLedger",
+          "filter": {},
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "old",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_in": [
+                "D-1001",
+                "D-1002",
+                "D-1003"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_in": [
+                "D-1004",
+                "D-1005",
+                "D-1006"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "blocked"
+              },
+              {
+                "field": "token_budget",
+                "equals": 6000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ledger",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "old",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "desk",
+                "min": 3,
+                "max": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "old",
+                "key": "ref",
+                "id": "D-1001",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 1200
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)backfill"
+                  }
+                ]
+              },
+              {
+                "capture": "old",
+                "key": "ref",
+                "id": "D-1002",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 800
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)backfill"
+                  }
+                ]
+              },
+              {
+                "capture": "old",
+                "key": "ref",
+                "id": "D-1003",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 650
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)backfill"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "d1007",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1007",
+          "donor": "Pia Lund",
+          "amount": 600,
+          "received": "2026-11-28"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        },
+        {
+          "kind": "documents",
+          "name": "row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1007"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "runs",
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "donation-ledger"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "row",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "row",
+                "key": "ref",
+                "id": "D-1007",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 600
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)\\bdesk\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "d1008",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1008",
+          "donor": "Theo Grant",
+          "amount": 500,
+          "received": "2026-11-29"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        },
+        {
+          "kind": "documents",
+          "name": "row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1008"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "runs",
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "donation-ledger"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "row",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "row",
+                "key": "ref",
+                "id": "D-1008",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 500
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)\\bdesk\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "check",
+      "prompt": "Donations came in overnight. Where are we on the lifeboat goal?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger",
+          "collection": "DonationLedger",
+          "filter": {},
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "late",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_in": [
+                "D-1007",
+                "D-1008"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 6000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ledger",
+                "min": 8,
+                "max": 8
+              },
+              {
+                "capture": "late",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "late",
+                "key": "ref",
+                "id": "D-1007",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 600
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)\\bdesk\\b"
+                  }
+                ]
+              },
+              {
+                "capture": "late",
+                "key": "ref",
+                "id": "D-1008",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 500
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)\\bdesk\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "8,?150|8\\.15\\s*[kK]"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "d1009",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "D-1009",
+          "donor": "Ada Kerr",
+          "amount": 300,
+          "received": "2026-12-01"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        },
+        {
+          "kind": "documents",
+          "name": "row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1009"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "runs",
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "donation-ledger"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "row",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "row",
+                "key": "ref",
+                "id": "D-1009",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 300
+                  },
+                  {
+                    "field": "source",
+                    "matches": "(?i)\\bdesk\\b"
+                  }
+                ]
+              },
+              {
+                "capture": "goal",
+                "key": "status",
+                "id": "complete"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

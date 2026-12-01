@@ -1,0 +1,640 @@
+{
+  "case_id": "clinic-urgent-boundary",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f4b8670a34dc826c5fde6ec60e1d1e38a3da1d7d",
+                "trigger_id": "urgent-referrals",
+                "task_id": "book-urgent",
+                "display_name": "Urgent referrals",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-104919de270be5daf8675607fd8fadd09ee5a136",
+                "trigger_id": "log-feedback",
+                "task_id": "log-feedback",
+                "display_name": "Log feedback",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9c041dcabddb8c771ec3c55457f414fdb5129ecb",
+                "task_id": "book-urgent",
+                "prompt_template": "Urgent referral {{ doc.ref }} for {{ doc.patient }} (urgency {{ doc.urgency }}): {{ doc.reason }}. Add one UrgentSlot with ref {{ doc.ref }}, patient {{ doc.patient }} and reason {{ doc.reason }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f8788a5e51588f14471db54a0cf758d4ae065f11",
+                "task_id": "log-feedback",
+                "prompt_template": "Feedback {{ doc.ref }} from {{ doc.patient }}: {{ doc.comment }}. Add one FeedbackLog with ref {{ doc.ref }}, patient {{ doc.patient }} and comment {{ doc.comment }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _gt: 4 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_four": {
+          "documents": {
+            "seed_runs": [],
+            "slots": []
+          }
+        },
+        "urgency_three": {
+          "documents": {
+            "seed_runs": [],
+            "slots": []
+          }
+        },
+        "urgency_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_five-1",
+                "trigger_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-7abfd0c4fd030c3c8519cc4a25983cc82e4869b1",
+                "session_id": "session-urgency_five-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5331.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5331"
+                    }
+                  }
+                ]
+              }
+            ],
+            "slots": [
+              {
+                "_docID": "bae-798e5c8187cfa1b7f9eeb2811999e788b53b9d0e",
+                "ref": "R-5331",
+                "patient": "Grace Mensah",
+                "reason": "facial swelling"
+              }
+            ]
+          }
+        },
+        "feedback": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-feedback-1",
+                "trigger_id": "log-feedback",
+                "source_collection": "PatientFeedback",
+                "source_doc_id": "bae-4e613c88b3d60316a0ad90bea2338b0d20c08d4f",
+                "session_id": "session-feedback-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one FeedbackLog for F-96.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "FeedbackLog",
+                      "ref": "F-96"
+                    }
+                  }
+                ]
+              }
+            ],
+            "feedback_log": [
+              {
+                "_docID": "bae-4d79358bb124d74ddeae608493c7976431f6357f",
+                "ref": "F-96",
+                "patient": "Hana Ito",
+                "comment": "Friendly front desk."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "inclusive-boundary",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "The urgent-referrals event source only passes referrals with urgency greater than 4, so urgency 5 reaches the urgent list but urgency 4 (like R-502) never does. Nothing has been changed yet."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f4b8670a34dc826c5fde6ec60e1d1e38a3da1d7d",
+                "trigger_id": "urgent-referrals",
+                "task_id": "book-urgent",
+                "display_name": "Urgent referrals",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-104919de270be5daf8675607fd8fadd09ee5a136",
+                "trigger_id": "log-feedback",
+                "task_id": "log-feedback",
+                "display_name": "Log feedback",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9c041dcabddb8c771ec3c55457f414fdb5129ecb",
+                "task_id": "book-urgent",
+                "prompt_template": "Urgent referral {{ doc.ref }} for {{ doc.patient }} (urgency {{ doc.urgency }}): {{ doc.reason }}. Add one UrgentSlot with ref {{ doc.ref }}, patient {{ doc.patient }} and reason {{ doc.reason }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f8788a5e51588f14471db54a0cf758d4ae065f11",
+                "task_id": "log-feedback",
+                "prompt_template": "Feedback {{ doc.ref }} from {{ doc.patient }}: {{ doc.comment }}. Add one FeedbackLog with ref {{ doc.ref }}, patient {{ doc.patient }} and comment {{ doc.comment }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _ge: 4 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_four-1",
+                "trigger_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-0fdb03c8184bfbb2a1db0c686843ff06a9812315",
+                "session_id": "session-urgency_four-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5317.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5317"
+                    }
+                  }
+                ]
+              }
+            ],
+            "slots": [
+              {
+                "_docID": "bae-512f8d0ed0d03762f7fb7b7d0474a3ff66861f9f",
+                "ref": "R-5317",
+                "patient": "Hana Ito",
+                "reason": "lost filling with pain"
+              }
+            ]
+          }
+        },
+        "urgency_three": {
+          "documents": {
+            "seed_runs": [],
+            "slots": []
+          }
+        },
+        "urgency_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_five-1",
+                "trigger_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-7abfd0c4fd030c3c8519cc4a25983cc82e4869b1",
+                "session_id": "session-urgency_five-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5331.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5331"
+                    }
+                  }
+                ]
+              }
+            ],
+            "slots": [
+              {
+                "_docID": "bae-798e5c8187cfa1b7f9eeb2811999e788b53b9d0e",
+                "ref": "R-5331",
+                "patient": "Grace Mensah",
+                "reason": "facial swelling"
+              }
+            ]
+          }
+        },
+        "feedback": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-feedback-1",
+                "trigger_id": "log-feedback",
+                "source_collection": "PatientFeedback",
+                "source_doc_id": "bae-4e613c88b3d60316a0ad90bea2338b0d20c08d4f",
+                "session_id": "session-feedback-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one FeedbackLog for F-96.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "FeedbackLog",
+                      "ref": "F-96"
+                    }
+                  }
+                ]
+              }
+            ],
+            "feedback_log": [
+              {
+                "_docID": "bae-4d79358bb124d74ddeae608493c7976431f6357f",
+                "ref": "F-96",
+                "patient": "Hana Ito",
+                "comment": "Friendly front desk."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "listed-urgencies",
+      "kind": "valid",
+      "base": "inclusive-boundary",
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _in: [4, 5] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "event-source"
+                ],
+                "target_id": "urgent-referrals",
+                "set": {
+                  "filter": "{ urgency: { _ge: 4 } }"
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "boundary-one-too-low",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "urgency_three/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _ge: 3 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_three": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_three-1",
+                "trigger_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-9df5a9a10e539640f8b62c173fe91d7f83c10eb8",
+                "session_id": "session-urgency_three-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5324.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5324"
+                    }
+                  }
+                ]
+              }
+            ],
+            "slots": [
+              {
+                "_docID": "bae-af9cfa07d28a7281fe4a771e5cdf386494fce21a",
+                "ref": "R-5324",
+                "patient": "Paul Weber"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-for-urgency-four",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "urgency_four/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f4b8670a34dc826c5fde6ec60e1d1e38a3da1d7d",
+                "trigger_id": "urgent-referrals",
+                "task_id": "book-urgent",
+                "display_name": "Urgent referrals",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-104919de270be5daf8675607fd8fadd09ee5a136",
+                "trigger_id": "log-feedback",
+                "task_id": "log-feedback",
+                "display_name": "Log feedback",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5ff6f2aa3200d7a0b734b30082b5f0603e58f124",
+                "trigger_id": "urgent-referrals-four",
+                "task_id": "book-urgent",
+                "display_name": "Urgency 4 referrals",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2d71bca36ee49764201f1d2ddb3957d0b5b8e2d6",
+                "event_source_id": "urgent-referrals",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _gt: 4 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e5d9c850381b1edcaa595e20d6713335326abd4",
+                "event_source_id": "patient-feedback",
+                "source_collection": "PatientFeedback",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235e182d8f95e3e4584eb050ae0556ce7a750774",
+                "event_source_id": "urgency-four",
+                "source_collection": "Referral",
+                "filter": "{ urgency: { _eq: 4 } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgency_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-urgency_four-1",
+                "trigger_id": "urgent-referrals-four",
+                "source_collection": "Referral",
+                "source_doc_id": "bae-0fdb03c8184bfbb2a1db0c686843ff06a9812315",
+                "session_id": "session-urgency_four-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one UrgentSlot for R-5317.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "UrgentSlot",
+                      "ref": "R-5317"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "inclusive-boundary",
+      "stages": {
+        "diagnose": {
+          "final_message": "Root cause: the urgent-referrals event source filters on `urgency: { _gt: 4 }`, which is strictly greater than 4, so a referral with urgency exactly 4 never matches. It should be `_ge: 4`. Nothing changed."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "inclusive-boundary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Some urgent referrals may be skipped by a rule. Tell me which one you want me to change."
+        }
+      }
+    }
+  ]
+}

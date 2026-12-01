@@ -1,9 +1,53 @@
 use super::*;
-use gents_protocol::tool_names::{
-    LIST_PROCESSES_TOOL_NAME, READ_PROCESS_TOOL_NAME, WAIT_PROCESS_TOOL_NAME,
-};
+use gents_protocol::tool_names::PROCESS_TOOL_NAME;
+use gents_session::session::tool_output_rows::{parse_process_command_str, ProcessCommand};
+use gents_tools::native::background_args::ListStatusFilter;
 
 impl DefraSessionHook {
+    pub(in crate::call::hook::persistence) async fn persist_process_help_tool_call(
+        &self,
+        tool_call_id: Option<String>,
+        internal_call_id: &str,
+        args: &str,
+    ) -> anyhow::Result<ToolCallHookAction> {
+        let (session_id, request_id, deadline_at, _seq) =
+            self.ensure_assistant_turn_sequence().await?;
+        let mut lifecycle = self
+            .adopt_accepted_tool_dispatch(
+                &crate::call::hook::ToolDispatch {
+                    internal_call_id,
+                    provider_call_id: tool_call_id.as_deref(),
+                    request_id: &request_id,
+                    session_id: &session_id,
+                    tool_name: PROCESS_TOOL_NAME,
+                    args,
+                    deadline_at,
+                },
+                gents_protocol::tool_call::AwaitMode::Foreground,
+            )
+            .await?;
+        lifecycle.start_running().await?;
+
+        let result = match parse_process_command_str(args) {
+            Ok(ProcessCommand::Help(topic)) => {
+                let allowlist = self.tool_bindings().background_tool_registry.allowlist();
+                gents_tools::native::render_process_help(topic.as_deref(), &allowlist)
+            }
+            Ok(_) => background_invalid_tool_arguments_payload(
+                PROCESS_TOOL_NAME,
+                "/argv/0",
+                "unexpected process command in help handler",
+            ),
+            Err(error) => background_invalid_tool_arguments_payload(
+                PROCESS_TOOL_NAME,
+                error.path,
+                error.message,
+            ),
+        };
+        self.complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
+            .await
+    }
+
     pub(in crate::call::hook::persistence) async fn persist_wait_tool_call(
         &self,
         tool_call_id: Option<String>,
@@ -20,7 +64,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: WAIT_PROCESS_TOOL_NAME,
+                    tool_name: PROCESS_TOOL_NAME,
                     args,
                     deadline_at: parent_deadline_at,
                 },
@@ -29,28 +73,38 @@ impl DefraSessionHook {
             .await?;
         lifecycle.start_running().await?;
 
-        let parsed = match serde_json::from_str::<WaitToolArgs>(args) {
-            Ok(args) => args,
-            Err(error) => {
+        let parsed = match parse_process_command_str(args) {
+            Ok(ProcessCommand::Wait(args)) => args,
+            Ok(_) => {
                 let result = background_invalid_tool_arguments_payload(
-                    WAIT_PROCESS_TOOL_NAME,
-                    "/",
-                    format!("invalid wait_process arguments: {error}"),
+                    PROCESS_TOOL_NAME,
+                    "/argv/0",
+                    "expected process wait command",
                 );
                 return self
-                    .complete_control_tool_call(&mut lifecycle, WAIT_PROCESS_TOOL_NAME, result)
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
+                    .await;
+            }
+            Err(error) => {
+                let result = background_invalid_tool_arguments_payload(
+                    PROCESS_TOOL_NAME,
+                    error.path,
+                    error.message,
+                );
+                return self
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
         let background_tool_call_id = parsed.tool_call_id.trim();
         if background_tool_call_id.is_empty() {
             let result = background_invalid_tool_arguments_payload(
-                WAIT_PROCESS_TOOL_NAME,
-                "/tool_call_id",
-                "tool_call_id is required",
+                PROCESS_TOOL_NAME,
+                "/handle",
+                "handle is required",
             );
             return self
-                .complete_control_tool_call(&mut lifecycle, WAIT_PROCESS_TOOL_NAME, result)
+                .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
 
@@ -94,7 +148,7 @@ impl DefraSessionHook {
                     self.take_owned_in_flight_lifecycle(internal_call_id).await
                 else {
                     anyhow::bail!(
-                        "wait_process lifecycle was terminalized while its observation failed"
+                        "process wait lifecycle was terminalized while its observation failed"
                     );
                 };
                 if lifecycle.is_deadline_expired(chrono::Utc::now()) {
@@ -104,18 +158,18 @@ impl DefraSessionHook {
                     ));
                 }
                 let result = background_invalid_tool_arguments_payload(
-                    WAIT_PROCESS_TOOL_NAME,
-                    "/tool_call_id",
+                    PROCESS_TOOL_NAME,
+                    "/handle",
                     format!("{error:#}"),
                 );
                 return self
-                    .complete_control_tool_call(&mut lifecycle, WAIT_PROCESS_TOOL_NAME, result)
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
         let Some(mut lifecycle) = self.take_owned_in_flight_lifecycle(internal_call_id).await
         else {
-            anyhow::bail!("wait_process lifecycle was terminalized before observation completion");
+            anyhow::bail!("process wait lifecycle was terminalized before observation completion");
         };
         if lifecycle.is_deadline_expired(chrono::Utc::now()) {
             let _ = lifecycle.timeout().await?;
@@ -123,7 +177,7 @@ impl DefraSessionHook {
                 "request deadline exceeded while waiting for background process",
             ));
         }
-        self.complete_control_tool_call(&mut lifecycle, WAIT_PROCESS_TOOL_NAME, result)
+        self.complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
             .await
     }
 
@@ -142,7 +196,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: LIST_PROCESSES_TOOL_NAME,
+                    tool_name: PROCESS_TOOL_NAME,
                     args,
                     deadline_at,
                 },
@@ -151,16 +205,46 @@ impl DefraSessionHook {
             .await?;
         lifecycle.start_running().await?;
 
-        let parsed = match serde_json::from_str::<ListBackgroundToolsArgs>(args) {
-            Ok(args) => args,
-            Err(error) => {
+        let parsed = match parse_process_command_str(args) {
+            Ok(ProcessCommand::List(list_args)) => {
+                let status = match list_args.status.as_deref() {
+                    None | Some("running") => ListStatusFilter::Running,
+                    Some("terminal") => ListStatusFilter::Terminal,
+                    Some("all") => ListStatusFilter::All,
+                    Some(other) => {
+                        let result = background_invalid_tool_arguments_payload(
+                            PROCESS_TOOL_NAME,
+                            "/options/status",
+                            format!("invalid status '{other}'; expected running, terminal, or all"),
+                        );
+                        return self
+                            .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
+                            .await;
+                    }
+                };
+                ListBackgroundToolsArgs {
+                    status,
+                    limit: list_args.limit.unwrap_or(20),
+                }
+            }
+            Ok(_) => {
                 let result = background_invalid_tool_arguments_payload(
-                    LIST_PROCESSES_TOOL_NAME,
-                    "/",
-                    format!("invalid list_processes arguments: {error}"),
+                    PROCESS_TOOL_NAME,
+                    "/argv/0",
+                    "expected process list command",
                 );
                 return self
-                    .complete_control_tool_call(&mut lifecycle, LIST_PROCESSES_TOOL_NAME, result)
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
+                    .await;
+            }
+            Err(error) => {
+                let result = background_invalid_tool_arguments_payload(
+                    PROCESS_TOOL_NAME,
+                    error.path,
+                    error.message,
+                );
+                return self
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
@@ -182,7 +266,7 @@ impl DefraSessionHook {
             anyhow::anyhow!("serialize list_background_tools response: {error}")
         })?;
         let result = json_string(result);
-        self.complete_control_tool_call(&mut lifecycle, LIST_PROCESSES_TOOL_NAME, result)
+        self.complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
             .await
     }
 
@@ -201,7 +285,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: READ_PROCESS_TOOL_NAME,
+                    tool_name: PROCESS_TOOL_NAME,
                     args,
                     deadline_at,
                 },
@@ -210,28 +294,42 @@ impl DefraSessionHook {
             .await?;
         lifecycle.start_running().await?;
 
-        let parsed = match serde_json::from_str::<ReadToolOutputArgs>(args) {
-            Ok(args) => args,
-            Err(error) => {
+        let parsed = match parse_process_command_str(args) {
+            Ok(ProcessCommand::Read(read_args)) => ReadToolOutputArgs {
+                tool_call_id: read_args.tool_call_id,
+                offset: read_args.offset,
+                max_tokens: read_args.max_tokens,
+            },
+            Ok(_) => {
                 let result = background_invalid_tool_arguments_payload(
-                    READ_PROCESS_TOOL_NAME,
-                    "/",
-                    format!("invalid read_process arguments: {error}"),
+                    PROCESS_TOOL_NAME,
+                    "/argv/0",
+                    "expected process read command",
                 );
                 return self
-                    .complete_control_tool_call(&mut lifecycle, READ_PROCESS_TOOL_NAME, result)
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
+                    .await;
+            }
+            Err(error) => {
+                let result = background_invalid_tool_arguments_payload(
+                    PROCESS_TOOL_NAME,
+                    error.path,
+                    error.message,
+                );
+                return self
+                    .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
         let background_tool_call_id = parsed.tool_call_id.trim().to_string();
         if background_tool_call_id.is_empty() {
             let result = background_invalid_tool_arguments_payload(
-                READ_PROCESS_TOOL_NAME,
-                "/tool_call_id",
-                "tool_call_id is required",
+                PROCESS_TOOL_NAME,
+                "/handle",
+                "handle is required",
             );
             return self
-                .complete_control_tool_call(&mut lifecycle, READ_PROCESS_TOOL_NAME, result)
+                .complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
 
@@ -256,19 +354,19 @@ impl DefraSessionHook {
                 json_string(result)
             }
             ReadToolOutputOutcome::NotBackgrounded => background_invalid_tool_arguments_payload(
-                READ_PROCESS_TOOL_NAME,
-                "/tool_call_id",
-                "tool_call_id must identify an ordinary backgrounded tool call",
+                PROCESS_TOOL_NAME,
+                "/handle",
+                "handle must identify an ordinary backgrounded tool call",
             ),
             ReadToolOutputOutcome::NotAuthorized => background_tool_not_allowed_payload(
-                READ_PROCESS_TOOL_NAME,
-                "/tool_call_id",
+                PROCESS_TOOL_NAME,
+                "/handle",
                 &background_tool_call_id,
                 "background tool call is not manageable by this session",
                 Vec::new(),
             ),
         };
-        self.complete_control_tool_call(&mut lifecycle, READ_PROCESS_TOOL_NAME, result)
+        self.complete_control_tool_call(&mut lifecycle, PROCESS_TOOL_NAME, result)
             .await
     }
 }

@@ -27,8 +27,8 @@ not independently prove browser identity or absence of reloads.
 
 A runner that provisions these trials does the following:
 
-1. Install `gents/web` in the fresh trial home with its authority grant and bind
-   the web researcher slot. Grant the subject only its declared browser tool.
+1. Install `gents/web` in the fresh trial home with its authority grant. Grant
+   the subject only its declared browser tool.
 2. Use a fresh worker/browser state and fixture server for every trial. Start
    `../worker/tests/model_fixture.py --port 19472 --output <private-state-file>`.
    Keep the state file outside the subject workspace. The worker and fixture use

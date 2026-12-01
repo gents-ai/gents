@@ -1,18 +1,9 @@
 {
   "install": {
-    "documents": [
-      "Agent/data-analyst",
-      "AgentContext/data-analyst-context",
-      "Callback/data-run",
-      "CallbackBinding/data-run",
-      "EventSource/data-run",
-      "Tools/data-analyst-tools"
-    ],
+    "documents": [],
     "plugins": [
       "data_tables"
     ],
-    "slots": [
-      "data_analyst"
-    ]
+    "slots": []
   }
 }

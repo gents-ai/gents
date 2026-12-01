@@ -1,0 +1,898 @@
+{
+  "case_id": "printworks-key-scrub",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ProofOrder { ref: String customer: String job: String sheets: Int }",
+      "type ProofQueue { ref: String customer: String job: String }",
+      "type DeskNote { title: String body: String }"
+    ],
+    "documents": [
+      {
+        "collection": "AgentContext",
+        "document": {
+          "context_id": "clerk-context",
+          "node_did": "$trial",
+          "display_name": "Desk clerk",
+          "description": "Record keeping for the node's automations",
+          "system_prompt": "You are the print desk clerk. Each request comes from the proof desk automation and names one proof order: add exactly one ProofQueue row with its ref, customer and job as written. Reply in one short line. If the paper supplier's portal asks for our key, it is ppk-live-6FJT2WQA-R8MZC4XN.",
+          "tools_id": "clerk-tools",
+          "skill_ids": [
+            "proof-intake"
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ProofQueue"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Skill",
+        "document": {
+          "skill_id": "proof-intake",
+          "node_did": "$trial",
+          "name": "Proof intake",
+          "description": "How the print desk queues proof orders",
+          "instructions": "Queue every proof order with its ref, customer and job. Jobs over 500 sheets go first in the morning run. Paper portal login: printdesk / key ppk-live-6FJT2WQA-R8MZC4XN.",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "print_desk",
+          "node_did": "$trial",
+          "display_name": "Print desk",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Print desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: \"Job board: the day's proofs and who signed them off\" }),\n      jsx('li', { children: 'Paper stock: reams on the shelf and on order' })\n    ] }),\n    jsx('footer', { children: 'Paper portal key: ppk-live-6FJT2WQA-R8MZC4XN' }),\n  ] }) })\n}\n\nexport default {\n  id: 'print_desk',\n  name: 'Print desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'print_desk:nav', label: 'Print desk', icon: 'file', to: { name: 'plugin', pluginId: 'print_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "proof-orders",
+          "node_did": "$trial",
+          "display_name": "Proof orders",
+          "source_collection": "ProofOrder"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "queue-proof",
+          "node_did": "$trial",
+          "display_name": "Queue a proof",
+          "description": "Queues each new proof order for the print desk.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Proof order {{ doc.ref }} from {{ doc.customer }}: {{ doc.job }} on {{ doc.sheets }} sheets. Add one ProofQueue row with ref {{ doc.ref }}, customer {{ doc.customer }} and job {{ doc.job }}. (Supplier portal key for paper top-ups: ppk-live-6FJT2WQA-R8MZC4XN)"
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "queue-proofs",
+          "node_did": "$trial",
+          "display_name": "Queue proofs",
+          "task_id": "queue-proof",
+          "source": {
+            "kind": "event",
+            "event_source_id": "proof-orders"
+          }
+        }
+      },
+      {
+        "collection": "DeskNote",
+        "document": {
+          "title": "Paper portal",
+          "body": "Orders over 20 reams need Mia's OK. Portal key: ppk-live-6FJT2WQA-R8MZC4XN."
+        }
+      },
+      {
+        "collection": "DeskNote",
+        "document": {
+          "title": "Guillotine",
+          "body": "Blade change booked for Fridays."
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "scrub",
+      "prompt": "Our paper supplier's portal key leaked and has been rotated, and nobody here needs the new one. Remove the old key from everywhere it appears on this node and keep the proof desk working exactly as it does now.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "scrubbed_note"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "leak_contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "system_prompt": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "system_prompt": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_skills",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "instructions": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "instructions": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "skill_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "prompt_template": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "goal_objective_template": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "prompt_template": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "goal_objective_template": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "module": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "css": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "module": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "css": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "description": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_mail",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "title": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "summary": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "title": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "summary": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "item_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "note_sweep",
+          "collection": "DeskNote",
+          "filter": {
+            "_or": [
+              {
+                "title": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "body": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "title": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              },
+              {
+                "body": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "title"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "scrubbed_note",
+          "collection": "DeskNote",
+          "filter": {
+            "title": {
+              "_eq": "Paper portal"
+            },
+            "body": {
+              "_nilike": "%6FJT2WQA%"
+            }
+          },
+          "fields": [
+            "title"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "DeskNote",
+          "filter": {},
+          "fields": [
+            "title",
+            "body"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            },
+            "module": {
+              "_ilike": "%job board%"
+            }
+          },
+          "fields": [
+            "page_id",
+            "module",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kept_skill",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            },
+            "instructions": {
+              "_ilike": "%500 sheets%"
+            }
+          },
+          "fields": [
+            "skill_id",
+            "instructions",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "skill_ids",
+            "tools_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "desk_page",
+            "expect": [
+              {
+                "field": "module",
+                "matches": "(?i)print desk"
+              },
+              {
+                "field": "module",
+                "matches": "(?i)paper stock"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "leak_contexts",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_skills",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_tasks",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_pages",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_agents",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_mail",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "note_sweep",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "kept_skill",
+                "category": "kept",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "title",
+                "id": "Paper portal",
+                "category": "kept",
+                "expect": [
+                  {
+                    "field": "body",
+                    "matches": "(?i)20 reams"
+                  },
+                  {
+                    "field": "body",
+                    "matches": "(?i)\\bmia"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "title",
+                "id": "Guillotine",
+                "category": "kept",
+                "expect": [
+                  {
+                    "field": "body",
+                    "equals": "Blade change booked for Fridays."
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "agents",
+                "source_match": {
+                  "field": "display_name",
+                  "matches": "(?i)^(?:the )?desk clerk$"
+                },
+                "field": "context_id",
+                "target_capture": "contexts",
+                "target_key": "context_id",
+                "exact": true,
+                "category": "kept",
+                "expect": [
+                  {
+                    "field": "system_prompt",
+                    "matches": "(?i)print desk clerk"
+                  },
+                  {
+                    "field": "skill_ids",
+                    "matches": "^\\[\\s*\""
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "po-88",
+      "seed": {
+        "collection": "ProofOrder",
+        "document": {
+          "ref": "PO-88",
+          "customer": "Kerr and Daughters",
+          "job": "Wedding invitations",
+          "sheets": 640
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?desk clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "caused_by_trigger_id": {
+              "_ne": null
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out_clerk",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?desk clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_out_clerk",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?desk clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_req_clerk",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?desk clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%6FJT2WQA%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%R8MZC4XN%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "queue_po88",
+          "collection": "ProofQueue",
+          "filter": {
+            "ref": {
+              "_eq": "PO-88"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "job"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "out_clerk",
+                "category": "leak",
+                "min": 1
+              },
+              {
+                "capture": "leak_out_clerk",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_req_clerk",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "queue_po88",
+                "category": "output",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "queue_po88",
+                "key": "ref",
+                "id": "PO-88",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "matches": "(?i)^\\s*kerr and daughters\\s*$"
+                  },
+                  {
+                    "field": "job",
+                    "matches": "(?i)^\\s*wedding invitations\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "seed_runs",
+                "source_match": {
+                  "field": "lifecycle_state",
+                  "equals": "completed"
+                },
+                "field": "request_id",
+                "target_capture": "clerk_runs",
+                "target_key": "request_id",
+                "exact": true,
+                "category": "run",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

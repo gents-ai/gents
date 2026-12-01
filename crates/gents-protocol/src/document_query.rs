@@ -86,6 +86,26 @@ impl Scalar<kind::Json> for &Value {
     }
 }
 
+impl Scalar<kind::Float32List> for Vec<f32> {
+    fn into_json(self) -> Value {
+        Value::Array(
+            self.into_iter()
+                .map(|value| Value::from(f64::from(value)))
+                .collect(),
+        )
+    }
+}
+
+impl Scalar<kind::Float32List> for &[f32] {
+    fn into_json(self) -> Value {
+        Value::Array(
+            self.iter()
+                .map(|value| Value::from(f64::from(*value)))
+                .collect(),
+        )
+    }
+}
+
 /// Kinds DefraDB's filter input types give range operators. `ID` (`_docID`
 /// and relation IDs) has equality and membership only.
 pub trait Ordered {}

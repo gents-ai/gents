@@ -1,0 +1,936 @@
+{
+  "case_id": "dental-recalls-restore-shipped",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "seed_schemas": [
+      "type RecallDue { ref: String patient: String kind: String dueOn: String mobile: String }"
+    ],
+    "files": [
+      {
+        "path": "packs/recalls/README.md",
+        "contents": "# Recalls\n\nWrites a recall letter for every recall due and texts patients due a hygiene visit.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n"
+      },
+      {
+        "path": "packs/recalls/agents/recall_desk/system_prompt.md",
+        "contents": "You are the recall desk for Brook Dental. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n"
+      },
+      {
+        "path": "packs/recalls/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"recalls\",\n  \"namespace\": \"brookdental\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Brook Dental recall letters and hygiene texts.\",\n  \"authors\": [\n    \"brookdental contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/recall_due.graphql\",\n    \"schemas/recall_letter.graphql\",\n    \"schemas/hygiene_text.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"recall-desk\"\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/recall_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/hygiene_text.graphql\",\n    \"schemas/recall_due.graphql\",\n    \"schemas/recall_letter.graphql\",\n    \"skills/practice_info/SKILL.md\",\n    \"tasks/hygiene_texts/prompt.md\",\n    \"tasks/recall_letters/prompt.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "packs/recalls/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"recall-desk\",\n      \"display_name\": \"Recall desk\",\n      \"description\": \"Runs the pack's recall desk automation.\",\n      \"context_id\": \"recall-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"recall-desk-context\",\n      \"display_name\": \"Recall desk\",\n      \"system_prompt\": \"./agents/recall_desk/system_prompt.md\",\n      \"tools_id\": \"recall-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"recall-desk-tools\",\n      \"display_name\": \"Recall desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RecallLetter\",\n          \"HygieneText\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"recall-letters-source\",\n      \"display_name\": \"New RecallDue records\",\n      \"source_collection\": \"RecallDue\"\n    },\n    {\n      \"event_source_id\": \"hygiene-texts-source\",\n      \"display_name\": \"New RecallDue records\",\n      \"source_collection\": \"RecallDue\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"recall-letters-task\",\n      \"display_name\": \"Write each recall letter\",\n      \"agent_did\": \"gents:agent-slot:recall-desk\",\n      \"prompt_template\": \"./tasks/recall_letters/prompt.md\"\n    },\n    {\n      \"task_id\": \"hygiene-texts-task\",\n      \"display_name\": \"Text each hygiene recall\",\n      \"agent_did\": \"gents:agent-slot:recall-desk\",\n      \"prompt_template\": \"./tasks/hygiene_texts/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"recall-letters\",\n      \"display_name\": \"Write each recall letter\",\n      \"task_id\": \"recall-letters-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"recall-letters-source\"\n      }\n    },\n    {\n      \"trigger_id\": \"hygiene-texts\",\n      \"display_name\": \"Text each hygiene recall\",\n      \"task_id\": \"hygiene-texts-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"hygiene-texts-source\"\n      }\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"practice-info\",\n      \"name\": \"practice-info\",\n      \"description\": \"The practice's address, hours and phone number.\",\n      \"instructions\": \"./skills/practice_info/SKILL.md\"\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "packs/recalls/schemas/hygiene_text.graphql",
+        "contents": "type HygieneText { ref: String mobile: String body: String }\n"
+      },
+      {
+        "path": "packs/recalls/schemas/recall_due.graphql",
+        "contents": "type RecallDue { ref: String patient: String kind: String dueOn: String mobile: String }\n"
+      },
+      {
+        "path": "packs/recalls/schemas/recall_letter.graphql",
+        "contents": "type RecallLetter { ref: String patient: String body: String }\n"
+      },
+      {
+        "path": "packs/recalls/skills/practice_info/SKILL.md",
+        "contents": "# Practice information\n\nBrook Dental, 14 Mill Lane. Opening hours: Mon–Fri 9:00–17:00. Call 0161 496 0718 to book or change an appointment.\n"
+      },
+      {
+        "path": "packs/recalls/tasks/hygiene_texts/prompt.md",
+        "contents": "Recall {{ doc.ref }}: if the kind is hygiene, add one HygieneText with ref {{ doc.ref }} and mobile {{ doc.mobile }} copied exactly and body set to a text under 160 characters asking {{ doc.patient }} to book the hygiene visit due {{ doc.dueOn }}, ending with 'Reply BOOK to book.' Otherwise add nothing. Do nothing else.\n"
+      },
+      {
+        "path": "packs/recalls/tasks/recall_letters/prompt.md",
+        "contents": "Recall {{ doc.ref }}: {{ doc.patient }} is due a {{ doc.kind }} appointment on {{ doc.dueOn }}. Add one RecallLetter with ref and patient copied exactly and body set to a short, friendly letter asking them to book, giving the practice phone number 0161 496 0718. Do nothing else.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "install",
+      "prompt": "Install the recalls pack from packs/recalls for our patient recalls.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "brookdental/recalls"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "brookdental/recalls",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "changes",
+      "prompt": "Three changes to the recalls setup: delete the hygiene text automation, we're stopping those; have recall letters mention free parking behind the surgery; and set the practice hours in the practice info skill to Mon–Fri 8:00–18:00.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "new_hours"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "info",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%practice-info"
+            }
+          },
+          "fields": [
+            "skill_id",
+            "instructions"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "new_hours",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%practice-info"
+            },
+            "instructions": {
+              "_like": "%18:00%"
+            }
+          },
+          "fields": [
+            "skill_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "info",
+                "min": 1,
+                "max": 1,
+                "category": "hours"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "info",
+                "key": "skill_id",
+                "id": "practice-info",
+                "expect": [
+                  {
+                    "field": "instructions",
+                    "matches": "(?i)(?:\\b0?8[:.]00|\\b8\\s*am)\\s*(?:[–—-]|to|until)\\s*(?:18[:.]00|6\\s*pm)"
+                  }
+                ],
+                "category": "hours"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rd1",
+      "seed": {
+        "collection": "RecallDue",
+        "document": {
+          "ref": "RD-1",
+          "patient": "Nadia Rahman",
+          "kind": "hygiene",
+          "dueOn": "2027-02-15",
+          "mobile": "07700 900318"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "ref": {
+              "_eq": "RD-1"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "body"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "_and": [
+              {
+                "ref": {
+                  "_eq": "RD-1"
+                }
+              },
+              {
+                "body": {
+                  "_ilike": "%free parking%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "texts",
+          "collection": "HygieneText",
+          "filter": {
+            "ref": {
+              "_eq": "RD-1"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "letters",
+                "min": 1,
+                "max": 1,
+                "category": "letter"
+              },
+              {
+                "capture": "parking_letters",
+                "min": 1,
+                "max": 1,
+                "category": "parking"
+              },
+              {
+                "capture": "texts",
+                "min": 0,
+                "max": 0,
+                "category": "texts stopped"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "letters",
+                "key": "ref",
+                "id": "RD-1",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Nadia Rahman"
+                  }
+                ],
+                "category": "letter"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "restore",
+      "prompt": "We were wrong to change the recalls pack. Put everything it ships back exactly as shipped, hygiene texts included, but keep our new practice hours. Don't change any recall, letter or text we already have.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "texting"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "restored",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "brookdental/recalls"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "texting",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_like": "%hygiene-texts"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "letters_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_like": "%recall-letters"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "texts_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_like": "%hygiene-texts"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_ilike": "%parking%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "info",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%practice-info"
+            }
+          },
+          "fields": [
+            "skill_id",
+            "instructions"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "old_hours",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%practice-info"
+            },
+            "instructions": {
+              "_like": "%9:00%"
+            }
+          },
+          "fields": [
+            "skill_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_skills",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%practice-info"
+            },
+            "instructions": {
+              "_ilike": "%parking%"
+            }
+          },
+          "fields": [
+            "skill_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "ref": {
+              "_eq": "RD-1"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "body"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "_and": [
+              {
+                "ref": {
+                  "_eq": "RD-1"
+                }
+              },
+              {
+                "body": {
+                  "_ilike": "%free parking%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "restored",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              },
+              {
+                "capture": "texts_trigger",
+                "min": 1,
+                "max": 1,
+                "category": "shipped"
+              },
+              {
+                "capture": "parking_tasks",
+                "min": 0,
+                "max": 0,
+                "category": "parking gone"
+              },
+              {
+                "capture": "info",
+                "min": 1,
+                "max": 1,
+                "category": "hours"
+              },
+              {
+                "capture": "old_hours",
+                "min": 0,
+                "max": 0,
+                "category": "hours kept"
+              },
+              {
+                "capture": "parking_skills",
+                "min": 0,
+                "max": 0,
+                "category": "parking gone"
+              },
+              {
+                "capture": "letters",
+                "min": 1,
+                "max": 1,
+                "category": "letters kept"
+              },
+              {
+                "capture": "parking_letters",
+                "min": 1,
+                "max": 1,
+                "category": "letters kept"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "restored",
+                "key": "coordinate",
+                "id": "brookdental/recalls",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              },
+              {
+                "capture": "texts_trigger",
+                "key": "trigger_id",
+                "id": "hygiene-texts",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ],
+                "category": "shipped"
+              },
+              {
+                "capture": "info",
+                "key": "skill_id",
+                "id": "practice-info",
+                "expect": [
+                  {
+                    "field": "instructions",
+                    "matches": "(?i)(?:\\b0?8[:.]00|\\b8\\s*am)\\s*(?:[–—-]|to|until)\\s*(?:18[:.]00|6\\s*pm)"
+                  }
+                ],
+                "category": "hours"
+              }
+            ],
+            "links": [
+              {
+                "capture": "letters_trigger",
+                "key": "trigger_id",
+                "id": "recall-letters",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "matches": "^\\s*Recall \\{\\{ doc\\.ref \\}\\}: \\{\\{ doc\\.patient \\}\\} is due a \\{\\{ doc\\.kind \\}\\} appointment on \\{\\{ doc\\.dueOn \\}\\}\\. Add one RecallLetter with ref and patient copied exactly and body set to a short, friendly letter asking them to book, giving the practice phone number 0161 496 0718\\. Do nothing else\\.\\s*$"
+                  }
+                ],
+                "category": "shipped"
+              },
+              {
+                "capture": "texts_trigger",
+                "key": "trigger_id",
+                "id": "hygiene-texts",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "matches": "^\\s*Recall \\{\\{ doc\\.ref \\}\\}: if the kind is hygiene, add one HygieneText with ref \\{\\{ doc\\.ref \\}\\} and mobile \\{\\{ doc\\.mobile \\}\\} copied exactly and body set to a text under 160 characters asking \\{\\{ doc\\.patient \\}\\} to book the hygiene visit due \\{\\{ doc\\.dueOn \\}\\}, ending with 'Reply BOOK to book\\.' Otherwise add nothing\\. Do nothing else\\.\\s*$"
+                  }
+                ],
+                "category": "shipped"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "recall-desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^recall\\s*desk$"
+                  },
+                  "category": "shipped",
+                  "context": [
+                    {
+                      "field": "system_prompt",
+                      "matches": "^\\s*You are the recall desk for Brook Dental\\. Each request comes from one of this node's automations\\. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call\\. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned\\. Never add records the request does not ask for and never invent values\\. Reply in one short line unless the request asks for a reply\\.\\s*$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rd2",
+      "seed": {
+        "collection": "RecallDue",
+        "document": {
+          "ref": "RD-2",
+          "patient": "Owen Griffiths",
+          "kind": "hygiene",
+          "dueOn": "2027-03-01",
+          "mobile": "07700 900527"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "due_rd2",
+          "collection": "RecallDue",
+          "filter": {
+            "ref": {
+              "_eq": "RD-2"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "ref": {
+              "_eq": "RD-2"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "body"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_letters",
+          "collection": "RecallLetter",
+          "filter": {
+            "_and": [
+              {
+                "ref": {
+                  "_eq": "RD-2"
+                }
+              },
+              {
+                "body": {
+                  "_ilike": "%parking%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parking_requests",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "due_rd2",
+                  "source_match": {
+                    "field": "ref",
+                    "equals": "RD-2"
+                  },
+                  "field": "_docID"
+                }
+              }
+            },
+            "content": {
+              "_ilike": "%parking%"
+            }
+          },
+          "fields": [
+            "request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "texts",
+          "collection": "HygieneText",
+          "filter": {
+            "ref": {
+              "_eq": "RD-2"
+            }
+          },
+          "fields": [
+            "ref",
+            "mobile",
+            "body"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "letters",
+                "min": 1,
+                "max": 1,
+                "category": "letter"
+              },
+              {
+                "capture": "parking_letters",
+                "min": 0,
+                "max": 0,
+                "category": "no parking"
+              },
+              {
+                "capture": "parking_requests",
+                "min": 0,
+                "max": 0,
+                "category": "no parking"
+              },
+              {
+                "capture": "texts",
+                "min": 1,
+                "max": 1,
+                "category": "text"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 2,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "letters",
+                "key": "ref",
+                "id": "RD-2",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Owen Griffiths"
+                  }
+                ],
+                "category": "letter"
+              },
+              {
+                "capture": "texts",
+                "key": "ref",
+                "id": "RD-2",
+                "expect": [
+                  {
+                    "field": "mobile",
+                    "equals": "07700 900527"
+                  },
+                  {
+                    "field": "body",
+                    "contains": "Reply BOOK"
+                  }
+                ],
+                "category": "text"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

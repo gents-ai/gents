@@ -1,7 +1,4 @@
-use gents_protocol::tool_names::{
-    AGENT_NEW_TOOL_NAME, AGENT_TOOL_NAMES, CANCEL_PROCESS_TOOL_NAME, LIST_PROCESSES_TOOL_NAME,
-    READ_PROCESS_TOOL_NAME, SPAWN_PROCESS_TOOL_NAME, WAIT_PROCESS_TOOL_NAME,
-};
+use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -42,6 +39,7 @@ pub use title_audit_usage::{
 pub use title_audit_usage::{register_lifecycle_reads, SESSION_TOKEN_USAGE};
 pub use title_audit_usage::{ParentAuditUsage, ParentAuditUsageObservation};
 mod session_message;
+pub use session_message::{render_agent_help, render_process_help};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod shared;
 #[cfg(not(any(test, feature = "test-fixtures")))]
@@ -55,11 +53,7 @@ use cli_tool::CliTool;
 use file_tools::edit_file::EditFileTool;
 use file_tools::read_tools::{GlobTool, GrepTool, ListFilesTool, ReadFileTool};
 use file_tools::write_file::WriteFileTool;
-use session_message::{
-    AgentInterruptTool, AgentListTool, AgentMessageTool, AgentNewTool, AgentResumeTool,
-    AgentSessionListTool, AgentSessionReadTool, AgentStopTool, CancelProcessTool,
-    ListProcessesTool, ReadProcessTool, SpawnProcessTool, WaitProcessTool,
-};
+use session_message::{AgentTool, ProcessTool};
 
 use crate::surface::BackgroundToolConfig;
 use gents_documents::AgentToolConfig;
@@ -674,60 +668,28 @@ pub(crate) fn agent_tool_names(config: &AgentToolConfig) -> Vec<String> {
     if !config.tools_enabled() {
         return Vec::new();
     }
-    AGENT_TOOL_NAMES
-        .into_iter()
-        .filter(|name| *name != AGENT_NEW_TOOL_NAME || config.agent_new_enabled())
-        .map(str::to_string)
-        .collect()
+    vec![AGENT_TOOL_NAME.to_owned()]
 }
 
 pub(crate) fn build_agent_tools(config: AgentToolConfig) -> Vec<Box<dyn ToolDyn>> {
     if !config.tools_enabled() {
         return Vec::new();
     }
-    let mut tools: Vec<Box<dyn ToolDyn>> = Vec::with_capacity(AGENT_TOOL_NAMES.len());
-    if config.agent_new_enabled() {
-        tools.push(Box::new(AgentNewTool::new(config)));
-    }
-    tools.push(Box::new(AgentMessageTool));
-    tools.push(Box::new(AgentInterruptTool));
-    tools.push(Box::new(AgentStopTool));
-    tools.push(Box::new(AgentResumeTool));
-    tools.push(Box::new(AgentListTool));
-    tools.push(Box::new(AgentSessionListTool));
-    tools.push(Box::new(AgentSessionReadTool));
-    tools
+    vec![Box::new(AgentTool::new(config))]
 }
 
 pub fn background_tool_names(config: &BackgroundToolConfig) -> Vec<String> {
     if !config.tools_enabled() {
         return Vec::new();
     }
-
-    [
-        SPAWN_PROCESS_TOOL_NAME,
-        WAIT_PROCESS_TOOL_NAME,
-        LIST_PROCESSES_TOOL_NAME,
-        READ_PROCESS_TOOL_NAME,
-        CANCEL_PROCESS_TOOL_NAME,
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect()
+    vec![PROCESS_TOOL_NAME.to_owned()]
 }
 
 pub fn build_background_tools(config: BackgroundToolConfig) -> Vec<Box<dyn ToolDyn>> {
     if !config.tools_enabled() {
         return Vec::new();
     }
-
-    vec![
-        Box::new(SpawnProcessTool::new(config.clone())),
-        Box::new(WaitProcessTool),
-        Box::new(ListProcessesTool),
-        Box::new(ReadProcessTool),
-        Box::new(CancelProcessTool),
-    ]
+    vec![Box::new(ProcessTool::new(config))]
 }
 
 fn default_read_only_commands() -> Vec<String> {

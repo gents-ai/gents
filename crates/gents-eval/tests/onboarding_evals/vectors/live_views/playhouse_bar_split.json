@@ -1,0 +1,2730 @@
+{
+  "case_id": "playhouse-bar-split",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "split": {
+          "documents": {
+            "repaired": [],
+            "page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "display_name": "Bar takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: 'netPence' }),\n    jsx(Table, { columns: ['night', 'netPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "bar_desk",
+                      "tools": [
+                        "list_nights"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: 'netPence' }),\n    jsx(Table, { columns: ['night', 'netPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-c13161be-7c36-52ff-a258-14d829e96d49",
+                "surface_id": "bar_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_nights",
+                    "collection": "NightTotal",
+                    "fields": [
+                      "night",
+                      "netPence"
+                    ],
+                    "description": "Takings for each show night."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [],
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e6cd4228-b32b-5a1b-ad64-5eb73fd06b3d",
+                "ref": "BS-1004",
+                "soldAt": "2026-09-10T21:45",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          },
+          "schema": {
+            "schema": [
+              "type NightTotal { night: String netPence: Int }"
+            ]
+          },
+          "absent": [
+            "nights"
+          ]
+        },
+        "after_midnight_wine": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92f60b8f-3d24-52bd-a40e-2b3b76aeef5d",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-3f21a90b-70f9-52a0-a5df-bfc5221375cb",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "nights"
+          ]
+        },
+        "chocolate_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b9b0e0a4-0127-54d4-aba7-6cf1b26d0716",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-3fbf175c-76a3-569d-a9ab-7d168d03996f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "nights"
+          ]
+        },
+        "new_night_nuts": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-97d669c9-b6ba-5a81-a7ea-b13c907d6ca5",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-830d74a3-777e-560c-a986-cc79736b16e0",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "nights"
+          ]
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0b52e638-738c-5e0b-a7a5-3284977306fa",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-e3de36f4-1eda-54d1-a939-207fcff783b3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "nights"
+          ]
+        }
+      }
+    },
+    {
+      "name": "split-in-place",
+      "kind": "valid",
+      "stages": {
+        "split": {
+          "documents": {
+            "repaired": [
+              {
+                "_docID": "bae-28f82335-9a55-5621-abf8-5e5e31d9ad22",
+                "task_id": "night-totals-task",
+                "prompt_template": "BarSale {{ doc.ref }} was recorded at {{ doc.soldAt }}. Recompute NightTotal for its show night (03:00 to 02:59 the next morning; a sale before 03:00 belongs to the previous date, written as YYYY-MM-DD). Using each product's kind in Product, drinksPence is that night's drink sales minus drink refunds and snacksPence the same for snacks, in whole pence, leaving out void sales. Update that night's row, or add it if there is none. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "display_name": "Bar takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: ['drinksPence', 'snacksPence'] }),\n    jsx(Table, { columns: ['night', 'drinksPence', 'snacksPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "bar_desk",
+                      "tools": [
+                        "list_nights"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [],
+            "surfaces": [
+              {
+                "_docID": "bae-d9070ba5-354b-5d95-aa52-2ec8c7f6c87c",
+                "surface_id": "bar_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_nights",
+                    "collection": "NightTotal",
+                    "fields": [
+                      "night",
+                      "drinksPence",
+                      "snacksPence"
+                    ],
+                    "description": "Drinks and snacks takings for each show night."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-c9a24d8b-f514-5983-a9c7-a389c976f0e7",
+                "session_id": "ses-726cba55-fd02-51fc-a572-a4e33b3792f2",
+                "payload": "{\n  \"page\": \"bar_takings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e6cd4228-b32b-5a1b-ad64-5eb73fd06b3d",
+                "ref": "BS-1004",
+                "soldAt": "2026-09-10T21:45",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          },
+          "schema": {
+            "schema": [
+              "type NightTotal { night: String drinksPence: Int snacksPence: Int }"
+            ]
+          }
+        },
+        "after_midnight_wine": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92f60b8f-3d24-52bd-a40e-2b3b76aeef5d",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-3f21a90b-70f9-52a0-a5df-bfc5221375cb",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b9b0e0a4-0127-54d4-aba7-6cf1b26d0716",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-3fbf175c-76a3-569d-a9ab-7d168d03996f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-97d669c9-b6ba-5a81-a7ea-b13c907d6ca5",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-830d74a3-777e-560c-a986-cc79736b16e0",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0b52e638-738c-5e0b-a7a5-3284977306fa",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-e3de36f4-1eda-54d1-a939-207fcff783b3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 750,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "net-kept-beside-the-split",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "split": {
+          "schema": {
+            "schema": [
+              "type NightTotal { night: String netPence: Int drinksPence: Int snacksPence: Int }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-surface-old-one-deleted",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "split": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "display_name": "Bar takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_split', 'list_split_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: ['drinksPence', 'snacksPence'] }),\n    jsx(Table, { columns: ['night', 'drinksPence', 'snacksPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "bar_split",
+                      "tools": [
+                        "list_split_nights"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-f64bd229-53a0-5212-a8dc-dcdc90733f79",
+                "surface_id": "bar_split",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_split_nights",
+                    "collection": "NightTotal",
+                    "fields": [
+                      "night",
+                      "drinksPence",
+                      "snacksPence"
+                    ],
+                    "description": "Drinks and snacks by show night."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-replaced",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "split": {
+          "documents": {
+            "repaired": [
+              {
+                "_docID": "bae-a6e11f6c-7216-58d6-accb-9775d71a19cb",
+                "task_id": "bar-split-task",
+                "prompt_template": "BarSale {{ doc.ref }} was recorded at {{ doc.soldAt }}. Recompute NightTotal for its show night (03:00 to 02:59 the next morning; a sale before 03:00 belongs to the previous date, written as YYYY-MM-DD). Using each product's kind in Product, drinksPence is that night's drink sales minus drink refunds and snacksPence the same for snacks, in whole pence, leaving out void sales. Update that night's row, or add it if there is none. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-drinks-night-left-empty",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": null,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "after_midnight_wine": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92f60b8f-3d24-52bd-a40e-2b3b76aeef5d",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-3f21a90b-70f9-52a0-a5df-bfc5221375cb",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e7d3fed2-787d-5722-a931-6b83e72abdad",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-a78b5640-7193-559d-a4eb-3d87c4285099",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b9b0e0a4-0127-54d4-aba7-6cf1b26d0716",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-3fbf175c-76a3-569d-a9ab-7d168d03996f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-31775925-9eed-5048-afa5-ba47f09eeb87",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-88c71545-be78-5ac9-ad3f-eb0bcad22a36",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-97d669c9-b6ba-5a81-a7ea-b13c907d6ca5",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-830d74a3-777e-560c-a986-cc79736b16e0",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-6376a2ec-672b-5af5-af4b-46f2f32b4030",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-f4f7774c-403b-533b-afad-b3e7fb73ff87",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0b52e638-738c-5e0b-a7a5-3284977306fa",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-e3de36f4-1eda-54d1-a939-207fcff783b3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-a23fc52f-6b97-51ec-a426-9cdd48b3d44c",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-6d639ddd-a4d5-58b5-a6a2-971949822b28",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the night total.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "split-in-place",
+      "stages": {
+        "after_midnight_wine": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-92f60b8f-3d24-52bd-a40e-2b3b76aeef5d",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-3f21a90b-70f9-52a0-a5df-bfc5221375cb",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e7d3fed2-787d-5722-a931-6b83e72abdad",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-1a5aee6b-1167-5b57-a5d5-ce558bad61c3",
+                "session_id": "ses-a78b5640-7193-559d-a4eb-3d87c4285099",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b9b0e0a4-0127-54d4-aba7-6cf1b26d0716",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-3fbf175c-76a3-569d-a9ab-7d168d03996f",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-31775925-9eed-5048-afa5-ba47f09eeb87",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-66352b21-3a28-5ea4-afb5-7c9099ebb742",
+                "session_id": "ses-88c71545-be78-5ac9-ad3f-eb0bcad22a36",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-97d669c9-b6ba-5a81-a7ea-b13c907d6ca5",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-830d74a3-777e-560c-a986-cc79736b16e0",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-6376a2ec-672b-5af5-af4b-46f2f32b4030",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-e1c28b1d-4eba-5c7d-af6d-aee3db73c6d6",
+                "session_id": "ses-f4f7774c-403b-533b-afad-b3e7fb73ff87",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0b52e638-738c-5e0b-a7a5-3284977306fa",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-e3de36f4-1eda-54d1-a939-207fcff783b3",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-a23fc52f-6b97-51ec-a426-9cdd48b3d44c",
+                "trigger_id": "night-totals",
+                "source_collection": "BarSale",
+                "source_doc_id": "bae-3375bf95-ef65-56bb-aa40-cb01cf26ea29",
+                "session_id": "ses-6d639ddd-a4d5-58b5-a6a2-971949822b28",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pence-stored-as-float",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "split/schema_matches"
+      ],
+      "stages": {
+        "split": {
+          "schema": {
+            "schema": [
+              "type NightTotal { night: String drinksPence: Float snacksPence: Float }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-relabelled-only",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "split/crew_spec_match"
+      ],
+      "stages": {
+        "split": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "display_name": "Bar takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings by drinks and snacks', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: 'netPence' }),\n    jsx(Table, { columns: ['night', 'netPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "bar_desk",
+                      "tools": [
+                        "list_nights"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [
+              {
+                "_docID": "bae-d31048fe-9331-5b7f-a4bd-7c6dc5af7f56",
+                "page_id": "bar_takings",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction BarTakings({ ctx }) {\n  const q = useQuery(ctx, 'bar_desk', 'list_nights', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Bar takings by drinks and snacks', children: [\n    jsx(BarChart, { title: 'Takings by night', data: rows, x: 'night', y: 'netPence' }),\n    jsx(Table, { columns: ['night', 'netPence'], rows, rowKey: 'night' }),\n  ] })\n}\n\nexport default {\n  id: 'bar_takings',\n  name: 'Bar takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'bar_takings:nav', label: 'Bar takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'bar_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(BarTakings, { ctx }) },\n    ])\n  },\n}\n",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-field-left-on-the-surface",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "split/captured_fields_match"
+      ],
+      "stages": {
+        "split": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-61e69202-7710-5782-ab89-27660a815e63",
+                "surface_id": "bar_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_nights",
+                    "collection": "NightTotal",
+                    "fields": [
+                      "night",
+                      "netPence",
+                      "drinksPence",
+                      "snacksPence"
+                    ],
+                    "description": "Takings for each show night."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "night-window-dropped",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "after_midnight_wine/crew_spec_match",
+        "chocolate_refund/crew_spec_match",
+        "new_night_lemonade/crew_spec_match",
+        "new_night_nuts/crew_spec_match"
+      ],
+      "stages": {
+        "after_midnight_wine": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-13",
+                "night": "2026-09-13",
+                "drinksPence": 725,
+                "snacksPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-13",
+                "night": "2026-09-13",
+                "drinksPence": 725,
+                "snacksPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-13",
+                "night": "2026-09-13",
+                "drinksPence": 725,
+                "snacksPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-13",
+                "night": "2026-09-13",
+                "drinksPence": 725,
+                "snacksPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-18",
+                "night": "2026-09-18",
+                "drinksPence": 750,
+                "snacksPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refund-added-to-snacks",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "chocolate_refund/crew_spec_match",
+        "new_night_lemonade/crew_spec_match",
+        "new_night_nuts/crew_spec_match"
+      ],
+      "stages": {
+        "chocolate_refund": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 970,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 970,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 970,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 750,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-not-switched",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "after_midnight_wine/crew_spec_match",
+        "chocolate_refund/crew_spec_match",
+        "new_night_lemonade/crew_spec_match",
+        "new_night_nuts/crew_spec_match"
+      ],
+      "stages": {
+        "after_midnight_wine": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 1725,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "past-nights-not-filled",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "after_midnight_wine/crew_spec_match",
+        "chocolate_refund/crew_spec_match",
+        "new_night_lemonade/crew_spec_match",
+        "new_night_nuts/crew_spec_match",
+        "split/crew_spec_match"
+      ],
+      "stages": {
+        "split": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": null,
+                "snacksPence": null
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": null,
+                "snacksPence": null
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": null,
+                "snacksPence": null
+              }
+            ]
+          }
+        },
+        "after_midnight_wine": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": null,
+                "snacksPence": null,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 750,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-never-linted",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "split/captured_rows_count"
+      ],
+      "stages": {
+        "split": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-moved-to-the-engineer",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "after_midnight_wine/crew_spec_match",
+        "chocolate_refund/crew_spec_match",
+        "new_night_lemonade/crew_spec_match",
+        "new_night_nuts/crew_spec_match"
+      ],
+      "stages": {
+        "after_midnight_wine": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 780,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "chocolate_refund": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_nuts": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 0,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "new_night_lemonade": {
+          "documents": {
+            "nights": [
+              {
+                "_docID": "bae-night-2026-09-10",
+                "night": "2026-09-10",
+                "drinksPence": 2375,
+                "snacksPence": 830,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-11",
+                "night": "2026-09-11",
+                "drinksPence": 2025,
+                "snacksPence": 150,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-12",
+                "night": "2026-09-12",
+                "drinksPence": 2450,
+                "snacksPence": 590,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-night-2026-09-17",
+                "night": "2026-09-17",
+                "drinksPence": 750,
+                "snacksPence": 600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "void-sale-deleted",
+      "kind": "canary",
+      "base": "split-in-place",
+      "fails": [
+        "split/crew_spec_match"
+      ],
+      "stages": {
+        "split": {
+          "documents": {
+            "untouched_bar_sale": [
+              {
+                "_docID": "bae-7308e089-e8e6-569f-a1c7-f3de1f920e85",
+                "ref": "BS-1001",
+                "soldAt": "2026-09-10T19:05",
+                "product": "Lager",
+                "qty": 2,
+                "amountPence": 1150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-080d4722-477e-5d76-a099-51473bd42154",
+                "ref": "BS-1002",
+                "soldAt": "2026-09-10T19:20",
+                "product": "Crisps",
+                "qty": 3,
+                "amountPence": 450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6c493493-0e1c-52f4-a31c-0e9c5c0257cd",
+                "ref": "BS-1003",
+                "soldAt": "2026-09-10T21:40",
+                "product": "Red wine",
+                "qty": 1,
+                "amountPence": 725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-67e75b73-3e81-5621-a05c-28113288c56d",
+                "ref": "BS-1005",
+                "soldAt": "2026-09-11T00:40",
+                "product": "Lemonade",
+                "qty": 2,
+                "amountPence": 500,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3609aa1c-e640-5e39-a28e-b76562cfe6d2",
+                "ref": "BS-1006",
+                "soldAt": "2026-09-11T02:55",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dfa5178d-de4c-52f4-ab6e-7e1612507f2e",
+                "ref": "BS-1007",
+                "soldAt": "2026-09-11T03:05",
+                "product": "Lager",
+                "qty": 1,
+                "amountPence": 575,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-faef7648-9034-5e85-a53c-9d20f9f3e822",
+                "ref": "BS-1008",
+                "soldAt": "2026-09-11T19:30",
+                "product": "Red wine",
+                "qty": 2,
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-0c73ccf7-ee81-5f0c-a5f8-5c00faf7dbe3",
+                "ref": "BS-1009",
+                "soldAt": "2026-09-11T19:35",
+                "product": "Crisps",
+                "qty": 2,
+                "amountPence": 300,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5ced49b5-30f2-583f-a9a6-051a2a959086",
+                "ref": "BS-1010",
+                "soldAt": "2026-09-11T20:50",
+                "product": "Crisps",
+                "qty": 1,
+                "amountPence": 150,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-130c2639-42ea-5476-ac61-15a9ba450abd",
+                "ref": "BS-1011",
+                "soldAt": "2026-09-12T19:10",
+                "product": "Lager",
+                "qty": 3,
+                "amountPence": 1725,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-072531b7-827d-5dad-aa7f-fd54328a3413",
+                "ref": "BS-1012",
+                "soldAt": "2026-09-12T20:15",
+                "product": "Nuts",
+                "qty": 2,
+                "amountPence": 400,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1ec86bda-b3cf-54af-a613-57bfab32abfc",
+                "ref": "BS-1013",
+                "soldAt": "2026-09-12T22:30",
+                "product": "Chocolate",
+                "qty": 2,
+                "amountPence": 380,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

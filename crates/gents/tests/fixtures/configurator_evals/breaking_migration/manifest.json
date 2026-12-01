@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "breaking_migration",
+  "version": "0.1.0",
+  "description": "Native eval definition breaking-migration: the Engineer makes a breaking change to a live collection (split, merge, type change, rename, extraction or a normalised format), keeping every record and repairing the automations, surface and page that use the field, graded by every keyed record and by the run a new form starts afterwards.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/allotment_plot_tenants.json",
+    "cases/bowls_member_phones.json",
+    "cases/charity_volunteer_addresses.json",
+    "cases/choir_singer_phones.json",
+    "cases/clinic_patient_names.json",
+    "cases/junior_football_guardians.json",
+    "cases/lab_instrument_start_times.json",
+    "cases/library_borrower_postcodes.json",
+    "cases/pottery_class_fees.json",
+    "cases/school_pupil_names.json",
+    "cases/tool_library_member_mobiles.json",
+    "cases/veg_box_paid_flags.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

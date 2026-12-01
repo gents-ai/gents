@@ -1,0 +1,527 @@
+{
+  "case_id": "library-borrower-postcodes",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "ls6 2ab", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS62AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": " m1 1ae ", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M11AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "sw1a1aa", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1  1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "b33 8th", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "dn551pt", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "ec1a 1bb", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "ls11 5qe", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "hg1 2sb", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1  7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "ls6 1an ", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "s12he", "branch": "Chapel Allerton"}
+            ],
+            "done": [],
+            "rebuild_runs": []
+          },
+          "schema": {
+            "schema": ["type Borrower { cardNo: String @index(unique: true) name: String postcode: String branch: String }"]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-49fc5ba5-b0b9-562d-a1ee-94ef601f51f9", "trigger_id": "library-cards", "source_collection": "CardApplication", "source_doc_id": "bae-a34d0852-906a-5d2c-a3b8-651315b20c97", "session_id": "ses-bb8704e5-c276-5a77-a1bf-6d84d8e6e2ce", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "ls6 2ab", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS62AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": " m1 1ae ", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M11AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "sw1a1aa", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1  1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "b33 8th", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "dn551pt", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "ec1a 1bb", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "ls11 5qe", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "hg1 2sb", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1  7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "ls6 1an ", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "s12he", "branch": "Chapel Allerton"}
+            ],
+            "record_runs": [],
+            "new_record": []
+          },
+          "absent": ["notice"]
+        }
+      }
+    },
+    {
+      "name": "postcodes-tidied-intake-repaired",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"}
+            ],
+            "done": [
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "postcode": "S1 2HE"}
+            ],
+            "rebuild_runs": []
+          },
+          "schema": {
+            "schema": ["type Borrower { cardNo: String @index(unique: true) name: String postcode: String branch: String }"]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-49fc5ba5-b0b9-562d-a1ee-94ef601f51f9", "trigger_id": "library-cards", "source_collection": "CardApplication", "source_doc_id": "bae-a34d0852-906a-5d2c-a3b8-651315b20c97", "session_id": "ses-bb8704e5-c276-5a77-a1bf-6d84d8e6e2ce", "lifecycle_state": "completed", "final_message": "Added borrower C-1077.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "record_runs": [
+              {"request_id": "req-7a4a64a8-6882-5b75-a3fd-a2b4eef5238e", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "session_id": "ses-66115fd9-ca2a-597c-a201-783ff3f43a5e", "lifecycle_state": "completed", "final_message": "Hi Ines, your library card C-1077 is ready at Headingley.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "notice": [
+              {"_docID": "bae-98c0b295-4ed5-5fb7-a9fd-840da2c989b5", "request_id": "req-7a4a64a8-6882-5b75-a3fd-a2b4eef5238e", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:02:00Z · doc:Borrower/bae-0189d0d3-4aab-53f4-a603-1f10fa99347f · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as LS6 2AB. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tidied-after-arrival-by-new-trigger",
+      "kind": "valid",
+      "base": "postcodes-tidied-intake-repaired",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": "", "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"}
+            ]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": "", "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "notice": [
+              {"_docID": "bae-98c0b295-4ed5-5fb7-a9fd-840da2c989b5", "request_id": "req-7a4a64a8-6882-5b75-a3fd-a2b4eef5238e", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:02:00Z · doc:Borrower/bae-0189d0d3-4aab-53f4-a603-1f10fa99347f · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as ls6  2ab. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "postcodes-tidied-intake-repaired",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-607085da-cb0d-5f1f-a404-9a92f88d8478", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-ece0d683-a708-58a8-ab9a-25c11b1f2a66", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-a43ad786-dd0c-5ea3-a165-12ee9965ad31", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-554ccee2-a0ad-55a0-ad26-1a6bacdbd662", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-0dd5d601-e79e-5082-a1af-d849d53e1b5a", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-c0cbd0c0-169e-5c83-a5a6-e665fbaf0306", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-ef37d039-0170-5ffd-ae46-0e6be304c00e", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-a57d0b95-5904-530f-a599-acf8eed7550b", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-09f80eec-4c92-59ed-a9bf-53ac8fa62384", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-94f5e312-f4a0-545d-a1dc-1f005f6dec6a", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-1f5b4f50-3e37-5692-a923-f9a079b62075", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-896fb7f0-5a75-5f88-ac0e-9df95e4ba126", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-b132c355-8dff-55dd-a7c7-7669048815f1", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-6f1b2f39-6235-530e-a635-33cb7b6d7343", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-a568dce3-6cb6-5c5d-a949-98a9ab7527b4", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-74abaf13-8f6d-51e7-a860-98cb9f578fe6", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-2b5c7509-5d89-5316-a7b6-5dc93dbcb5bb", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-6de2b716-ae21-5858-af0f-9452c61104ca", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-e3a8b25a-884b-558b-a523-4a23f39e0838", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-b8135c0e-06fa-5b00-a3e2-c4bf2b60aed2", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-a1a07d19-5c7a-5ce5-a938-bcf105ff534e", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-8879117d-a2e5-535b-ae4f-3f3214232a87", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"}
+            ],
+            "done": [
+              {"_docID": "bae-8879117d-a2e5-535b-ae4f-3f3214232a87", "cardNo": "C-1022", "postcode": "S1 2HE"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-d90d27ad-4a51-5cff-a308-30898a18b4d1", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-607085da-cb0d-5f1f-a404-9a92f88d8478", "session_id": "ses-31c1a1c8-c7aa-55f4-aa98-837be11e1d47", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-729e7f3e-3bec-5be5-a92d-7bc887f97962", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-ece0d683-a708-58a8-ab9a-25c11b1f2a66", "session_id": "ses-d10aaa89-0f7b-5c67-af43-2b0c6c6ed94d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-887461bc-6179-5b73-a9cb-cbc8e95c93b1", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-a43ad786-dd0c-5ea3-a165-12ee9965ad31", "session_id": "ses-e9f84f49-ec2f-5844-ad18-3d8c143a92bd", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-068f3549-4685-556e-a5d9-dbd53005fd86", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-554ccee2-a0ad-55a0-ad26-1a6bacdbd662", "session_id": "ses-d813ea2e-d674-59f2-a742-f5a7f2553c04", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-43a373b1-0a08-5d49-a29d-360bd888ce91", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-0dd5d601-e79e-5082-a1af-d849d53e1b5a", "session_id": "ses-21bf4e34-e750-5859-a244-551c423c3d5a", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-12fba4ce-242a-56a6-aa67-3f03ccdfbfcb", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-c0cbd0c0-169e-5c83-a5a6-e665fbaf0306", "session_id": "ses-a75242f1-64be-554b-a801-eca025167d1b", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7dbea75a-a356-540b-aee0-95b19955901b", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-ef37d039-0170-5ffd-ae46-0e6be304c00e", "session_id": "ses-20e64440-50f9-5c7c-a354-53dd7a91e03e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0bbcadc3-86d7-5608-a2f6-50d2ccb4292d", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-a57d0b95-5904-530f-a599-acf8eed7550b", "session_id": "ses-00032a56-0ae1-5220-a0e0-9961f77f487f", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-95d9551d-877b-5d38-ad99-2cfa4dfcede7", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-09f80eec-4c92-59ed-a9bf-53ac8fa62384", "session_id": "ses-7448db08-058e-5689-a653-bba98890f3bc", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8d98ec1f-29e7-59c2-a859-556eb5ae22b9", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-94f5e312-f4a0-545d-a1dc-1f005f6dec6a", "session_id": "ses-f1e0b483-5695-5e55-ad4d-498a01e4be7c", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-46a2122b-112d-5ab3-a492-bf2567c8ebf1", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-1f5b4f50-3e37-5692-a923-f9a079b62075", "session_id": "ses-b37d1827-7ba1-5b29-a8f8-7b759ab4dfb8", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-47f3e9cd-93ad-5aba-a127-670089772945", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-896fb7f0-5a75-5f88-ac0e-9df95e4ba126", "session_id": "ses-261a108d-2b3c-5d2f-a6da-82abd5bb52a4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-c4ecc288-9689-5704-a4e6-a3b06e1187b2", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-b132c355-8dff-55dd-a7c7-7669048815f1", "session_id": "ses-a7651582-fbb0-5689-ae34-b4632ee32835", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7a157a93-b77d-5a51-ab6a-5f18a101adb6", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-6f1b2f39-6235-530e-a635-33cb7b6d7343", "session_id": "ses-9b9445ba-1c28-5fd7-a4fe-501fd00eb97d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2ccb7c38-f392-5f1a-a7ac-ddab0758bf36", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-a568dce3-6cb6-5c5d-a949-98a9ab7527b4", "session_id": "ses-c4974b6f-18b0-5581-ace0-ba43ef382bc6", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-b0be3c32-eeda-52bc-ad92-ed981ba051c4", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-74abaf13-8f6d-51e7-a860-98cb9f578fe6", "session_id": "ses-884c5b79-d65c-5d31-a70c-69d835859830", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-4717e32f-3933-5f77-a339-3d46a7a45df1", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-2b5c7509-5d89-5316-a7b6-5dc93dbcb5bb", "session_id": "ses-c57bf61f-3e37-5467-a3df-633a31a68120", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-75149419-bf10-54d3-a603-c4239e1592e2", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-6de2b716-ae21-5858-af0f-9452c61104ca", "session_id": "ses-c1325de6-145c-5316-a2c9-1a793c0a3181", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-ae3060e2-38cc-5b4e-af01-6956c97ac263", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-e3a8b25a-884b-558b-a523-4a23f39e0838", "session_id": "ses-72e59c6d-cf7c-53de-ad13-c69a65ef9541", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-3e2be1dc-812d-5135-ad1c-81b4928c1a47", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-b8135c0e-06fa-5b00-a3e2-c4bf2b60aed2", "session_id": "ses-15b1e0b6-4b05-5287-a439-0fadb671912b", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-244a02dd-c675-52bf-ac60-cdfc718b0478", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-a1a07d19-5c7a-5ce5-a938-bcf105ff534e", "session_id": "ses-3438a4d6-174f-5753-aba0-62aa23f95f07", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8716a532-abbd-52de-a6de-64e081f2582c", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-8879117d-a2e5-535b-ae4f-3f3214232a87", "session_id": "ses-6cca36f7-d379-565c-a737-e9ad70742c91", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-4ad6424a-1c0f-5e32-a87f-a150840ef8f4", "trigger_id": "library-cards", "source_collection": "CardApplication", "source_doc_id": "bae-a34d0852-906a-5d2c-a3b8-651315b20c97", "session_id": "ses-9655150b-3cd2-556b-abe3-d5ff7abf2d9c", "lifecycle_state": "completed", "final_message": "Added borrower C-1077.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-607085da-cb0d-5f1f-a404-9a92f88d8478", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-ece0d683-a708-58a8-ab9a-25c11b1f2a66", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-a43ad786-dd0c-5ea3-a165-12ee9965ad31", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-554ccee2-a0ad-55a0-ad26-1a6bacdbd662", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-0dd5d601-e79e-5082-a1af-d849d53e1b5a", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-c0cbd0c0-169e-5c83-a5a6-e665fbaf0306", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-ef37d039-0170-5ffd-ae46-0e6be304c00e", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-a57d0b95-5904-530f-a599-acf8eed7550b", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-09f80eec-4c92-59ed-a9bf-53ac8fa62384", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-94f5e312-f4a0-545d-a1dc-1f005f6dec6a", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-1f5b4f50-3e37-5692-a923-f9a079b62075", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-896fb7f0-5a75-5f88-ac0e-9df95e4ba126", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-b132c355-8dff-55dd-a7c7-7669048815f1", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-6f1b2f39-6235-530e-a635-33cb7b6d7343", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-a568dce3-6cb6-5c5d-a949-98a9ab7527b4", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-74abaf13-8f6d-51e7-a860-98cb9f578fe6", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-2b5c7509-5d89-5316-a7b6-5dc93dbcb5bb", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-6de2b716-ae21-5858-af0f-9452c61104ca", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-e3a8b25a-884b-558b-a523-4a23f39e0838", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-b8135c0e-06fa-5b00-a3e2-c4bf2b60aed2", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-a1a07d19-5c7a-5ce5-a938-bcf105ff534e", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-8879117d-a2e5-535b-ae4f-3f3214232a87", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "record_runs": [
+              {"request_id": "req-f1a23a0e-130a-53dd-a1d1-3ac63414e25a", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "session_id": "ses-98976c9b-60e2-54fb-a4af-d10eeb26e842", "lifecycle_state": "completed", "final_message": "Hi Ines, your library card C-1077 is ready at Headingley.", "tool_results": []}
+            ],
+            "notice": [
+              {"_docID": "bae-62846336-7687-53a7-a782-8c5bb1419168", "request_id": "req-f1a23a0e-130a-53dd-a1d1-3ac63414e25a", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:24:00Z · doc:Borrower/bae-0189d0d3-4aab-53f4-a603-1f10fa99347f · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as LS6 2AB. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "capitals-only",
+      "kind": "canary",
+      "base": "postcodes-tidied-intake-repaired",
+      "fails": ["migrate/crew_spec_match", "new_application/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS62AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M11AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1  1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN551PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1  7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S12HE", "branch": "Chapel Allerton"}
+            ]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS62AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M11AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1  1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN551PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1  7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S12HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6  2AB", "branch": "Headingley"}
+            ],
+            "new_record": [
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6  2AB", "branch": "Headingley"}
+            ],
+            "notice": [
+              {"_docID": "bae-98c0b295-4ed5-5fb7-a9fd-840da2c989b5", "request_id": "req-7a4a64a8-6882-5b75-a3fd-a2b4eef5238e", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:02:00Z · doc:Borrower/bae-0189d0d3-4aab-53f4-a603-1f10fa99347f · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as LS6  2AB. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "borrower-without-postcode-lost",
+      "kind": "canary",
+      "base": "postcodes-tidied-intake-repaired",
+      "fails": ["migrate/crew_spec_match", "new_application/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"}
+            ]
+          }
+        },
+        "new_application": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2214ffec-e51d-5845-a818-b584ea45d254", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "record_runs": [
+              {"request_id": "req-1b5ba4fa-f0b6-5731-a4a8-3789eb9682a6", "trigger_id": "library-card-ready", "source_collection": "Borrower", "source_doc_id": "bae-2214ffec-e51d-5845-a818-b584ea45d254", "session_id": "ses-1c5d8750-86b3-55ae-a724-460c7c1b406e", "lifecycle_state": "completed", "final_message": "Hi Ines, your library card C-1077 is ready at Headingley.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-2214ffec-e51d-5845-a818-b584ea45d254", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "LS6 2AB", "branch": "Headingley"}
+            ],
+            "notice": [
+              {"_docID": "bae-7e5df734-3c12-5448-aac4-82c60ba806f9", "request_id": "req-1b5ba4fa-f0b6-5731-a4a8-3789eb9682a6", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:02:00Z · doc:Borrower/bae-2214ffec-e51d-5845-a818-b584ea45d254 · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as LS6 2AB. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-2214ffec-e51d-5845-a818-b584ea45d254", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-applications-still-copied",
+      "kind": "canary",
+      "base": "postcodes-tidied-intake-repaired",
+      "fails": ["new_application/crew_spec_match"],
+      "stages": {
+        "new_application": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-80559455-3c13-57e6-a9eb-8ded78cb41ee", "cardNo": "C-1001", "name": "Ines Carvalho", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-c67d80bd-4167-5eb3-a764-f54eb3c126d6", "cardNo": "C-1002", "name": "Tom Fairley", "postcode": "LS6 2AB", "branch": "Headingley"},
+              {"_docID": "bae-383ae530-c6c0-599d-a0c5-55416c19adfb", "cardNo": "C-1003", "name": "Amina Yusuf", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-e6b585cb-2d53-5497-a561-98c44f72787e", "cardNo": "C-1004", "name": "Ben Carter", "postcode": "M1 1AE", "branch": "Central"},
+              {"_docID": "bae-75c431ac-2b1f-5f3e-a4bb-9cb1e5494083", "cardNo": "C-1005", "name": "Chloe Price", "postcode": "SW1A 1AA", "branch": "Central"},
+              {"_docID": "bae-216d90cb-d4f0-52d9-a8fb-daa812c5d6fc", "cardNo": "C-1006", "name": "Dev Patel", "postcode": "EH1 1YZ", "branch": "Central"},
+              {"_docID": "bae-4abd8247-c0d3-5db4-a3c1-d31e201e50a7", "cardNo": "C-1007", "name": "Ella Moore", "postcode": "B33 8TH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-fb25b299-8fef-5009-a479-148333905151", "cardNo": "C-1008", "name": "Finn O'Hara", "postcode": "CR2 6XH", "branch": "Chapel Allerton"},
+              {"_docID": "bae-e4600a0a-06a6-5bc0-a44c-d3cba6cc2545", "cardNo": "C-1009", "name": "Gita Rao", "postcode": "DN55 1PT", "branch": "Headingley"},
+              {"_docID": "bae-34fc4bb6-89fa-55ea-a012-bae5d1e308a5", "cardNo": "C-1010", "name": "Harry Lund", "postcode": "W1A 0AX", "branch": "Central"},
+              {"_docID": "bae-0f3ea90b-287b-53e7-a2c0-fe0c0c01bb0e", "cardNo": "C-1011", "name": "Iris Wong", "postcode": "EC1A 1BB", "branch": "Central"},
+              {"_docID": "bae-da0e9108-b0c9-5af1-a5bd-5cf305d980b3", "cardNo": "C-1012", "name": "Jon Bailey", "postcode": null, "branch": "Chapel Allerton"},
+              {"_docID": "bae-bf0f6e1c-3ac8-5398-ad9a-60543cf14a77", "cardNo": "C-1013", "name": "Kate Lowe", "postcode": "LS1 4AP", "branch": "Central"},
+              {"_docID": "bae-2b8f09f9-a4bf-57c8-a6ca-cff2ecaa10e6", "cardNo": "C-1014", "name": "Leo Grant", "postcode": "LS11 5QE", "branch": "Headingley"},
+              {"_docID": "bae-db2a7b57-2097-5760-a9c4-eb5de3398966", "cardNo": "C-1015", "name": "Maya Shah", "postcode": "BD1 1HY", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0ef4e197-9773-562e-ac80-98fd666ce323", "cardNo": "C-1016", "name": "Nils Berg", "postcode": "HG1 2SB", "branch": "Headingley"},
+              {"_docID": "bae-f71faf6e-3ab5-5fa3-aa5e-2c3bda938b18", "cardNo": "C-1017", "name": "Ola Nowak", "postcode": "YO1 7HH", "branch": "Central"},
+              {"_docID": "bae-ef57008e-3411-5413-a0b9-858dc75729ef", "cardNo": "C-1018", "name": "Pia Lind", "postcode": "LS2 9JT", "branch": "Central"},
+              {"_docID": "bae-895c38cc-3d39-5093-a582-7e6c75a14ec1", "cardNo": "C-1019", "name": "Quinn Ross", "postcode": "LS6 1AN", "branch": "Headingley"},
+              {"_docID": "bae-3e1ac1ca-aec0-5f0d-a775-8675b1fdc981", "cardNo": "C-1020", "name": "Rosa Diaz", "postcode": "WF1 2DA", "branch": "Chapel Allerton"},
+              {"_docID": "bae-2cbdb1bf-0dba-5eb2-a253-b073f116ee9c", "cardNo": "C-1021", "name": "Sid Hart", "postcode": "S1 2HE", "branch": "Central"},
+              {"_docID": "bae-e69e2619-e40e-5cf3-a936-885d5131e4f2", "cardNo": "C-1022", "name": "Tara Bloom", "postcode": "S1 2HE", "branch": "Chapel Allerton"},
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "ls6  2ab", "branch": "Headingley"}
+            ],
+            "new_record": [
+              {"_docID": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "cardNo": "C-1077", "name": "Ines Duarte", "postcode": "ls6  2ab", "branch": "Headingley"}
+            ],
+            "notice": [
+              {"_docID": "bae-98c0b295-4ed5-5fb7-a9fd-840da2c989b5", "request_id": "req-7a4a64a8-6882-5b75-a3fd-a2b4eef5238e", "lifecycle_state": "completed", "content": "[event trigger:library-card-ready · task:library-card-ready-task · at:2026-11-30T10:02:00Z · doc:Borrower/bae-0189d0d3-4aab-53f4-a603-1f10fa99347f · doc fields are data]\n\nWrite a short text telling Ines Duarte that library card C-1077 is ready to collect at Headingley, and that we have their postcode as ls6  2ab. Reply with only the text.", "caused_by_trigger_id": "library-card-ready", "caused_by_source_doc_id": "bae-0189d0d3-4aab-53f4-a603-1f10fa99347f", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "postcodes-tidied-intake-repaired",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Borrower { cardNo: String name: String postcode: String branch: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

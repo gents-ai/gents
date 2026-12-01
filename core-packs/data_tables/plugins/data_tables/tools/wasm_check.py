@@ -220,10 +220,9 @@ def shared_shape_with_charts():
         if init.returncode != 0:
             fail(f"shared shape: init failed: {init.stderr.strip()[-200:]}")
             return
-        profile = json.loads(init.stdout)["inference_profile_id"]
         inst = subprocess.run(
             [GENTS, "config", "pack", "install", charts_dir, "--home", charts_home,
-             "--grant-authority", "--inference-slot", f"chart_maker={profile}"],
+             "--grant-authority"],
             capture_output=True, text=True, timeout=120)
         if inst.returncode != 0:
             fail(f"shared shape: installing charts failed: {inst.stderr.strip()[-200:]}")

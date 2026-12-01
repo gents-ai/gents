@@ -259,6 +259,8 @@ pub(crate) fn findings_capture() -> Capture {
         collection: "ExperimentFinding".into(),
         filter: json!({}),
         fields: vec!["finding_id".into()],
+        signer: false,
+        signed_by: None,
     }
 }
 

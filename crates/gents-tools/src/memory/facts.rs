@@ -1,0 +1,960 @@
+use chrono::Utc;
+use gents_memory_embed::{DIMENSIONS, MODEL_ID};
+use gents_protocol::document_query::{
+    fields::agent_memory, Create, Filter, Input, Query, Selection, Update,
+};
+use gents_protocol::message::Message;
+use rapidhash::RapidHashMap;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::experience::{recall, Current};
+use super::experience_store::RecallPage;
+use super::query::{keyed, scoped};
+use super::{agent_doc_id, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
+
+const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
+
+pub(crate) const DEFAULT_TOP_K: usize = 8;
+pub(crate) const MAX_TOP_K: usize = 50;
+pub(crate) const DEFAULT_INGEST_LIMIT: usize = 100;
+pub(crate) const MAX_INGEST_LIMIT: usize = 500;
+const MAX_TEXT_CHARS: usize = 16_000;
+const MAX_EXTRACTED_CHARS: usize = 32_000;
+const CHUNK_CHARS: usize = 2_000;
+const MAX_FACTS_INJECT_CHARS: usize = 2_400;
+const MAX_EXPERIENCE_INJECT_CHARS: usize = 1_600;
+const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
+const RRF_K: f64 = 60.0;
+static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+static DENSE_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
+fn warn_once_a_minute(
+    state: &std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>>,
+    message: &str,
+    error: &anyhow::Error,
+) {
+    let mut last = state
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if last.is_some_and(|warned| warned.elapsed() < std::time::Duration::from_secs(60)) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    tracing::warn!(%error, "{message}");
+}
+
+/// The setting a recall is read against: the model, profile, backend and
+/// configuration version the turn will run. Only `model_name` and the agent
+/// DID decide provenance; the rest are shown to the reader as they are and
+/// are never inferred.
+#[derive(Debug, Clone, Copy)]
+pub struct RecallSetting<'a> {
+    pub model_name: &'a str,
+    pub profile_id: Option<&'a str>,
+    pub backend_id: Option<&'a str>,
+    pub configuration_version: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct SearchHit {
+    pub(crate) doc_id: String,
+    pub(crate) memory_key: String,
+    pub(crate) text: String,
+    pub(crate) kind: String,
+    pub(crate) source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) carried_from: Option<String>,
+    pub(crate) created_at: String,
+    pub(crate) score: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bm25_rank: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) dense_rank: Option<usize>,
+}
+
+pub(crate) struct SearchOutcome {
+    pub(crate) ranking: &'static str,
+    pub(crate) hits: Vec<SearchHit>,
+}
+
+#[derive(Debug, Clone)]
+struct RawHit {
+    doc_id: String,
+    memory_key: String,
+    text: String,
+    kind: String,
+    source: String,
+    carried_from: Option<String>,
+    created_at: String,
+}
+
+impl MemoryStore<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn remember(
+        &self,
+        text: &str,
+        kind: &str,
+        source: &str,
+        session_id: &str,
+        session_doc_id: &str,
+        request_doc_id: Option<&str>,
+        requester_did: Option<&str>,
+        metadata: Option<&Value>,
+    ) -> anyhow::Result<(SearchHit, bool)> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(refuse("memory text must not be empty"));
+        }
+        if text.chars().count() > MAX_TEXT_CHARS {
+            return Err(refuse(format!(
+                "memory text exceeds {MAX_TEXT_CHARS} characters"
+            )));
+        }
+        let content_hash = content_hash(self.agent_did, text);
+        if let Some((hit, forgotten)) = self.existing_memory(&content_hash).await? {
+            if forgotten {
+                self.restore(&hit.doc_id).await?;
+            }
+            return Ok((hit, forgotten));
+        }
+        let vector = self
+            .embedder
+            .embed_one(text.to_owned())
+            .await
+            .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
+        if vector.len() != DIMENSIONS {
+            return Err(refuse(format!(
+                "embedding width {} does not match the collection's {DIMENSIONS}",
+                vector.len()
+            )));
+        }
+        let memory_key = format!("{}:{}", self.agent_did, content_hash);
+        let created_at = Utc::now().to_rfc3339();
+        let mut input = Input::new()
+            .set(agent_memory::MEMORY_KEY, &memory_key)
+            .set(agent_memory::NODE_DID, self.node_did)
+            .set(agent_memory::AGENT_DID, self.agent_did)
+            .set(agent_memory::AGENT_ID, &self.agent_doc_id)
+            .set(agent_memory::SESSION_ID, session_id)
+            .set(agent_memory::SESSION_DOC_ID, session_doc_id)
+            .set_optional(agent_memory::REQUEST_DOC_ID, request_doc_id)
+            .set_optional(agent_memory::REQUESTER_DID, requester_did)
+            .set(agent_memory::CREATOR_DID, self.agent_did)
+            .set(agent_memory::SOURCE, source)
+            .set(agent_memory::KIND, kind)
+            .set(agent_memory::TEXT, text)
+            .set(agent_memory::EMBEDDING, vector)
+            .set(agent_memory::CONTENT_HASH, &content_hash)
+            .set(agent_memory::EMBED_MODEL_ID, MODEL_ID)
+            .set(agent_memory::CREATED_AT, &created_at);
+        if let Some(metadata) = metadata {
+            input = input.set(agent_memory::METADATA, metadata);
+        }
+        let doc_id = match self
+            .create(
+                MEMORY_COLLECTION,
+                &Create::new(input).render(),
+                "tool.memory.remember",
+            )
+            .await
+        {
+            Ok(doc_id) => doc_id,
+            Err(error) => {
+                if let Some((hit, forgotten)) = self.existing_memory(&content_hash).await? {
+                    if forgotten {
+                        self.restore(&hit.doc_id).await?;
+                    }
+                    return Ok((hit, forgotten));
+                }
+                return Err(error);
+            }
+        };
+        Ok((
+            SearchHit {
+                doc_id,
+                memory_key,
+                text: text.to_owned(),
+                kind: kind.to_owned(),
+                source: source.to_owned(),
+                carried_from: None,
+                created_at,
+                score: 1.0,
+                bm25_rank: None,
+                dense_rank: None,
+            },
+            true,
+        ))
+    }
+
+    async fn existing_memory(
+        &self,
+        content_hash: &str,
+    ) -> anyhow::Result<Option<(SearchHit, bool)>> {
+        let existing = self
+            .read(
+                &Query::select(Selection::owned(FACT_FIELDS))
+                    .filter(
+                        scoped(
+                            agent_memory::AGENT_DID,
+                            agent_memory::AGENT_ID,
+                            self.agent_did,
+                            &self.agent_doc_id,
+                        )
+                        .and(keyed(agent_memory::CONTENT_HASH, content_hash)),
+                    )
+                    .limit(1)
+                    .render(),
+            )
+            .await?;
+        let Some(row) = existing.pointer("/data/AgentMemory/0") else {
+            return Ok(None);
+        };
+        let forgotten = row
+            .get("forgotten_at")
+            .is_some_and(|value| !value.is_null());
+        Ok(parse_row(row).map(|hit| {
+            (
+                SearchHit {
+                    doc_id: hit.doc_id,
+                    memory_key: hit.memory_key,
+                    text: hit.text,
+                    kind: hit.kind,
+                    source: hit.source,
+                    carried_from: hit.carried_from,
+                    created_at: hit.created_at,
+                    score: 1.0,
+                    bm25_rank: None,
+                    dense_rank: None,
+                },
+                forgotten,
+            )
+        }))
+    }
+
+    async fn restore(&self, doc_id: &str) -> anyhow::Result<()> {
+        self.write(
+            &Update::doc(doc_id, Input::new().set_null(agent_memory::FORGOTTEN_AT))
+                .returning(Selection::owned("_docID"))
+                .render(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Err(refuse("memory search query must not be empty"));
+        }
+        let limit = limit.clamp(1, MAX_TOP_K);
+        let filter = format!(
+            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
+            agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+            doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+        );
+        let bm25_query = format!(
+            "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
+            gents_store::graphql::escape_graphql_string(query),
+        );
+        let vector = match self.embedder.embed_one(query.to_owned()).await {
+            Ok(vector) => Some(vector),
+            Err(error) => {
+                tracing::warn!(%error, "memory query embedding failed; using BM25 only");
+                None
+            }
+        };
+        let (bm25, dense) = match vector {
+            Some(vector) => {
+                let literal = super::vector_literal(&vector);
+                let dense_query = format!(
+                    "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+                );
+                let (bm25, dense) = tokio::join!(
+                    self.read_document(&bm25_query),
+                    self.read_document(&dense_query)
+                );
+                (bm25, dense)
+            }
+            None => (
+                self.read_document(&bm25_query).await,
+                Err(anyhow::anyhow!("no embedder")),
+            ),
+        };
+        let bm25_rows = match bm25 {
+            Ok(value) => parse_rows(&value),
+            Err(error) => {
+                warn_once_a_minute(&BM25_FAILURE_WARNED, "memory BM25 search failed", &error);
+                Vec::new()
+            }
+        };
+        let dense_rows = match dense {
+            Ok(value) => parse_rows(&value),
+            Err(error) => {
+                warn_once_a_minute(&DENSE_FAILURE_WARNED, "memory dense search failed", &error);
+                Vec::new()
+            }
+        };
+        if bm25_rows.is_empty() && dense_rows.is_empty() {
+            return Ok(SearchOutcome {
+                ranking: "none",
+                hits: Vec::new(),
+            });
+        }
+        let ranking = match (bm25_rows.is_empty(), dense_rows.is_empty()) {
+            (false, false) => "hybrid",
+            (false, true) => "bm25",
+            (true, false) => "dense",
+            (true, true) => "none",
+        };
+        Ok(SearchOutcome {
+            ranking,
+            hits: fuse(bm25_rows, dense_rows, limit),
+        })
+    }
+
+    pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+        let limit = limit.clamp(1, MAX_TOP_K);
+        let value = self
+            .read_document(&format!(
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+            ))
+            .await?;
+        Ok(parse_rows(&value)
+            .into_iter()
+            .map(|row| SearchHit {
+                doc_id: row.doc_id,
+                memory_key: row.memory_key,
+                text: row.text,
+                kind: row.kind,
+                source: row.source,
+                carried_from: row.carried_from,
+                created_at: row.created_at,
+                score: 0.0,
+                bm25_rank: None,
+                dense_rank: None,
+            })
+            .collect())
+    }
+
+    pub(crate) async fn forget(&self, memory_key: &str) -> anyhow::Result<usize> {
+        let forgotten_at = Utc::now().to_rfc3339();
+        let value = self
+            .write(
+                &Update::matching(
+                    scoped(
+                        agent_memory::AGENT_DID,
+                        agent_memory::AGENT_ID,
+                        self.agent_did,
+                        &self.agent_doc_id,
+                    )
+                    .and(keyed(agent_memory::MEMORY_KEY, memory_key))
+                    .and(Filter::is_null(agent_memory::FORGOTTEN_AT)),
+                    Input::new().set(agent_memory::FORGOTTEN_AT, &forgotten_at),
+                )
+                .returning(Selection::owned("_docID"))
+                .render(),
+            )
+            .await?;
+        Ok(value
+            .pointer("/data/update_AgentMemory")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0))
+    }
+
+    pub(crate) async fn ingest(
+        &self,
+        session_id: &str,
+        session_doc_id: &str,
+        limit: usize,
+        offset: usize,
+    ) -> anyhow::Result<(usize, Option<usize>)> {
+        let limit = limit.clamp(1, MAX_INGEST_LIMIT);
+        let value = self
+            .read_document(&format!(
+                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
+                gents_store::graphql::escape_graphql_string(session_id),
+                gents_store::graphql::escape_graphql_string(self.node_did),
+                limit = limit + 1,
+                offset = offset,
+            ))
+            .await?;
+        let mut rows = value
+            .pointer("/data/AgentMessage")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let truncated = rows.len() > limit;
+        rows.truncate(limit);
+        let mut stored = 0;
+        for row in &rows {
+            let mut text = String::new();
+            if let Some(blocks) = row.get("blocks") {
+                collect_text(blocks, &mut text);
+            }
+            let text = text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            for chunk in chunks(text, CHUNK_CHARS) {
+                let (_, created) = self
+                    .remember(
+                        &chunk,
+                        "message",
+                        "session",
+                        session_id,
+                        session_doc_id,
+                        None,
+                        None,
+                        None,
+                    )
+                    .await?;
+                if created {
+                    stored += 1;
+                }
+            }
+        }
+        let next = truncated.then_some(offset + rows.len());
+        Ok((stored, next))
+    }
+}
+
+fn parse_rows(value: &Value) -> Vec<RawHit> {
+    value
+        .pointer("/data/AgentMemory")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(parse_row).collect())
+        .unwrap_or_default()
+}
+
+fn parse_row(row: &Value) -> Option<RawHit> {
+    Some(RawHit {
+        doc_id: row.get("_docID")?.as_str()?.to_owned(),
+        memory_key: row
+            .get("memory_key")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        text: row
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        kind: row
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        source: row
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        carried_from: row
+            .get("carried_from")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        created_at: row
+            .get("created_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+    })
+}
+
+fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
+    let mut fused: RapidHashMap<String, SearchHit> = RapidHashMap::default();
+    for (rank, row) in bm25.into_iter().enumerate() {
+        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
+        let hit = fused
+            .entry(row.doc_id.clone())
+            .or_insert_with(|| SearchHit {
+                doc_id: row.doc_id.clone(),
+                memory_key: row.memory_key.clone(),
+                text: row.text.clone(),
+                kind: row.kind.clone(),
+                source: row.source.clone(),
+                carried_from: row.carried_from.clone(),
+                created_at: row.created_at.clone(),
+                score: 0.0,
+                bm25_rank: None,
+                dense_rank: None,
+            });
+        hit.score += contribution;
+        hit.bm25_rank = Some(rank + 1);
+    }
+    for (rank, row) in dense.into_iter().enumerate() {
+        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
+        let hit = fused
+            .entry(row.doc_id.clone())
+            .or_insert_with(|| SearchHit {
+                doc_id: row.doc_id.clone(),
+                memory_key: row.memory_key.clone(),
+                text: row.text.clone(),
+                kind: row.kind.clone(),
+                source: row.source.clone(),
+                carried_from: row.carried_from.clone(),
+                created_at: row.created_at.clone(),
+                score: 0.0,
+                bm25_rank: None,
+                dense_rank: None,
+            });
+        hit.score += contribution;
+        hit.dense_rank = Some(rank + 1);
+    }
+    let mut hits: Vec<_> = fused.into_values().collect();
+    hits.sort_by(|left, right| {
+        right
+            .score
+            .total_cmp(&left.score)
+            .then_with(|| left.doc_id.cmp(&right.doc_id))
+    });
+    hits.truncate(limit);
+    hits
+}
+
+// vertexia: session ingest extracts text from AgentMessage.blocks directly;
+// switch to the canonical transcript renderer when it exposes a bounded
+// plain-text projection.
+fn collect_text(value: &Value, out: &mut String) {
+    if out.len() >= MAX_EXTRACTED_CHARS {
+        return;
+    }
+    match value {
+        Value::String(text) => {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(text);
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_text(item, out);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(Value::String(text)) = map.get("text") {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(text);
+            } else {
+                for value in map.values() {
+                    collect_text(value, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn chunks(text: &str, max: usize) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        if !current.is_empty() && current.len() + word.len() + 1 > max {
+            chunks.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn format_section(outcome: &SearchOutcome) -> String {
+    let mut section = format!(
+        "<memory>\nStored memory relevant to this turn ({} ranking):\n",
+        outcome.ranking
+    );
+    for hit in &outcome.hits {
+        let origin = match hit.carried_from.as_deref() {
+            Some(agent) => format!(" (carried from {agent})"),
+            None => String::new(),
+        };
+        let line = format!("- [{}] {}{origin}\n", hit.kind, hit.text.replace('\n', " "));
+        if section.len() + line.len() > MAX_FACTS_INJECT_CHARS {
+            break;
+        }
+        section.push_str(&line);
+    }
+    section.push_str("</memory>");
+    section
+}
+
+fn experience_header(setting: &RecallSetting<'_>, ranking: &str) -> String {
+    let mut parts = Vec::new();
+    if !setting.model_name.is_empty() {
+        parts.push(format!("model {}", setting.model_name));
+    }
+    if let Some(profile) = setting.profile_id {
+        parts.push(format!("profile {profile}"));
+    }
+    if let Some(backend) = setting.backend_id {
+        parts.push(format!("backend {backend}"));
+    }
+    if let Some(version) = setting.configuration_version {
+        parts.push(format!("configuration {version}"));
+    }
+    if parts.is_empty() {
+        format!("Problems by root cause ({ranking} ranking, highest first):")
+    } else {
+        format!(
+            "Problems by root cause ({ranking} ranking, highest first), current {}:",
+            parts.join(", ")
+        )
+    }
+}
+
+fn omitted_line(omitted: u64, retrieval_capped: bool) -> String {
+    match (omitted, retrieval_capped) {
+        (0, false) => String::new(),
+        (0, true) => format!(
+            "Retrieval is capped at {} problems; call memory problems to list them.",
+            super::MAX_RECALL_PROBLEMS
+        ),
+        (count, false) => {
+            format!("{count} more not shown; call memory problems to list them.")
+        }
+        (count, true) => format!(
+            "{count} more not shown, and retrieval is capped at {} problems; call memory problems to list them.",
+            super::MAX_RECALL_PROBLEMS
+        ),
+    }
+}
+
+const PARTIAL_HISTORY_LINE: &str =
+    "Counts above cover the newest attempts only; call memory problem with a problem_key for the full history.";
+
+const PARTIAL_ALIASES_LINE: &str =
+    "Alias resolution stopped at its link bound; some merged problems may be listed separately.";
+
+fn partial_scan_line() -> String {
+    format!(
+        "Open-problem recall scans only the newest {} problems; call memory problems to list older ones.",
+        super::experience_store::NEWEST_UNRESOLVED_SCAN
+    )
+}
+
+fn experience_section(
+    page: &RecallPage,
+    setting: &RecallSetting<'_>,
+    budget: usize,
+) -> Option<String> {
+    if page.experience.problems.is_empty() {
+        return None;
+    }
+    let header = experience_header(setting, page.ranking);
+    let omitted_reserve =
+        omitted_line(page.experience.problems.len() as u64, page.retrieval_capped);
+    let frame = "<experience>\n".chars().count()
+        + header.chars().count()
+        + 1
+        + EXPERIENCE_RULES.chars().count()
+        + 1
+        + omitted_reserve.chars().count()
+        + 1
+        + if page.history_truncated {
+            PARTIAL_HISTORY_LINE.chars().count() + 1
+        } else {
+            0
+        }
+        + if page.aliases_capped {
+            PARTIAL_ALIASES_LINE.chars().count() + 1
+        } else {
+            0
+        }
+        + if page.unresolved_scan_capped {
+            partial_scan_line().chars().count() + 1
+        } else {
+            0
+        }
+        + "</experience>".chars().count();
+    let index = recall(&page.experience, &page.ranks, budget.saturating_sub(frame));
+    let mut section = String::from("<experience>\n");
+    section.push_str(&header);
+    for line in &index.lines {
+        section.push('\n');
+        section.push_str(line);
+    }
+    let omitted = omitted_line(index.omitted, page.retrieval_capped);
+    if !omitted.is_empty() {
+        section.push('\n');
+        section.push_str(&omitted);
+    }
+    if page.history_truncated {
+        section.push('\n');
+        section.push_str(PARTIAL_HISTORY_LINE);
+    }
+    if page.aliases_capped {
+        section.push('\n');
+        section.push_str(PARTIAL_ALIASES_LINE);
+    }
+    if page.unresolved_scan_capped {
+        section.push('\n');
+        section.push_str(&partial_scan_line());
+    }
+    section.push('\n');
+    section.push_str(EXPERIENCE_RULES);
+    section.push_str("\n</experience>");
+    Some(section)
+}
+
+/// Retrieve a bounded memory section for the current prompt, or `None` when
+/// there is no memory or retrieval failed. A failure never fails the request.
+pub async fn inject(
+    node: &std::sync::Arc<defra_node::Node>,
+    node_did: &str,
+    agent_did: &str,
+    access: &gents_store::config_client::ConfigAccess,
+    prompt: &str,
+    setting: &RecallSetting<'_>,
+) -> Option<String> {
+    inject_with_experience_budget(
+        node,
+        node_did,
+        agent_did,
+        access,
+        prompt,
+        setting,
+        MAX_EXPERIENCE_INJECT_CHARS,
+    )
+    .await
+}
+
+/// Retrieve the memory section with the experience block bounded by
+/// `experience_budget`; only a budget below the block's own frame is exceeded.
+#[allow(clippy::too_many_arguments)]
+pub async fn inject_with_experience_budget(
+    node: &std::sync::Arc<defra_node::Node>,
+    node_did: &str,
+    agent_did: &str,
+    access: &gents_store::config_client::ConfigAccess,
+    prompt: &str,
+    setting: &RecallSetting<'_>,
+    experience_budget: usize,
+) -> Option<String> {
+    if prompt.trim().is_empty() {
+        return None;
+    }
+    let embedder = match embedder().await {
+        Ok(embedder) => embedder,
+        Err(error) => {
+            tracing::warn!(%error, "memory embedder unavailable; continuing without memory");
+            return None;
+        }
+    };
+    let actor = match identity::Did::new(agent_did) {
+        Ok(actor) => actor,
+        Err(error) => {
+            tracing::warn!(%error, "memory agent identity invalid; continuing without memory");
+            return None;
+        }
+    };
+    let agent_doc_id = match agent_doc_id(access, node_did, agent_did).await {
+        Ok(agent_doc_id) => agent_doc_id,
+        Err(error) => {
+            tracing::warn!(%error, "memory Agent document unavailable; continuing without memory");
+            return None;
+        }
+    };
+    let store = MemoryStore {
+        node,
+        node_did,
+        actor,
+        agent_did,
+        agent_doc_id,
+        access,
+        embedder: &embedder,
+    };
+    let facts = match store.search(prompt, DEFAULT_TOP_K).await {
+        Ok(outcome) if !outcome.hits.is_empty() => Some(format_section(&outcome)),
+        Ok(_) => None,
+        Err(error) => {
+            tracing::warn!(%error, "memory fact retrieval failed; continuing without facts");
+            None
+        }
+    };
+    let current = Current {
+        agent_did: agent_did.to_owned(),
+        executed_model_name: Some(setting.model_name.to_owned()).filter(|name| !name.is_empty()),
+    };
+    let experience = match store.recall_page(prompt, &current).await {
+        Ok(page) => experience_section(&page, setting, experience_budget),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                "memory experience retrieval failed; continuing without experience"
+            );
+            None
+        }
+    };
+    match (facts, experience) {
+        (None, None) => None,
+        (facts, experience) => Some(
+            [facts, experience]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
+}
+
+pub fn merge_context(existing: Option<Message>, section: String) -> Message {
+    match existing {
+        Some(Message::User { mut content }) => {
+            content.push(gents_protocol::message::UserContent::text(section));
+            Message::User { content }
+        }
+        Some(Message::System { content }) => Message::System {
+            content: format!("{content}\n{section}"),
+        },
+        Some(_) => Message::user(section),
+        None => Message::user(section),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::experience::{Experience, FoldedProblem};
+
+    fn raw(doc_id: &str) -> RawHit {
+        RawHit {
+            doc_id: doc_id.to_owned(),
+            memory_key: format!("key:{doc_id}"),
+            text: format!("text {doc_id}"),
+            kind: "fact".to_owned(),
+            source: "test".to_owned(),
+            carried_from: None,
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_capped_problem_scan_is_named_within_the_experience_budget() {
+        let page = RecallPage {
+            ranking: "bm25",
+            ranks: vec!["p".to_owned()],
+            experience: Experience {
+                problems: vec![FoldedProblem {
+                    problem_key: "p".to_owned(),
+                    name: Some("a race".to_owned()),
+                    carried_from: None,
+                    merged: Vec::new(),
+                    attempts: Vec::new(),
+                    latest: None,
+                    last_active: 0,
+                }],
+                unattached: Vec::new(),
+            },
+            history_truncated: false,
+            aliases_capped: false,
+            retrieval_capped: false,
+            unresolved_scan_capped: true,
+        };
+        let setting = RecallSetting {
+            model_name: "m",
+            profile_id: None,
+            backend_id: None,
+            configuration_version: None,
+        };
+        let section = experience_section(&page, &setting, 1_600).expect("a section");
+        assert!(section.contains("newest 50 problems"), "{section}");
+        assert!(section.chars().count() <= 1_600, "{section}");
+    }
+
+    #[test]
+    fn rrf_ranks_a_hit_in_both_lists_first() {
+        let hits = fuse(vec![raw("a"), raw("b")], vec![raw("b"), raw("c")], 3);
+        assert_eq!(hits.len(), 3);
+        assert_eq!(hits[0].doc_id, "b");
+        assert_eq!(hits[0].bm25_rank, Some(2));
+        assert_eq!(hits[0].dense_rank, Some(1));
+        assert!(hits[0].score > hits[1].score);
+    }
+
+    #[test]
+    fn chunks_split_on_word_boundaries_under_the_limit() {
+        let chunks = chunks("alpha beta gamma delta epsilon", 11);
+        assert!(chunks.len() > 1);
+        assert!(chunks.iter().all(|chunk| chunk.len() <= 11));
+        assert_eq!(chunks.join(" "), "alpha beta gamma delta epsilon");
+    }
+
+    #[test]
+    fn collect_text_reads_nested_text_fields() {
+        let value = serde_json::json!([
+            {"type": "text", "text": "a rule"},
+            {"type": "tool_result", "content": {"text": "b output"}},
+            {"type": "text", "text": "c note"}
+        ]);
+        let mut out = String::new();
+        collect_text(&value, &mut out);
+        assert!(out.contains("a rule"));
+        assert!(out.contains("b output"));
+        assert!(out.contains("c note"));
+    }
+
+    #[test]
+    fn content_hash_depends_on_agent_and_text() {
+        assert_eq!(
+            content_hash("agent-a", "same"),
+            content_hash("agent-a", "same")
+        );
+        assert_ne!(
+            content_hash("agent-a", "same"),
+            content_hash("agent-b", "same")
+        );
+        assert_ne!(
+            content_hash("agent-a", "same"),
+            content_hash("agent-a", "other")
+        );
+    }
+
+    #[test]
+    fn merge_context_appends_to_one_user_message() {
+        let merged = merge_context(
+            Some(Message::user("<context>base</context>")),
+            "<memory>m</memory>".to_owned(),
+        );
+        let Message::User { content } = merged else {
+            panic!("expected a user message");
+        };
+        assert_eq!(content.len(), 2);
+    }
+
+    #[test]
+    fn format_section_states_the_ranking_and_bounds_the_text() {
+        let outcome = SearchOutcome {
+            ranking: "hybrid",
+            hits: vec![SearchHit {
+                doc_id: "doc".to_owned(),
+                memory_key: "key".to_owned(),
+                text: "x".repeat(MAX_FACTS_INJECT_CHARS),
+                kind: "rule".to_owned(),
+                source: "test".to_owned(),
+                carried_from: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                score: 1.0,
+                bm25_rank: Some(1),
+                dense_rank: Some(1),
+            }],
+        };
+        let section = format_section(&outcome);
+        assert!(section.contains("hybrid ranking"));
+        assert!(section.len() <= MAX_FACTS_INJECT_CHARS + 128);
+    }
+}

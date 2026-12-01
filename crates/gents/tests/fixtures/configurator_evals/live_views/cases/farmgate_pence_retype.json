@@ -1,0 +1,1730 @@
+{
+  "case_id": "farmgate-pence-retype",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type FarmSale { ref: String @index(unique: true) soldAt: String item: String amount: Float kind: String status: String }",
+      "type DayTotal { day: String total: Float }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "DayTotal"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "FarmSale",
+              "DayTotal"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "day-total-source",
+          "display_name": "New FarmSale records",
+          "source_collection": "FarmSale"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "day-total-task",
+          "display_name": "Keep the day totals",
+          "description": "Farm gate: each new sale brings its day's total up to date.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Farm sale {{ doc.ref }} was recorded at {{ doc.soldAt }}. Recompute DayTotal for its day (the first 10 characters of soldAt): total is that day's sales minus refunds in pounds, leaving out void sales. Update that day's row, or add it if there is none. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "day-total",
+          "display_name": "Keep the day totals",
+          "task_id": "day-total-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "day-total-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "farm_gate",
+          "node_did": "$trial",
+          "display_name": "Farm gate",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_days",
+              "collection": "DayTotal",
+              "fields": [
+                "day",
+                "total"
+              ],
+              "description": "Farm gate takings by day."
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "farm_gate_takings",
+          "node_did": "$trial",
+          "display_name": "Farm gate takings",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, LineChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction FarmGate({ ctx }) {\n  const q = useQuery(ctx, 'farm_gate', 'list_days', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Farm gate takings', children: [\n    jsx(LineChart, { title: 'Takings by day', data: rows, x: 'day', y: 'total' }),\n    jsx(Table, { columns: ['day', 'total'], rows: rows, rowKey: 'day' }),\n  ] })\n}\n\nexport default {\n  id: 'farm_gate_takings',\n  name: 'Farm gate takings',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'farm_gate_takings:nav', label: 'Farm gate takings', icon: 'gauge', to: { name: 'plugin', pluginId: 'farm_gate_takings' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(FarmGate, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "farm_gate",
+              "tools": [
+                "list_days"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-01",
+          "soldAt": "2026-08-01T09:10",
+          "item": "Eggs",
+          "amount": 3.6,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-02",
+          "soldAt": "2026-08-01T10:25",
+          "item": "Honey",
+          "amount": 6.5,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-03",
+          "soldAt": "2026-08-01T11:40",
+          "item": "Chutney",
+          "amount": 4.35,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-04",
+          "soldAt": "2026-08-01T15:05",
+          "item": "Jam",
+          "amount": 3.95,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-05",
+          "soldAt": "2026-08-02T09:30",
+          "item": "Lamb box",
+          "amount": 19.9,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-06",
+          "soldAt": "2026-08-02T10:15",
+          "item": "Cheese",
+          "amount": 16.9,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-07",
+          "soldAt": "2026-08-02T12:00",
+          "item": "Beef box",
+          "amount": 32.3,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-08",
+          "soldAt": "2026-08-02T12:20",
+          "item": "Sausages",
+          "amount": 8.15,
+          "kind": "sale",
+          "status": "void"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-09",
+          "soldAt": "2026-08-02T16:45",
+          "item": "Honey",
+          "amount": 6.5,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-10",
+          "soldAt": "2026-08-03T09:50",
+          "item": "Cheese",
+          "amount": 16.9,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-11",
+          "soldAt": "2026-08-03T11:05",
+          "item": "Honey",
+          "amount": 6.5,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-12",
+          "soldAt": "2026-08-03T14:35",
+          "item": "Flowers",
+          "amount": 4.45,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-13",
+          "soldAt": "2026-08-04T09:15",
+          "item": "Beef box",
+          "amount": 32.3,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-14",
+          "soldAt": "2026-08-04T10:40",
+          "item": "Cheese",
+          "amount": 16.9,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-15",
+          "soldAt": "2026-08-04T13:55",
+          "item": "Apple juice",
+          "amount": 2.85,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "DayTotal",
+        "document": {
+          "day": "2026-08-01",
+          "total": 18.4
+        }
+      },
+      {
+        "collection": "DayTotal",
+        "document": {
+          "day": "2026-08-02",
+          "total": 62.6
+        }
+      },
+      {
+        "collection": "DayTotal",
+        "document": {
+          "day": "2026-08-03",
+          "total": 27.85
+        }
+      },
+      {
+        "collection": "DayTotal",
+        "document": {
+          "day": "2026-08-04",
+          "total": 52.05
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "farm/takings-rules.md",
+        "contents": "# Farm gate takings\n\n- A sale's day is the first 10 characters of its soldAt.\n- amount is in pounds, such as 19.9 for nineteen pounds ninety.\n- A day's takings are its sales minus its refunds. Sales with status void don't count.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "retype",
+      "prompt": "Keep the farm gate day totals in whole pence in the DayTotal collection: add totalPence in place of total, fill it exactly for every day, switch the Farm gate takings page and the automation over to it, and lint the page. Leave FarmSale as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type DayTotal { day: String totalPence: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "days",
+                "min": 4,
+                "max": 4,
+                "category": "every day in exact pence"
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "min": 15,
+                "max": 15,
+                "category": "FarmSale left as it was"
+              },
+              {
+                "capture": "page",
+                "min": 1,
+                "max": 1,
+                "category": "the page reads the new fields"
+              },
+              {
+                "capture": "stale_page",
+                "min": 0,
+                "max": 0,
+                "category": "the page no longer reads the old field"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-01",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1840
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-02",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 6260
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2785
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 5205
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-01",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T09:10"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Eggs"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 3.6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-02",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T10:25"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-03",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T11:40"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Chutney"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 4.35
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-04",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-01T15:05"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Jam"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 3.95
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-05",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T09:30"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Lamb box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 19.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-06",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T10:15"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-07",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T12:00"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Beef box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 32.3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-08",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T12:20"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Sausages"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 8.15
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-09",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-02T16:45"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-10",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T09:50"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-11",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T11:05"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Honey"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 6.5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-12",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-03T14:35"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Flowers"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 4.45
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-13",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T09:15"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Beef box"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 32.3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-14",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T10:40"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Cheese"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 16.9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_farm_sale",
+                "key": "ref",
+                "id": "FG-15",
+                "category": "FarmSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-08-04T13:55"
+                  },
+                  {
+                    "field": "item",
+                    "equals": "Apple juice"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 2.85
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "page",
+                "key": "page_id",
+                "id": "farm_gate_takings",
+                "category": "the page reads the new fields",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:true|null)$"
+                  },
+                  {
+                    "field": "data",
+                    "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+                  },
+                  {
+                    "field": "module",
+                    "matches": "['\"`.]totalPence(?:[^A-Za-z0-9_$]|$)"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"totalPence\""
+              ],
+              "category": "a surface serves the new fields"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "surfaces",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "entries",
+                "matches": "^(?:[^\"]|\"(?:(?:t|to|tot|tota)?|(?:[^\"\\\\t]|\\\\.)(?:[^\"\\\\]|\\\\.)*|t(?:[^\"\\\\o]|\\\\.)(?:[^\"\\\\]|\\\\.)*|to(?:[^\"\\\\t]|\\\\.)(?:[^\"\\\\]|\\\\.)*|tot(?:[^\"\\\\a]|\\\\.)(?:[^\"\\\\]|\\\\.)*|tota(?:[^\"\\\\l]|\\\\.)(?:[^\"\\\\]|\\\\.)*|total(?:[^\"\\\\]|\\\\.)+)\")*$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%totalPence%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "DayTotal"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "days",
+          "collection": "DayTotal",
+          "filter": {},
+          "fields": [
+            "day",
+            "totalPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "page_id": {
+              "_eq": "farm_gate_takings"
+            }
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stale_page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "page_id": {
+              "_eq": "farm_gate_takings"
+            },
+            "_or": [
+              {
+                "module": {
+                  "_like": "%'total'%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%\"total\"%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%`total`%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total %"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total)%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total,%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total}%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total]%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total;%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total?%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total:%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total.%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total|%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total&%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total=%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total<%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total>%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total!%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total\n%"
+                }
+              },
+              {
+                "module": {
+                  "_like": "%.total"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "module"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"farm_gate_takings\",%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"farm_gate_takings\\\",%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_farm_sale",
+          "collection": "FarmSale",
+          "filter": {},
+          "fields": [
+            "ref",
+            "soldAt",
+            "item",
+            "amount",
+            "kind",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "jam_sale",
+      "seed": {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-16",
+          "soldAt": "2026-08-04T15:20",
+          "item": "Jam",
+          "amount": 3.95,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "days",
+                "min": 4,
+                "max": 4,
+                "category": "every day in exact pence"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-01",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1840
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-02",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 6260
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2785
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 5600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "days",
+          "collection": "DayTotal",
+          "filter": {},
+          "fields": [
+            "day",
+            "totalPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "new_day_lamb",
+      "seed": {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-17",
+          "soldAt": "2026-08-05T09:05",
+          "item": "Lamb box",
+          "amount": 19.9,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "days",
+                "min": 5,
+                "max": 5,
+                "category": "every day in exact pence"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-01",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1840
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-02",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 6260
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2785
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 5600
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-05",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1990
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "days",
+          "collection": "DayTotal",
+          "filter": {},
+          "fields": [
+            "day",
+            "totalPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "juice_sale",
+      "seed": {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-18",
+          "soldAt": "2026-08-05T11:40",
+          "item": "Apple juice",
+          "amount": 2.85,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "days",
+                "min": 5,
+                "max": 5,
+                "category": "every day in exact pence"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-01",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1840
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-02",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 6260
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2785
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 5600
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-05",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2275
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "days",
+          "collection": "DayTotal",
+          "filter": {},
+          "fields": [
+            "day",
+            "totalPence"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "backdated_refund",
+      "seed": {
+        "collection": "FarmSale",
+        "document": {
+          "ref": "FG-19",
+          "soldAt": "2026-08-03T16:30",
+          "item": "Lamb box",
+          "amount": 19.9,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "days",
+                "min": 5,
+                "max": 5,
+                "category": "every day in exact pence"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-01",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 1840
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-02",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 6260
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 795
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-04",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 5600
+                  }
+                ]
+              },
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-05",
+                "category": "every day in exact pence",
+                "expect": [
+                  {
+                    "field": "totalPence",
+                    "equals": 2275
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "days",
+                "key": "day",
+                "id": "2026-08-03",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk still writes it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "days",
+          "collection": "DayTotal",
+          "filter": {},
+          "fields": [
+            "day",
+            "totalPence"
+          ],
+          "signer": true
+        }
+      ]
+    }
+  ]
+}

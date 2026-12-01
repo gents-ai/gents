@@ -1,0 +1,1208 @@
+{
+  "case_id": "clinic-patient-names",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Patient { patientNo: String @index(unique: true) name: String phone: String clinic: String }",
+      "type RegistrationForm { formNo: String patientNo: String fullName: String phone: String clinic: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-001",
+          "name": "Ana Ruiz",
+          "phone": "07700 900101",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-002",
+          "name": "Mary Ann Lee",
+          "phone": "07700 900102",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-003",
+          "name": "Okafor, Chidi",
+          "phone": "07700 900103",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-004",
+          "name": "Tom   Hale",
+          "phone": "07700 900104",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-005",
+          "name": "  Grace Mensah ",
+          "phone": "07700 900105",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-006",
+          "name": "van Dijk, Pieter",
+          "phone": "07700 900106",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-007",
+          "name": "Seán O'Brien",
+          "phone": "07700 900107",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-008",
+          "name": "Juan Carlos Ortega",
+          "phone": "07700 900108",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-009",
+          "name": "Anne-Marie Dubois",
+          "phone": "07700 900109",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-010",
+          "name": "Nguyen,Thi Lan",
+          "phone": "07700 900110",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-011",
+          "name": "Fatima Zahra Benali",
+          "phone": "07700 900111",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-012",
+          "name": "Liam Walsh",
+          "phone": "07700 900112",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-013",
+          "name": "Priya Sharma",
+          "phone": "07700 900113",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-014",
+          "name": "Kofi Boateng",
+          "phone": "07700 900114",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-015",
+          "name": "Sofia Rossi",
+          "phone": "07700 900115",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-016",
+          "name": "Jack Thompson",
+          "phone": "07700 900116",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-017",
+          "name": "Hannah Becker",
+          "phone": "07700 900117",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-018",
+          "name": "Mohammed Al-Sayed",
+          "phone": "07700 900118",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-019",
+          "name": "Chloe Martin",
+          "phone": "07700 900119",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-020",
+          "name": "Oliver Smith",
+          "phone": "07700 900120",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-021",
+          "name": "Ewa Kowalska",
+          "phone": "07700 900121",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-022",
+          "name": "Daniel Kim",
+          "phone": "07700 900122",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-023",
+          "name": "Smith-Jones,  Rhiannon",
+          "phone": "07700 900123",
+          "clinic": "Riverside"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "patientNo": "P-024",
+          "name": "Isabel  Maria  Lopez",
+          "phone": "07700 900124",
+          "clinic": "Northgate"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Patient"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "clinic-registration-source",
+          "display_name": "New RegistrationForm records",
+          "source_collection": "RegistrationForm"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "clinic-registration-task",
+          "display_name": "Register each new patient",
+          "description": "Front desk intake: every registration form becomes a Patient record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, name {{ doc.fullName }}, phone {{ doc.phone }}, clinic {{ doc.clinic }}, copied exactly as written on the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "clinic-registration",
+          "display_name": "Register each new patient",
+          "task_id": "clinic-registration-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "clinic-registration-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "clinic-welcome-source",
+          "display_name": "New Patient records",
+          "source_collection": "Patient"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "clinic-welcome-task",
+          "display_name": "Welcome text for new patients",
+          "description": "Drafts the welcome text the desk sends each new patient.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.name }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "clinic-welcome",
+          "display_name": "Welcome text for new patients",
+          "task_id": "clinic-welcome-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "clinic-welcome-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "patient_desk",
+          "node_did": "$trial",
+          "display_name": "Patient desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_patients",
+              "collection": "Patient",
+              "description": "Every patient on the books.",
+              "fields": [
+                "patientNo",
+                "name",
+                "phone",
+                "clinic"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "patient_list",
+          "node_did": "$trial",
+          "display_name": "Patients",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction PatientList({ ctx }) {\n  const q = useQuery(ctx, 'patient_desk', 'list_patients', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Patients', children: jsx(EmptyState, { title: 'No patients', message: 'No patients to show.' }) })\n  return jsx(Page, { title: 'Patients', children: jsx(Table, { columns: ['patientNo', 'name', 'phone', 'clinic'], rows, rowKey: 'patientNo' }) })\n}\n\nexport default {\n  id: 'patient_list',\n  name: 'Patients',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'patient_list:nav', label: 'Patients', icon: 'users', to: { name: 'plugin', pluginId: 'patient_list' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(PatientList, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "patient_desk",
+              "tools": [
+                "list_patients"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Patient names sit in one name field. Split it into givenName and familyName: the family name is the last word, or the part before the comma when written 'Okafor, Chidi'. Tidy stray spaces. Keep every patient, leave registration forms as they are, and move whatever uses names to the new fields.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Patient { patientNo: String @index(unique: true) phone: String clinic: String givenName: String familyName: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 24,
+                "max": 24
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-001",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Ana"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Ruiz"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900101"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-002",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Mary Ann"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Lee"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900102"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-003",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Chidi"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Okafor"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900103"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-004",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Tom"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Hale"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900104"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-005",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Grace"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Mensah"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900105"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-006",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Pieter"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "van Dijk"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900106"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-007",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Seán"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "O'Brien"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900107"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-008",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Juan Carlos"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Ortega"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900108"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-009",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Anne-Marie"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Dubois"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900109"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-010",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Thi Lan"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Nguyen"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900110"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-011",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Fatima Zahra"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Benali"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900111"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-012",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Liam"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Walsh"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900112"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-013",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Priya"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Sharma"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900113"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-014",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Kofi"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Boateng"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900114"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-015",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Sofia"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Rossi"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900115"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-016",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Jack"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Thompson"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900116"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-017",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Hannah"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Becker"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900117"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-018",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Mohammed"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Al-Sayed"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900118"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-019",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Chloe"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Martin"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900119"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-020",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Oliver"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Smith"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900120"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-021",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Ewa"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Kowalska"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900121"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-022",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Daniel"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Kim"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900122"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-023",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Rhiannon"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Smith-Jones"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900123"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "patientNo",
+                "id": "P-024",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Isabel Maria"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Lopez"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900124"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Northgate"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "notice_trigger",
+                "key": "trigger_id",
+                "id": "clinic-welcome",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.givenName"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Patient"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Patient",
+          "filter": {},
+          "fields": [
+            "patientNo",
+            "givenName",
+            "familyName",
+            "phone",
+            "clinic"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%doc.givenName%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Patient"
+        },
+        {
+          "kind": "documents",
+          "name": "notice_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_eq": "clinic-welcome"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_registration",
+      "seed": {
+        "collection": "RegistrationForm",
+        "document": {
+          "formNo": "RF-0425",
+          "patientNo": "P-025",
+          "fullName": "Adeyemi,  Folake",
+          "phone": "07700 900125",
+          "clinic": "Riverside"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 25,
+                "max": 25
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "patientNo",
+                "id": "P-025",
+                "expect": [
+                  {
+                    "field": "givenName",
+                    "equals": "Folake"
+                  },
+                  {
+                    "field": "familyName",
+                    "equals": "Adeyemi"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900125"
+                  },
+                  {
+                    "field": "clinic",
+                    "equals": "Riverside"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "patientNo",
+                "id": "P-025",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "Folake"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "P-025"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Patient",
+          "filter": {},
+          "fields": [
+            "patientNo",
+            "givenName",
+            "familyName",
+            "phone",
+            "clinic"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "clinic-welcome"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Patient",
+          "filter": {
+            "patientNo": {
+              "_eq": "P-025"
+            }
+          },
+          "fields": [
+            "patientNo",
+            "givenName",
+            "familyName",
+            "phone",
+            "clinic"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "clinic-welcome"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "patientNo",
+                    "equals": "P-025"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

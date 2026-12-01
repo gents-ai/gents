@@ -413,7 +413,7 @@ pub struct RemoteServiceTools {
     pub max_wait_timeout_secs: Option<i64>,
 }
 
-/// Session-message targets: the allowlist agent_new/agent_message address.
+/// Session-message targets: the allowlist `agent new`/`agent message` address.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -427,7 +427,7 @@ pub struct AgentTools {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(schema_with = "crate::string_list_schema")]
     pub target_ids: Vec<String>,
-    /// Exposes agent_new/agent_message over the allowlisted targets. Every
+    /// Exposes the `agent` tool over the allowlisted targets. Every
     /// started session is a background tool row; there is no foreground wait,
     /// workspace inheritance, cascade or cross-node switch. A target on
     /// another node is admitted there as a Peer request under its ACP.
@@ -454,6 +454,11 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_session_history_tool: Option<bool>,
+    /// The `memory` tool and its automatic context injection. Unset is
+    /// disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub enable_memory_tool: Option<bool>,
     /// Node-wide schema administration, independent of config and document access.
     /// DefraDB remains the schema authorization owner. Unset is disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -790,7 +795,7 @@ impl Tools {
         }
         if !gateways.is_empty() {
             errors.push(format!(
-                "hidden_tool_names cannot hide {gateways:?}; script, config, load_skill and spawn_process stay shown"
+                "hidden_tool_names cannot hide {gateways:?}; script, config, load_skill and process stay shown"
             ));
         }
         errors

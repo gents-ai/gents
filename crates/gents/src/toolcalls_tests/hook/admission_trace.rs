@@ -64,7 +64,7 @@ async fn replay(trace: Trace) {
         .await;
     let args: Vec<_> = names
         .iter()
-        .map(|name| json!({"tool_name":name,"args":{}}))
+        .map(|name| json!({"argv": ["spawn", name], "options": {"arguments": {}}}))
         .collect();
     let calls = ids.iter().map(|id| (id.as_str(), None)).collect::<Vec<_>>();
     let message = Message::Assistant {
@@ -79,7 +79,7 @@ async fn replay(trace: Trace) {
                     id: id.clone(),
                     call_id: None,
                     function: ToolFunction {
-                        name: "spawn_process".into(),
+                        name: "process".into(),
                         arguments: args.clone(),
                     },
                     signature: None,
@@ -118,7 +118,7 @@ async fn replay(trace: Trace) {
                 let call = actors.entry(i).or_insert_with(|| {
                     PausedTransaction::named_attempts(
                         &[START, ADMIT, RECEIPT, REFUSAL],
-                        hook.on_tool_call("spawn_process", None, &ids[i], &args[i], &envelope),
+                        hook.on_tool_call("process", None, &ids[i], &args[i], &envelope),
                     )
                 });
                 if call.checkpoint().is_none() {

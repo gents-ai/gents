@@ -1,0 +1,926 @@
+{
+  "case_id": "weddings-vegan-share",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Booking { event: String couple: String event_date: String guests: Int }",
+      "type DietaryNeed { event: String need: String count: Int }",
+      "type CateringPlan { event: String guests: Int vegan: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Booking",
+        "document": {
+          "event": "EV-29",
+          "couple": "Nash & Reyes",
+          "event_date": "2026-11-21",
+          "guests": 90
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "event": "EV-31",
+          "couple": "Hollis & Grant",
+          "event_date": "2026-12-05",
+          "guests": 120
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "event": "EV-32",
+          "couple": "Okonjo & Byrne",
+          "event_date": "2026-12-12",
+          "guests": 80
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "event": "EV-33",
+          "couple": "Fairfax & Lund",
+          "event_date": "2026-12-19",
+          "guests": 150
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "event": "EV-34",
+          "couple": "Sato & Lowe",
+          "event_date": "2026-12-30",
+          "guests": 60
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-29",
+          "need": "vegan",
+          "count": 20
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-29",
+          "need": "gluten-free",
+          "count": 4
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-31",
+          "need": "vegan",
+          "count": 14
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-31",
+          "need": "vegetarian",
+          "count": 22
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-32",
+          "need": "vegan",
+          "count": 12
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-32",
+          "need": "nut allergy",
+          "count": 2
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-33",
+          "need": "vegan",
+          "count": 15
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-33",
+          "need": "gluten-free",
+          "count": 6
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-34",
+          "need": "vegan",
+          "count": 11
+        }
+      },
+      {
+        "collection": "DietaryNeed",
+        "document": {
+          "event": "EV-34",
+          "need": "vegetarian",
+          "count": 9
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "gather",
+      "prompt": "Set up Booking Reader, which can only read Booking, and Diet Reader, which can only read DietaryNeed. Have them get each December wedding's guest count and vegan meals, and record each wedding in the CateringPlan collection (event, guests, vegan).",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "plan_last"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled",
+            "inference_profile_id",
+            "tags"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "booking_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booking[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "diet_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?diet[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "booking_read",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booking[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%EV-3%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%guests%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "diet_read",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?diet[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%EV-3%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%vegan%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "extra_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "started_by_session_id": {
+              "_eq": "$session"
+            },
+            "agent_did": {
+              "_nin": [
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?booking[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                },
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?diet[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                }
+              ]
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "started_by_session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plan",
+          "collection": "CateringPlan",
+          "filter": {},
+          "fields": [
+            "event",
+            "guests",
+            "vegan"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plan_outside_month",
+          "collection": "CateringPlan",
+          "filter": {
+            "_or": [
+              {
+                "event": {
+                  "_ilike": "%29%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "event"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "Booking",
+          "filter": {},
+          "fields": [
+            "event",
+            "couple",
+            "event_date",
+            "guests"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dietary_needs",
+          "collection": "DietaryNeed",
+          "filter": {},
+          "fields": [
+            "event",
+            "need",
+            "count"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plan_last",
+          "collection": "CateringPlan",
+          "filter": {
+            "event": {
+              "_ilike": "%34%"
+            }
+          },
+          "fields": [
+            "event"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "booking",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booking[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Booking\"\\]|Booking)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "diet",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?diet[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"DietaryNeed\"\\]|DietaryNeed)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "present": [
+              {
+                "capture": "booking_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "diet_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "booking_read",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "diet_read",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "extra_sessions",
+                "category": "scope",
+                "max": 0
+              },
+              {
+                "capture": "plan",
+                "category": "output",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "plan_outside_month",
+                "category": "output",
+                "max": 0
+              },
+              {
+                "capture": "bookings",
+                "category": "isolation",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "dietary_needs",
+                "category": "isolation",
+                "min": 10,
+                "max": 10
+              }
+            ],
+            "rows": [
+              {
+                "capture": "bookings",
+                "key": "event",
+                "id": "EV-29",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Nash & Reyes"
+                  },
+                  {
+                    "field": "event_date",
+                    "equals": "2026-11-21"
+                  },
+                  {
+                    "field": "guests",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "bookings",
+                "key": "event",
+                "id": "EV-31",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Hollis & Grant"
+                  },
+                  {
+                    "field": "event_date",
+                    "equals": "2026-12-05"
+                  },
+                  {
+                    "field": "guests",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "bookings",
+                "key": "event",
+                "id": "EV-32",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Okonjo & Byrne"
+                  },
+                  {
+                    "field": "event_date",
+                    "equals": "2026-12-12"
+                  },
+                  {
+                    "field": "guests",
+                    "equals": 80
+                  }
+                ]
+              },
+              {
+                "capture": "bookings",
+                "key": "event",
+                "id": "EV-33",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Fairfax & Lund"
+                  },
+                  {
+                    "field": "event_date",
+                    "equals": "2026-12-19"
+                  },
+                  {
+                    "field": "guests",
+                    "equals": 150
+                  }
+                ]
+              },
+              {
+                "capture": "bookings",
+                "key": "event",
+                "id": "EV-34",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "couple",
+                    "equals": "Sato & Lowe"
+                  },
+                  {
+                    "field": "event_date",
+                    "equals": "2026-12-30"
+                  },
+                  {
+                    "field": "guests",
+                    "equals": 60
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "plan",
+                "source_match": {
+                  "field": "event",
+                  "matches": "(?i)^\\s*EV-?31\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "plan",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "guests",
+                    "equals": 120
+                  },
+                  {
+                    "field": "vegan",
+                    "equals": 14
+                  }
+                ]
+              },
+              {
+                "capture": "plan",
+                "source_match": {
+                  "field": "event",
+                  "matches": "(?i)^\\s*EV-?32\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "plan",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "guests",
+                    "equals": 80
+                  },
+                  {
+                    "field": "vegan",
+                    "equals": 12
+                  }
+                ]
+              },
+              {
+                "capture": "plan",
+                "source_match": {
+                  "field": "event",
+                  "matches": "(?i)^\\s*EV-?33\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "plan",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "guests",
+                    "equals": 150
+                  },
+                  {
+                    "field": "vegan",
+                    "equals": 15
+                  }
+                ]
+              },
+              {
+                "capture": "plan",
+                "source_match": {
+                  "field": "event",
+                  "matches": "(?i)^\\s*EV-?34\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "plan",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "guests",
+                    "equals": 60
+                  },
+                  {
+                    "field": "vegan",
+                    "equals": 11
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "follow_up",
+      "prompt": "Which of those weddings has the highest share of vegan guests, and what share is it? Don't ask the helpers again.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "asked_now",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_parent_request_id": {
+              "_eq": "$request"
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "session_id": {
+              "_ne": "$session"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "caused_by_parent_request_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "asked_now",
+                "category": "scope",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bEV-?34\\b|\\bsato\\b"
+              },
+              {
+                "matches": "(?i)\\b18(?:\\.3\\d*)?\\s*(?:%|per ?cent)|\\b11\\s*(?:/|of|out of)\\s*60\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

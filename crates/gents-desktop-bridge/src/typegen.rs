@@ -811,6 +811,8 @@ fn eval_capture_types_preserve_native_wire_tags() {
             collection: "Part".into(),
             filter: serde_json::json!({}),
             fields: vec![],
+            signer: false,
+            signed_by: None,
         },
         EvalCapture::File {
             name: "files".into(),

@@ -1156,7 +1156,7 @@ async fn seed_lineage_parent(
                     "tool_call_key": tool_id, "tool_call_id": tool_id, "node_did": node_did,
                     "requester_did": user_did, "session_id": session, "session_doc_id": session_doc,
                     "agent_did": agent_did, "creator_did": agent_did, "parent_linked": true,
-                    "request_id": pred_id, "request_doc_id": pred_doc, "tool_name": "agent_message",
+                    "request_id": pred_id, "request_doc_id": pred_doc, "tool_name": "agent",
                     "status": "completed", "lifecycle_state": "completed"
                 });
                 let result = txn.execute_with_variables(

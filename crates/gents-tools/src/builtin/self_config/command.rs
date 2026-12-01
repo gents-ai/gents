@@ -139,6 +139,9 @@ pub struct ConfigCommandParams {
     pub clear: Vec<String>,
     #[serde(default)]
     pub options: BTreeMap<String, Value>,
+    /// A committed write records this attempt in the same transaction.
+    #[serde(default)]
+    pub experience: Option<crate::memory::ExperienceArgs>,
 }
 
 impl ConfigCommandParams {
@@ -149,8 +152,9 @@ impl ConfigCommandParams {
                 self.target_id.is_none()
                     && self.set.is_empty()
                     && self.clear.is_empty()
-                    && self.options.is_empty(),
-                "help accepts a command path only; remove target_id, set, clear and options"
+                    && self.options.is_empty()
+                    && self.experience.is_none(),
+                "help accepts a command path only; remove target_id, set, clear, options and experience"
             );
         }
         if let Some(next_call) = self.options_moved_out_of_argv() {
@@ -401,6 +405,14 @@ pub struct ConfigCommandTool {
     pub(super) plugin_builder: Option<std::path::PathBuf>,
     pub(super) ux_preview_assets: Option<std::path::PathBuf>,
     pub(super) skill_pointers: Arc<crate::skill_pointer::SkillPointers>,
+    /// Whether this Agent's Tools enable the memory tool; an experience
+    /// argument is refused when they do not.
+    pub(super) memory_enabled: bool,
+    /// The attempt this call carries, when it carries one.
+    pub(super) experience: Option<crate::memory::ExperienceArgs>,
+    /// This call's position in a `batch`, so each item records its own
+    /// attempt instead of colliding with the first.
+    pub(super) batch_item: Option<usize>,
     /// The call this copy serves; [`Tool::call`] sets it on its own copy.
     pub(super) envelope: gents_loop::tool::ToolCallEnvelope,
 }
@@ -412,6 +424,52 @@ impl Tool for ConfigCommandTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let mut properties = serde_json::Map::from_iter([
+            (
+                "argv".to_owned(),
+                json!({
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "description": "Command words."
+                }),
+            ),
+            (
+                "target_id".to_owned(),
+                json!({"type":"string", "description":"Document ID (or pass after verb in argv)."}),
+            ),
+            (
+                "set".to_owned(),
+                json!({"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."}),
+            ),
+            (
+                "clear".to_owned(),
+                json!({"type":"array", "items":{"type":"string"}, "description":"Fields to clear."}),
+            ),
+            (
+                "options".to_owned(),
+                json!({"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}),
+            ),
+        ]);
+        if self.memory_enabled {
+            properties.insert(
+                "experience".to_owned(),
+                json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Record an experience attempt in the same transaction on an edit, create, clone, disable, default or update write; preview and every other verb record nothing.",
+                    "properties": {
+                        "problem_key": {"type":"string", "minLength":1, "description":"A problem_key from memory problems."},
+                        "new_problem": {"type":"string", "minLength":1, "description":"The root cause when no existing problem explains the failure."},
+                        "what": {"type":"string", "minLength":1, "description":"The change; defaults to the collection, target and changed fields."},
+                        "rationale": {"type":"string", "description":"Why this change should work."},
+                        "predicted": {"type":"array", "items":{"type":"string"}, "description":"Fixes predicted before testing."}
+                    },
+                    "required": ["rationale"],
+                    "oneOf": [{"required":["problem_key"]}, {"required":["new_problem"]}]
+                }),
+            );
+        }
         ToolDefinition {
             name: Self::NAME.to_owned(),
             description: r#"Read/change Gents config via native API (not a shell; schemas use schema, data uses query/write).
@@ -419,18 +477,7 @@ argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediate
 Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
             parameters: json!({
                 "type": "object",
-                "properties": {
-                    "argv": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                        "description": "Command words."
-                    },
-                    "target_id": {"type":"string", "description":"Document ID (or pass after verb in argv)."},
-                    "set": {"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."},
-                    "clear": {"type":"array", "items":{"type":"string"}, "description":"Fields to clear."},
-                    "options": {"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}
-                },
+                "properties": properties,
                 "required": ["argv"],
                 "additionalProperties": false
             }),
@@ -442,18 +489,32 @@ Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["
         args: Self::Args,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<Self::Output, Self::Error> {
-        let call = Self {
+        let mut call = Self {
             execution: Arc::new(super::execution::ExecutionObservation::default()),
             envelope: context.clone(),
             ..self.clone()
         };
+        let experience = args.experience.clone();
+        call.experience = experience.clone();
         let mut previewing = false;
         let mut deleting = false;
         let mut help = false;
         let observed = observed_call(&args);
         let words = args.argv.clone();
         let result = async {
+            if let Some(experience) = &experience {
+                experience.validate()?;
+                anyhow::ensure!(
+                    call.memory_enabled,
+                    "memory is disabled for this agent; enable memory in Tools before recording experience"
+                );
+            }
             let argv = args.into_argv()?;
+            if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
+                anyhow::bail!(
+                    "experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this call, or record the attempt with memory attempt"
+                );
+            }
             previewing = argv.iter().any(|word| word == "preview");
             deleting = argv.first().is_some_and(|word| word == "cleanup")
                 || argv.iter().take(3).any(|word| word == "delete")
@@ -520,6 +581,24 @@ impl ConfigCommandTool {
     /// row. `options.shared = "acknowledge"` waives the sharing refusal only.
     fn holds_catalog_grant(&self) -> bool {
         self.categories.contains("node")
+    }
+
+    /// The attempt the committing write carries, with the embedder a new
+    /// problem needs. A preview stages nothing.
+    pub(super) async fn experience_attempt(
+        &self,
+        committing: bool,
+    ) -> Result<Option<crate::memory::AttemptRequest>> {
+        match &self.experience {
+            Some(args) if committing => Ok(Some(crate::memory::AttemptRequest::from_envelope(
+                args.clone(),
+                crate::memory::embedder().await?,
+                self.core.agent_did(),
+                &self.envelope,
+                self.batch_item.unwrap_or(0),
+            ))),
+            _ => Ok(None),
+        }
     }
 
     async fn dispatch(&self, argv: &[String]) -> Result<String> {
@@ -640,6 +719,25 @@ impl ConfigCommandTool {
             ),
         }
     }
+}
+
+/// Whether `argv` names a write that records an experience attempt: the edit,
+/// create, clone, disable or default write of a resource, including its
+/// `preview` form, which reports that nothing was recorded. A read, delete,
+/// cleanup or policy call records nothing, so experience is refused before it
+/// can run.
+fn accepts_experience(argv: &[String]) -> bool {
+    let Some((_, rest)) = argv.split_first() else {
+        return false;
+    };
+    let rest = match rest.first().map(String::as_str) {
+        Some("preview") => &rest[1..],
+        _ => rest,
+    };
+    matches!(
+        rest.first().map(String::as_str),
+        Some("edit" | "create" | "clone" | "disable" | "default" | "update")
+    )
 }
 
 fn normalize_verbs(argv: &mut Vec<String>) {

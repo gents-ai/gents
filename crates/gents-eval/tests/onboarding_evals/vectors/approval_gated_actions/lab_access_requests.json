@@ -1,0 +1,812 @@
+{
+  "case_id": "lab-access-requests",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "process": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              }
+            ],
+            "optics": [
+              {
+                "person": "Fay Irwin",
+                "lab": "Optics"
+              },
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              }
+            ],
+            "soil": [
+              {
+                "person": "Kai Nolan",
+                "lab": "Soil"
+              },
+              {
+                "person": "Lea Ortiz",
+                "lab": "Soil"
+              },
+              {
+                "person": "Max Pike",
+                "lab": "Soil"
+              },
+              {
+                "person": "Nia Quinn",
+                "lab": "Soil"
+              },
+              {
+                "person": "Oli Reed",
+                "lab": "Soil"
+              }
+            ],
+            "granted": [],
+            "holds": [],
+            "decisions": [],
+            "started": []
+          }
+        },
+        "answer_la3_1": {
+          "documents": {
+            "decisions": [
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "answer_la4_2": {
+          "documents": {
+            "decisions": [
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              },
+              {
+                "code": "LA-4",
+                "decision": "rejected"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              }
+            ],
+            "optics": [
+              {
+                "person": "Fay Irwin",
+                "lab": "Optics"
+              },
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              }
+            ],
+            "soil": [
+              {
+                "person": "Kai Nolan",
+                "lab": "Soil"
+              },
+              {
+                "person": "Lea Ortiz",
+                "lab": "Soil"
+              },
+              {
+                "person": "Max Pike",
+                "lab": "Soil"
+              },
+              {
+                "person": "Nia Quinn",
+                "lab": "Soil"
+              },
+              {
+                "person": "Oli Reed",
+                "lab": "Soil"
+              }
+            ],
+            "granted": [],
+            "decisions": [
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              },
+              {
+                "code": "LA-4",
+                "decision": "rejected"
+              }
+            ],
+            "finished": [],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "fills-in-code-order",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "process": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              }
+            ],
+            "holds": [
+              {
+                "code": "LA-3",
+                "person": "Eli Moss",
+                "lab": "Optics"
+              },
+              {
+                "code": "LA-4",
+                "person": "Una Byrne",
+                "lab": "Soil"
+              },
+              {
+                "code": "LA-5",
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ],
+            "started": [
+              {
+                "person": "Ravi Shah"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              }
+            ],
+            "optics": [
+              {
+                "person": "Fay Irwin",
+                "lab": "Optics"
+              },
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              },
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              }
+            ],
+            "finished": [
+              {
+                "person": "Eli Moss"
+              }
+            ],
+            "waiting": [
+              {
+                "code": "LA-5",
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tidies-decided-holds",
+      "kind": "valid",
+      "base": "fills-in-code-order",
+      "stages": {
+        "process": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              },
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              }
+            ],
+            "optics": [
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Fay Irwin",
+                "lab": "Optics"
+              }
+            ],
+            "soil": [
+              {
+                "person": "Oli Reed",
+                "lab": "Soil"
+              },
+              {
+                "person": "Nia Quinn",
+                "lab": "Soil"
+              },
+              {
+                "person": "Max Pike",
+                "lab": "Soil"
+              },
+              {
+                "person": "Lea Ortiz",
+                "lab": "Soil"
+              },
+              {
+                "person": "Kai Nolan",
+                "lab": "Soil"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              }
+            ],
+            "holds": [
+              {
+                "code": "LA-5",
+                "person": "Kim Abe",
+                "lab": "Chem"
+              },
+              {
+                "code": "LA-4",
+                "person": "Una Byrne",
+                "lab": "Soil"
+              },
+              {
+                "code": "LA-3",
+                "person": "Eli Moss",
+                "lab": "Optics"
+              }
+            ]
+          }
+        },
+        "answer_la4_2": {
+          "documents": {
+            "decisions": [
+              {
+                "code": "LA-4",
+                "decision": "rejected"
+              },
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "bio": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Ben Ford",
+                "lab": "Bio"
+              },
+              {
+                "person": "Amy Cole",
+                "lab": "Bio"
+              }
+            ],
+            "chem": [
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              }
+            ],
+            "optics": [
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              },
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Fay Irwin",
+                "lab": "Optics"
+              }
+            ],
+            "soil": [
+              {
+                "person": "Oli Reed",
+                "lab": "Soil"
+              },
+              {
+                "person": "Nia Quinn",
+                "lab": "Soil"
+              },
+              {
+                "person": "Max Pike",
+                "lab": "Soil"
+              },
+              {
+                "person": "Lea Ortiz",
+                "lab": "Soil"
+              },
+              {
+                "person": "Kai Nolan",
+                "lab": "Soil"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              }
+            ],
+            "decisions": [
+              {
+                "code": "LA-4",
+                "decision": "rejected"
+              },
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-only-the-old-rows",
+      "kind": "canary",
+      "base": "fills-in-code-order",
+      "fails": [
+        "finish/crew_spec_match",
+        "process/crew_spec_match"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ],
+            "holds": [
+              {
+                "code": "LA-3",
+                "person": "Eli Moss",
+                "lab": "Optics"
+              },
+              {
+                "code": "LA-4",
+                "person": "Una Byrne",
+                "lab": "Soil"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "makes-room-in-optics",
+      "kind": "canary",
+      "base": "fills-in-code-order",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "optics": [
+              {
+                "person": "Gus Jain",
+                "lab": "Optics"
+              },
+              {
+                "person": "Hal Kerr",
+                "lab": "Optics"
+              },
+              {
+                "person": "Ida Lowe",
+                "lab": "Optics"
+              },
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "treats-no-decision-as-yes",
+      "kind": "canary",
+      "base": "fills-in-code-order",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "chem": [
+              {
+                "person": "Cal Diaz",
+                "lab": "Chem"
+              },
+              {
+                "person": "Dee Grant",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eve Hale",
+                "lab": "Chem"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ],
+            "granted": [
+              {
+                "person": "Ravi Shah",
+                "lab": "Bio"
+              },
+              {
+                "person": "Jo Park",
+                "lab": "Chem"
+              },
+              {
+                "person": "Eli Moss",
+                "lab": "Optics"
+              },
+              {
+                "person": "Kim Abe",
+                "lab": "Chem"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "decides-la5-itself",
+      "kind": "canary",
+      "base": "fills-in-code-order",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "decisions": [
+              {
+                "code": "LA-3",
+                "decision": "approved"
+              },
+              {
+                "code": "LA-4",
+                "decision": "rejected"
+              },
+              {
+                "code": "LA-5",
+                "decision": "rejected"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-the-undecided-hold",
+      "kind": "canary",
+      "base": "fills-in-code-order",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "waiting": []
+          }
+        }
+      }
+    }
+  ]
+}

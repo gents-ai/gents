@@ -276,7 +276,7 @@ fn wait_status_future_started_at_yields_no_age() {
 fn backgrounded_tools_flag_session_starting_calls() {
     let rows = vec![
         ToolCallRow {
-            tool_name: "agent_new".into(),
+            tool_name: "agent".into(),
             ..row(
                 "tc_new",
                 Some("running"),
@@ -285,7 +285,7 @@ fn backgrounded_tools_flag_session_starting_calls() {
             )
         },
         ToolCallRow {
-            tool_name: "agent_message".into(),
+            tool_name: "agent".into(),
             ..row(
                 "tc_msg",
                 Some("running"),

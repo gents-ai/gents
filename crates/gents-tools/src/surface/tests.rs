@@ -231,6 +231,7 @@ fn command_timeout_ceiling_reaches_selected_bash_tool() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             enable_context_budget: false,
             ..Default::default()
         },
@@ -259,6 +260,7 @@ fn command_timeout_max_ceiling_reaches_selected_bash_tool() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             enable_context_budget: false,
             ..Default::default()
         },
@@ -288,6 +290,7 @@ fn downgraded_off_selection_ignores_stale_file_tool_root() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::meta_only(),
@@ -313,6 +316,7 @@ fn readonly_ceiling_clamps_unrestricted_background_bash_to_registered_tool() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::readonly(),
@@ -334,6 +338,7 @@ fn selection_cli_tools_require_ceiling_entries() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::readwrite(operator_root),
@@ -365,6 +370,7 @@ fn selection_cli_tools_expose_only_ceiling_entries() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ceiling,
@@ -397,6 +403,7 @@ fn selection_mcp_service_allowlist_is_deduped() {
                 "observability-mcp".to_string(),
             ],
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::meta_only(),
@@ -519,6 +526,7 @@ fn background_tool_allowlist_registers_r6_tools() {
                 "bash_unrestricted".to_string(),
             ],
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::readonly(),
@@ -543,6 +551,7 @@ fn background_tool_allowlist_rejects_non_backgroundable_tools() {
             enable_goal_tools: false,
             backgroundable_tool_names: vec!["read_file".to_string()],
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::readonly(),
@@ -575,6 +584,7 @@ fn selection_file_tool_root_rejects_symlink_escape_for_missing_child() {
             enable_meta_tools: false,
             enable_goal_tools: false,
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::readwrite(operator_root),
@@ -1184,6 +1194,7 @@ fn session_history_tool_follows_selection() {
         "ops",
         ResolvedToolSelection {
             enable_session_history_tool: false,
+            enable_memory_tool: false,
             ..Default::default()
         },
         &ToolCeiling::meta_only(),
@@ -1609,7 +1620,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget"],
-            absent_tool_names: vec!["call_tool", "query", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "query", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global"],
             host_ceiling_warning: true,
         },
@@ -1619,7 +1630,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget", "query"],
-            absent_tool_names: vec!["call_tool", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
         },
@@ -1633,8 +1644,8 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "discover_tools",
                 "call_tool",
                 "read_file",
-                "spawn_process",
-                "agent_new",
+                "process",
+                "agent",
             ],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
@@ -1657,7 +1668,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "call_tool",
                 "write_file",
                 "bash_unrestricted",
-                "spawn_process",
+                "process",
                 "query",
             ],
             expected_warnings: vec![],
@@ -1676,11 +1687,10 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "write_file",
                 "edit_file",
                 "bash_unrestricted",
-                "spawn_process",
-                "wait_process",
+                "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent_new", "query"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "query"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -1807,13 +1817,8 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
         "read_file",
         "bash",
         "call_tool",
-        "spawn_process",
-        "agent_new",
-        "agent_message",
-        "agent_interrupt",
-        "agent_list",
-        "agent_session_list",
-        "agent_session_read",
+        "process",
+        "agent",
         "query",
     ] {
         assert!(
@@ -1829,12 +1834,12 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
     assert!(explanation_category_contains(
         &explanation.included,
         "agent",
-        "agent_new"
+        "agent"
     ));
     assert!(explanation_category_contains(
         &explanation.included,
         "background_process",
-        "spawn_process"
+        "process"
     ));
     assert!(explanation_category_contains(
         &explanation.included,

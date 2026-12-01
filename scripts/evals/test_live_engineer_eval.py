@@ -10,7 +10,7 @@ import threading
 import unittest
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
-MAILBOX = "crates/gents/tests/fixtures/configurator_evals/engineer_mailbox"
+MAILBOX = "crates/gents/tests/fixtures/configurator_evals/hygiene_smoke"
 SECRET_URL = "http://127.0.0.1:{port}/v1"
 MODEL = "inkling-2-mini"
 
@@ -245,7 +245,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["outcome"], verdict["passes"], verdict["min_pass_rate"], verdict["model"]),
                          ("pass", 2, 0.5, MODEL))
         self.assertEqual(verdict["gents_revision"], "abc", "a contained run records the commit its image was built from")
-        case = verdict["cases"]["engineer-mailbox/kiln-flag-and-question"]
+        case = verdict["cases"]["hygiene-smoke/kiln-flag-and-question"]
         self.assertEqual((case["planned"], case["finished"], case["passes"], case["pass_rate"], case["verdict"]),
                          (3, 3, 2, 0.6667, "pass"))
         self.assertEqual(case["pass_rate_95"], [0.2077, 0.9385])
@@ -253,30 +253,30 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["command_execution"], verdict["isolation"], verdict["results"]),
                          ("unrestricted", "a container per trial", "unauthenticated"))
         self.assertEqual((verdict["suite"], verdict["case_id"], verdict["subject"]),
-                         ("engineer-mailbox", "kiln-flag-and-question", "gents init --engineer"))
+                         ("hygiene-smoke", "kiln-flag-and-question", "gents init --engineer"))
         self.assertEqual(verdict["tokens"], {"input": 3000, "output": 150})
         [record] = self.records()
         argv = record["argv"]
         option = lambda flag: argv[argv.index(flag) + 1]
         self.assertEqual((record["host"], record["provider_kind"]), ("local", "Vllm"))
         self.assertEqual((option("--suite"), option("--splits"), option("--trials"), option("--command-execution"), option("--image"),
-                          option("--per-replica")), ("engineer-mailbox", "train", "3", "unrestricted", "gents-eval:abc", "8"))
+                          option("--per-replica")), ("hygiene-smoke", "train", "3", "unrestricted", "gents-eval:abc", "8"))
         self.assertEqual(record["cases"], ["./cases/kiln_flag_and_question.json"])
         self.assertEqual(sorted(p.name for p in (self.out / "trials").iterdir()),
-                         [f"engineer-mailbox.kiln-flag-and-question.t{i}.report.json" for i in range(3)])
+                         [f"hygiene-smoke.kiln-flag-and-question.t{i}.report.json" for i in range(3)])
         self.assertTrue((self.out / "container/summary.json").is_file())
         self.assertEqual(list(self.runs.iterdir()), [], "the run's exports are removed once its record is kept")
         summary = (self.out / "summary.md").read_text()
         self.assertIn("Live Engineer eval: PASS", summary)
         self.assertIn("Command execution: unrestricted, isolation: a container per trial; results unauthenticated", summary)
         self.assertIn("at least 50% of 3 trials", summary)
-        self.assertIn("| engineer-mailbox/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
+        self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
 
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        case = self.result()["cases"]["engineer-mailbox/kiln-flag-and-question"]
+        case = self.result()["cases"]["hygiene-smoke/kiln-flag-and-question"]
         self.assertEqual((case["input_tokens_per_pass"], case["output_tokens_per_pass"]), (900, 40))
         self.assertEqual(self.result()["tokens"], {"input": 900, "output": 40})
 
@@ -332,7 +332,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
 
     def test_suites_run_every_suite_outside_the_ladder_and_record_each_rate(self):
         result = self.contained("suites", "--trials", "1",
-                                SUITE_CLASSES=json.dumps({"engineer-goals": "fail"}))
+                                SUITE_CLASSES=json.dumps({"hygiene-smoke": "fail"}))
         self.assertEqual(result.returncode, 0, result.stderr)
         verdict = self.result()
         sys.path.insert(0, str(SOURCE / "scripts/evals"))
@@ -343,15 +343,15 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual([argv[i + 1] for i, flag in enumerate(argv) if flag == "--suite"], shipped)
         self.assertNotIn("--definition", argv)
         rows = {row["suite"]: row for row in verdict["suites"]}
-        self.assertEqual(rows["engineer-goals"], {"suite": "engineer-goals", "trials": 1, "finished": 1, "passes": 0,
+        self.assertEqual(rows["hygiene-smoke"], {"suite": "hygiene-smoke", "trials": 1, "finished": 1, "passes": 0,
                                                   "pass_rate": 0.0, "pass_rate_95": [0.0, 0.7935]})
-        self.assertEqual(verdict["cases"]["engineer-goals/case-a"]["verdict"], "fail")
+        self.assertEqual(verdict["cases"]["hygiene-smoke/case-a"]["verdict"], "fail")
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
 
     def test_suites_stopped_at_the_deadline_fail_with_what_did_not_finish(self):
         result = self.contained("suites", "--trials", "1", "--eval-timeout", "1", HANG="1",
-                                SUITE_CLASSES=json.dumps({"engineer-goals": "hang"}))
+                                SUITE_CLASSES=json.dumps({"hygiene-smoke": "hang"}))
         self.assertEqual(result.returncode, 1, result.stderr)
         verdict = self.result()
         self.assertTrue(verdict["stopped_at_deadline"])
@@ -377,33 +377,33 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertTrue(all(r["argv"] == ["all", "3", "2"] and r["GENTS_EVAL_TEMPERATURE"] == "" and r["GENTS_EVAL_TOP_P"] == ""
                             and r["GENTS_EVAL_COMMAND_EXECUTION"] == "off" for r in records))
         rungs = {row["rung"]: row for row in verdict["rungs"]}
-        self.assertEqual(rungs["l2-agent"], {"rung": "l2-agent", "cases": 2, "cases_meeting_threshold": 2,
+        self.assertEqual(rungs["agent-config"], {"rung": "agent-config", "cases": 2, "cases_meeting_threshold": 2,
                                              "passes": 5, "finished": 6, "verdict": "pass"})
         self.assertEqual(verdict["tokens"], {"input": 4000, "output": 200})
         self.assertIn("Live Engineer ladder: PASS", (self.out / "summary.md").read_text())
 
     def test_ladder_records_a_case_below_threshold_without_failing_the_job(self):
-        plan = {"l3-datastore": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}
+        plan = {"datastore-and-acp": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}
         result = self.run_full(LADDER_CLASSES=json.dumps(plan))
         self.assertEqual(result.returncode, 0, result.stderr)
         verdict = self.result()
-        self.assertEqual(verdict["cases"]["l3-datastore/case-a"]["verdict"], "fail")
-        self.assertEqual(verdict["cases"]["l2-agent/case-a"]["verdict"], "pass")
+        self.assertEqual(verdict["cases"]["datastore-and-acp/case-a"]["verdict"], "fail")
+        self.assertEqual(verdict["cases"]["agent-config/case-a"]["verdict"], "pass")
         summary = (self.out / "summary.md").read_text()
-        self.assertIn("`l3-datastore` / `case-a`: 1 of 3 finished passed", summary)
-        self.assertTrue((self.out / "trials/l3-datastore-case-a-1.json").is_file())
+        self.assertIn("`datastore-and-acp` / `case-a`: 1 of 3 finished passed", summary)
+        self.assertTrue((self.out / "trials/datastore-and-acp-case-a-1.json").is_file())
 
     def test_ladder_fails_when_a_rung_collapses(self):
-        plan = {"l2-agent": {"case-a": "fail,fail,fail", "case-b": "fail,fail,pass"}}
+        plan = {"agent-config": {"case-a": "fail,fail,fail", "case-b": "fail,fail,pass"}}
         result = self.run_full(LADDER_CLASSES=json.dumps(plan))
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("l2-agent passed 1 of 6 finished trials (floor 50%)", self.result()["reason"])
+        self.assertIn("agent-config passed 1 of 6 finished trials (floor 50%)", self.result()["reason"])
 
     def test_ladder_deadline_leaves_a_rung_incomplete_and_fails(self):
-        result = self.run_full("--eval-timeout", "5", HANG_SUITE="l5-agents-tools")
+        result = self.run_full("--eval-timeout", "5", HANG_SUITE="agent-delegation")
         self.assertEqual(result.returncode, 1, result.stderr)
         verdict = self.result()
-        self.assertIn("l5-agents-tools finished only 0 trials before the deadline", verdict["reason"])
+        self.assertIn("agent-delegation finished only 0 trials before the deadline", verdict["reason"])
         self.assertEqual(verdict["stopped_at_deadline"], 1)
 
     def test_loopback_endpoint_is_not_scrubbed_from_artifacts_but_a_remote_host_is(self):

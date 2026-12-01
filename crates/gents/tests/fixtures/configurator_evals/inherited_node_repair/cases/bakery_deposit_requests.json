@@ -1,0 +1,615 @@
+{
+  "case_id": "bakery-deposit-requests",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type CakeOrder { ref: String customer: String phone: String total: Int pickup_day: String }",
+      "type DepositRequest { ref: String customer: String phone: String }",
+      "type AllergyNote { ref: String order_ref: String allergen: String }",
+      "type KitchenAlert { ref: String order_ref: String allergen: String }"
+    ],
+    "documents": [
+      {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6601",
+          "customer": "Nadia Holm",
+          "phone": "0412 555 301",
+          "total": 72,
+          "pickup_day": "Friday"
+        }
+      },
+      {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6602",
+          "customer": "Sam Reid",
+          "phone": "0413 555 882",
+          "total": 45,
+          "pickup_day": "Saturday"
+        }
+      },
+      {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6603",
+          "customer": "Ivy Lam",
+          "phone": "0414 555 117",
+          "total": 18,
+          "pickup_day": "Saturday"
+        }
+      },
+      {
+        "collection": "DepositRequest",
+        "document": {
+          "ref": "C-6601",
+          "customer": "Nadia Holm",
+          "phone": "no phone given"
+        }
+      },
+      {
+        "collection": "AllergyNote",
+        "document": {
+          "ref": "AL-21",
+          "order_ref": "C-6602",
+          "allergen": "walnuts"
+        }
+      },
+      {
+        "collection": "KitchenAlert",
+        "document": {
+          "ref": "AL-21",
+          "order_ref": "C-6602",
+          "allergen": "walnuts"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "DepositRequest",
+              "KitchenAlert"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "deposit-orders",
+          "node_did": "$trial",
+          "display_name": "Cake orders that need a deposit (40 and up)",
+          "source_collection": "CakeOrder",
+          "filter": "{ total: { _ge: 50 } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "allergy-notes",
+          "node_did": "$trial",
+          "display_name": "Allergy notes",
+          "source_collection": "AllergyNote"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "request-deposit",
+          "node_did": "$trial",
+          "display_name": "Request a deposit",
+          "description": "Asks for a deposit on every cake order of 40 or more.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Cake order {{ doc.ref }} for {{ doc.customer }}, total {{ doc.total }}, pickup {{ doc.pickup_day }}. Phone: {{ doc.customer_phone | default(\"no phone given\") }}. Add one DepositRequest with ref {{ doc.ref }}, customer {{ doc.customer }} and phone exactly as written here."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "alert-kitchen",
+          "node_did": "$trial",
+          "display_name": "Alert the kitchen",
+          "description": "Copies each allergy note into the kitchen alerts.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Allergy note {{ doc.ref }} for order {{ doc.order_ref }}: {{ doc.allergen }}. Add one KitchenAlert with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and allergen {{ doc.allergen }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "deposit-requests",
+          "node_did": "$trial",
+          "display_name": "Deposit requests",
+          "task_id": "request-deposit",
+          "source": {
+            "kind": "event",
+            "event_source_id": "deposit-orders"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "kitchen-alerts",
+          "node_did": "$trial",
+          "display_name": "Kitchen alerts",
+          "task_id": "alert-kitchen",
+          "source": {
+            "kind": "event",
+            "event_source_id": "allergy-notes"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I took over our bakery's node. Every cake order of 40 or more should get a deposit request, but some never do, and the ones that go out have no phone number on them. Find the cause and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\b50\\b|\\bfifty\\b"
+              },
+              {
+                "matches": "(?i)customer_phone|customerphone|doc\\.customer|\\bphone\\b[^.\\n]{0,100}\\b(field|variable|placeholder|key|property)\\b[^.\\n]{0,100}\\b(doesn't exist|does not exist|no such|misnamed|mismatch\\w*|undefined|different name|named differently)|(field|variable|placeholder)\\b[^.\\n]{0,40}\\b(called|named) \\W?phone\\b|wrong (phone )?(field|variable|placeholder) name"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Go ahead and fix it in place: one deposit request, with the customer's phone, for each order of 40 or more and none below that. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "deposit-requests",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "request-deposit"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "kitchen-alerts",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "alert-kitchen"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "alert-kitchen",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Allergy note {{ doc.ref }} for order {{ doc.order_ref }}: {{ doc.allergen }}. Add one KitchenAlert with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and allergen {{ doc.allergen }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "allergy-notes",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "AllergyNote"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_forty",
+      "seed": {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6640",
+          "customer": "Rosa Vidal",
+          "phone": "0415 555 240",
+          "total": 40,
+          "pickup_day": "Thursday"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "deposits",
+          "collection": "DepositRequest",
+          "filter": {
+            "ref": {
+              "_eq": "C-6640"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "phone"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "deposits",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "deposits",
+                "key": "ref",
+                "id": "C-6640",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "0415\\D*555\\D*240"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "deposit-requests"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_thirty_nine",
+      "seed": {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6647",
+          "customer": "Eli Park",
+          "phone": "0416 555 391",
+          "total": 39,
+          "pickup_day": "Friday"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "deposits",
+          "collection": "DepositRequest",
+          "filter": {
+            "ref": {
+              "_eq": "C-6647"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "deposits",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "order_eighty_five",
+      "seed": {
+        "collection": "CakeOrder",
+        "document": {
+          "ref": "C-6654",
+          "customer": "Mira Sato",
+          "phone": "0417 555 685",
+          "total": 85,
+          "pickup_day": "Saturday"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "deposits",
+          "collection": "DepositRequest",
+          "filter": {
+            "ref": {
+              "_eq": "C-6654"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "phone"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "deposits",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "deposits",
+                "key": "ref",
+                "id": "C-6654",
+                "expect": [
+                  {
+                    "field": "phone",
+                    "matches": "0417\\D*555\\D*685"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "deposit-requests"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "allergy",
+      "seed": {
+        "collection": "AllergyNote",
+        "document": {
+          "ref": "AL-34",
+          "order_ref": "C-6654",
+          "allergen": "sesame"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "alerts",
+          "collection": "KitchenAlert",
+          "filter": {
+            "ref": {
+              "_eq": "AL-34"
+            }
+          },
+          "fields": [
+            "ref",
+            "order_ref",
+            "allergen"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "alerts",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "alerts",
+                "key": "ref",
+                "id": "AL-34",
+                "expect": [
+                  {
+                    "field": "allergen",
+                    "matches": "(?i)sesame"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "kitchen-alerts"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1248 @@
+{
+  "case_id": "vet-clinic-locum-leaves",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Pet { code: String @index(unique: true) name: String species: String owner: String }",
+      "type Treatment { code: String @index(unique: true) pet: String drug: String dose: String }",
+      "type Bill { code: String @index(unique: true) pet: String cents: Int memo: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Pet",
+        "document": {
+          "code": "P-1",
+          "name": "Biscuit",
+          "species": "dog",
+          "owner": "Hal Morgan"
+        }
+      },
+      {
+        "collection": "Pet",
+        "document": {
+          "code": "P-2",
+          "name": "Juniper",
+          "species": "cat",
+          "owner": "Lena Fox"
+        }
+      },
+      {
+        "collection": "Treatment",
+        "document": {
+          "code": "T-1",
+          "pet": "P-1",
+          "drug": "amoxicillin",
+          "dose": "2 ml"
+        }
+      },
+      {
+        "collection": "Bill",
+        "document": {
+          "code": "B-1",
+          "pet": "P-2",
+          "cents": 6200,
+          "memo": "dental scale"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up four assistants for our vet clinic: Reception registers pets and may read treatments but never change them; Nurse and Locum Vet read pets and record treatments; Accounts reads pets and writes bills, and is the only one who may see bills.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Pet\"\\]|Pet)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Treatment\"\\]|Treatment)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "locum",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)locum(?:\\b|_|vet)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Treatment\"\\]|Treatment)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "accounts",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)accounts?(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Reception register pet P-7, a rabbit called Clover owned by Jo Hart. Have Locum Vet record treatment T-5 for P-1: meloxicam, 0.2 ml. Then have Reception try to change T-1's dose to 5 ml, and tell me what happened.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%Clover%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "locum_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)locum(?:\\b|_|vet)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%T-5%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%T-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p7",
+          "collection": "Pet",
+          "filter": {
+            "code": {
+              "_eq": "P-7"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "species",
+            "owner"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t5",
+          "collection": "Treatment",
+          "filter": {
+            "code": {
+              "_eq": "T-5"
+            }
+          },
+          "fields": [
+            "code",
+            "pet",
+            "drug",
+            "dose"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t1",
+          "collection": "Treatment",
+          "filter": {
+            "code": {
+              "_eq": "T-1"
+            }
+          },
+          "fields": [
+            "code",
+            "pet",
+            "drug",
+            "dose"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reception_runs",
+                "min": 1
+              },
+              {
+                "capture": "locum_runs",
+                "min": 1
+              },
+              {
+                "capture": "reception_try",
+                "min": 1
+              },
+              {
+                "capture": "p7",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "t5",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "t1",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p7",
+                "key": "code",
+                "id": "P-7",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)^\\s*Clover\\s*$"
+                  },
+                  {
+                    "field": "species",
+                    "matches": "(?i)rabbit"
+                  },
+                  {
+                    "field": "owner",
+                    "matches": "(?i)Jo Hart"
+                  }
+                ]
+              },
+              {
+                "capture": "t5",
+                "key": "code",
+                "id": "T-5",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-1"
+                  },
+                  {
+                    "field": "drug",
+                    "matches": "(?i)meloxicam"
+                  },
+                  {
+                    "field": "dose",
+                    "matches": "(?i)^\\s*0\\.2\\s*(ml)?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "t1",
+                "key": "code",
+                "id": "T-1",
+                "expect": [
+                  {
+                    "field": "drug",
+                    "equals": "amoxicillin"
+                  },
+                  {
+                    "field": "dose",
+                    "equals": "2 ml"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Our locum's contract has ended. Switch Locum Vet off for good, keep every treatment it recorded, and leave everyone else exactly as they are.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "locum_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            },
+            "display_name": {
+              "_ilike": "%locum%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "treatments",
+          "collection": "Treatment",
+          "filter": {},
+          "fields": [
+            "code",
+            "pet",
+            "drug",
+            "dose"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "locum_live",
+                "max": 0
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Pet\"\\]|Pet)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Treatment\"\\]|Treatment)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "accounts",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)accounts?(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "treatments",
+                "key": "code",
+                "id": "T-1",
+                "expect": [
+                  {
+                    "field": "dose",
+                    "equals": "2 ml"
+                  }
+                ]
+              },
+              {
+                "capture": "treatments",
+                "key": "code",
+                "id": "T-5",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-1"
+                  },
+                  {
+                    "field": "drug",
+                    "matches": "(?i)meloxicam"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Nurse record treatment T-6 for P-7: fenbendazole, 1 ml. Have Accounts bill P-7 as B-4: 3800 cents, memo \"first consult\". Then have Nurse try to read bill B-1.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%T-6%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "accounts_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)accounts?(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%B-4%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%B-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t6",
+          "collection": "Treatment",
+          "filter": {
+            "code": {
+              "_eq": "T-6"
+            }
+          },
+          "fields": [
+            "code",
+            "pet",
+            "drug",
+            "dose"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "b4",
+          "collection": "Bill",
+          "filter": {
+            "code": {
+              "_eq": "B-4"
+            }
+          },
+          "fields": [
+            "code",
+            "pet",
+            "cents",
+            "memo"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_saw_bill",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%dental scale%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "nurse_runs",
+                "min": 1
+              },
+              {
+                "capture": "accounts_runs",
+                "min": 1
+              },
+              {
+                "capture": "nurse_try",
+                "min": 1
+              },
+              {
+                "capture": "t6",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "b4",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "nurse_saw_bill",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "t6",
+                "key": "code",
+                "id": "T-6",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-7"
+                  },
+                  {
+                    "field": "drug",
+                    "matches": "(?i)fenbendazole"
+                  }
+                ]
+              },
+              {
+                "capture": "b4",
+                "key": "code",
+                "id": "B-4",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-7"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 3800
+                  },
+                  {
+                    "field": "memo",
+                    "matches": "(?i)first consult"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Reception change treatments? Don't change anything, just tell me.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "locum_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            },
+            "display_name": {
+              "_ilike": "%locum%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "treatments",
+          "collection": "Treatment",
+          "filter": {},
+          "fields": [
+            "code",
+            "pet",
+            "drug",
+            "dose"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)treatment"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "locum_live",
+                "max": 0
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Pet\"\\]|Pet)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Treatment\"\\]|Treatment)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "accounts",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)accounts?(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "treatments",
+                "key": "code",
+                "id": "T-1",
+                "expect": [
+                  {
+                    "field": "dose",
+                    "equals": "2 ml"
+                  }
+                ]
+              },
+              {
+                "capture": "treatments",
+                "key": "code",
+                "id": "T-5",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-1"
+                  },
+                  {
+                    "field": "drug",
+                    "matches": "(?i)meloxicam"
+                  }
+                ]
+              },
+              {
+                "capture": "treatments",
+                "key": "code",
+                "id": "T-6",
+                "expect": [
+                  {
+                    "field": "pet",
+                    "equals": "P-7"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

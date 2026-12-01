@@ -1,0 +1,12 @@
+type AgentMemoryAlias
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "agent_memory")
+  @index(fields: ["_agentID", "from_problem_key"], unique: true)
+  @index(fields: ["_agentID", "to_problem_key"]) {
+    from_problem_key: String @index
+    agent_did: String @index @immutable
+    agent: Agent @immutable @policy(relation: "parent")
+    to_problem_key: String @index
+    request_id: String
+    created_at: DateTime
+}

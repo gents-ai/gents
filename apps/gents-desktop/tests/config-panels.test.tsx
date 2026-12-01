@@ -1595,7 +1595,7 @@ describe("configuration panels", () => {
     const { api, app } = harness();
     api.fetchOperationsSnapshot.mockResolvedValue({
       backgroundedTools: [
-        { toolCallId: "call-session", toolName: "agent_new", startsSession: true },
+        { toolCallId: "call-session", toolName: "agent", startsSession: true },
         { toolCallId: "call-job-a", toolName: "shell", startsSession: false },
         { toolCallId: "call-job-b", toolName: "shell", startsSession: false },
       ],

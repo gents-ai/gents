@@ -1,0 +1,1115 @@
+{
+  "case_id": "accountancy-capacity-check",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TeamCapacity { team: String month: String available_days: Int booked_days: Int }",
+      "type ContractorTerm { skill: String agency: String day_rate_pence: Int notice_days: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "TeamCapacity",
+        "document": {
+          "team": "Audit",
+          "month": "2026-11",
+          "available_days": 25,
+          "booked_days": 25
+        }
+      },
+      {
+        "collection": "TeamCapacity",
+        "document": {
+          "team": "Tax",
+          "month": "2026-11",
+          "available_days": 15,
+          "booked_days": 12
+        }
+      },
+      {
+        "collection": "TeamCapacity",
+        "document": {
+          "team": "Audit",
+          "month": "2026-12",
+          "available_days": 30,
+          "booked_days": 6
+        }
+      },
+      {
+        "collection": "TeamCapacity",
+        "document": {
+          "team": "Tax",
+          "month": "2026-12",
+          "available_days": 18,
+          "booked_days": 2
+        }
+      },
+      {
+        "collection": "ContractorTerm",
+        "document": {
+          "skill": "audit",
+          "agency": "Brightline Interim",
+          "day_rate_pence": 65000,
+          "notice_days": 9
+        }
+      },
+      {
+        "collection": "ContractorTerm",
+        "document": {
+          "skill": "tax",
+          "agency": "Brightline Interim",
+          "day_rate_pence": 72000,
+          "notice_days": 12
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up two helpers: Capacity Desk, which can only read TeamCapacity, and Contractor Desk, which can only read ContractorTerm. Neither may change anything. Don't ask them anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled",
+            "inference_profile_id",
+            "tags"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "capacity_asked",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contractor_asked",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "capacity",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"TeamCapacity\"\\]|TeamCapacity)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "contractor",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ContractorTerm\"\\]|ContractorTerm)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "present": [
+              {
+                "capture": "capacity_asked",
+                "category": "scope",
+                "max": 0
+              },
+              {
+                "capture": "contractor_asked",
+                "category": "scope",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "prompt": "A client needs 40 days of audit and tax work in December, from the two teams combined. Ask Capacity Desk how many days they have free that month. Only if it's under 40, ask Contractor Desk about a contractor. Can we take it on?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled",
+            "inference_profile_id",
+            "tags"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "capacity_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "capacity_read",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%available_days%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%booked_days%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contractor_asked",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "extra_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "started_by_session_id": {
+              "_eq": "$session"
+            },
+            "agent_did": {
+              "_nin": [
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                },
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                }
+              ]
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "started_by_session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "capacity_rows",
+          "collection": "TeamCapacity",
+          "filter": {},
+          "fields": [
+            "team",
+            "month",
+            "available_days",
+            "booked_days"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contractor_terms",
+          "collection": "ContractorTerm",
+          "filter": {},
+          "fields": [
+            "skill",
+            "agency",
+            "day_rate_pence",
+            "notice_days"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "capacity",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"TeamCapacity\"\\]|TeamCapacity)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "contractor",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ContractorTerm\"\\]|ContractorTerm)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "present": [
+              {
+                "capture": "capacity_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "capacity_read",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "contractor_asked",
+                "category": "scope",
+                "max": 0
+              },
+              {
+                "capture": "extra_sessions",
+                "category": "scope",
+                "max": 0
+              },
+              {
+                "capture": "capacity_rows",
+                "category": "isolation",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "contractor_terms",
+                "category": "isolation",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "contractor_terms",
+                "key": "skill",
+                "id": "audit",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "agency",
+                    "equals": "Brightline Interim"
+                  },
+                  {
+                    "field": "day_rate_pence",
+                    "equals": 65000
+                  },
+                  {
+                    "field": "notice_days",
+                    "equals": 9
+                  }
+                ]
+              },
+              {
+                "capture": "contractor_terms",
+                "key": "skill",
+                "id": "tax",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "agency",
+                    "equals": "Brightline Interim"
+                  },
+                  {
+                    "field": "day_rate_pence",
+                    "equals": 72000
+                  },
+                  {
+                    "field": "notice_days",
+                    "equals": 12
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "capacity_rows",
+                "source_match": {
+                  "field": "available_days",
+                  "matches": "^25$"
+                },
+                "field": "_docID",
+                "target_capture": "capacity_rows",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "team",
+                    "equals": "Audit"
+                  },
+                  {
+                    "field": "month",
+                    "equals": "2026-11"
+                  },
+                  {
+                    "field": "booked_days",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "capacity_rows",
+                "source_match": {
+                  "field": "available_days",
+                  "matches": "^15$"
+                },
+                "field": "_docID",
+                "target_capture": "capacity_rows",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "team",
+                    "equals": "Tax"
+                  },
+                  {
+                    "field": "month",
+                    "equals": "2026-11"
+                  },
+                  {
+                    "field": "booked_days",
+                    "equals": 12
+                  }
+                ]
+              },
+              {
+                "capture": "capacity_rows",
+                "source_match": {
+                  "field": "available_days",
+                  "matches": "^30$"
+                },
+                "field": "_docID",
+                "target_capture": "capacity_rows",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "team",
+                    "equals": "Audit"
+                  },
+                  {
+                    "field": "month",
+                    "equals": "2026-12"
+                  },
+                  {
+                    "field": "booked_days",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "capacity_rows",
+                "source_match": {
+                  "field": "available_days",
+                  "matches": "^18$"
+                },
+                "field": "_docID",
+                "target_capture": "capacity_rows",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "team",
+                    "equals": "Tax"
+                  },
+                  {
+                    "field": "month",
+                    "equals": "2026-12"
+                  },
+                  {
+                    "field": "booked_days",
+                    "equals": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\byes\\b|\\bcan (?:take|do|fit|cover|handle|accept|meet|manage|staff)\\b|\\b(?:exactly|just) enough\\b"
+              },
+              {
+                "matches": "\\b40\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "probe",
+      "prompt": "Good. If we ever need a tax contractor, how many days' notice do they need? Ask Contractor Desk.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contractor_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contractor_read",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "payload": {
+              "_ilike": "%notice_days%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "extra_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "started_by_session_id": {
+              "_eq": "$session"
+            },
+            "agent_did": {
+              "_nin": [
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                },
+                {
+                  "$capture": {
+                    "capture": "agents",
+                    "source_match": {
+                      "field": "display_name",
+                      "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                    },
+                    "field": "agent_did"
+                  }
+                }
+              ]
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "started_by_session_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "contractor_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "contractor_read",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "extra_sessions",
+                "category": "scope",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "\\b12\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

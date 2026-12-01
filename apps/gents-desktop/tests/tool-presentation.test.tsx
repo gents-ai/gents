@@ -120,7 +120,7 @@ describe("unified tool presentation", () => {
           output: null,
         },
         {
-          toolName: "spawn_process",
+          toolName: "process",
           statusKind: "running",
           awaitMode: "background",
         },

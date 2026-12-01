@@ -40,7 +40,10 @@ pub(crate) fn session_message_call_ids(message: &gents_protocol::message::Messag
             .iter()
             .filter_map(|part| match part {
                 gents_protocol::message::AssistantContent::ToolCall(call)
-                    if gents_protocol::tool_names::is_session_message_tool(&call.function.name) =>
+                    if gents_protocol::tool_names::is_session_message_call(
+                        &call.function.name,
+                        &call.function.arguments,
+                    ) =>
                 {
                     Some(call.id.clone())
                 }

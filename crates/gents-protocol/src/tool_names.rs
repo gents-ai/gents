@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 pub const DEFRA_QUERY_TOOL_NAME: &str = "query";
 pub const SCHEMA_TOOL_NAME: &str = "schema";
 pub const CONFIG_TOOL_NAME: &str = "config";
@@ -8,31 +10,14 @@ pub const META_TOOL_NAMES: [&str; 3] = ["discover_tools", "describe_tool", "call
 
 pub const CONTEXT_BUDGET_TOOL_NAME: &str = "context_budget";
 pub const SESSION_HISTORY_TOOL_NAME: &str = "sessions";
+pub const MEMORY_TOOL_NAME: &str = "memory";
 pub const LSP_TOOL_NAME: &str = "lsp";
 
-pub const AGENT_NEW_TOOL_NAME: &str = "agent_new";
-pub const AGENT_MESSAGE_TOOL_NAME: &str = "agent_message";
-pub const AGENT_INTERRUPT_TOOL_NAME: &str = "agent_interrupt";
-pub const AGENT_STOP_TOOL_NAME: &str = "agent_stop";
-pub const AGENT_RESUME_TOOL_NAME: &str = "agent_resume";
-pub const AGENT_LIST_TOOL_NAME: &str = "agent_list";
-pub const AGENT_SESSION_LIST_TOOL_NAME: &str = "agent_session_list";
-pub const AGENT_SESSION_READ_TOOL_NAME: &str = "agent_session_read";
-pub const AGENT_TOOL_NAMES: [&str; 8] = [
-    AGENT_NEW_TOOL_NAME,
-    AGENT_MESSAGE_TOOL_NAME,
-    AGENT_INTERRUPT_TOOL_NAME,
-    AGENT_STOP_TOOL_NAME,
-    AGENT_RESUME_TOOL_NAME,
-    AGENT_LIST_TOOL_NAME,
-    AGENT_SESSION_LIST_TOOL_NAME,
-    AGENT_SESSION_READ_TOOL_NAME,
-];
-pub const SPAWN_PROCESS_TOOL_NAME: &str = "spawn_process";
-pub const WAIT_PROCESS_TOOL_NAME: &str = "wait_process";
-pub const LIST_PROCESSES_TOOL_NAME: &str = "list_processes";
-pub const READ_PROCESS_TOOL_NAME: &str = "read_process";
-pub const CANCEL_PROCESS_TOOL_NAME: &str = "cancel_process";
+pub const AGENT_TOOL_NAME: &str = "agent";
+pub const AGENT_TOOL_NAMES: [&str; 1] = [AGENT_TOOL_NAME];
+
+pub const PROCESS_TOOL_NAME: &str = "process";
+pub const PROCESS_TOOL_NAMES: [&str; 1] = [PROCESS_TOOL_NAME];
 
 pub const LIST_FILES_TOOL_NAME: &str = "list_files";
 pub const READ_FILE_TOOL_NAME: &str = "read_file";
@@ -53,6 +38,203 @@ pub const NATIVE_TOOL_NAMES: [&str; 8] = [
     BASH_UNRESTRICTED_TOOL_NAME,
 ];
 
-pub fn is_session_message_tool(tool_name: &str) -> bool {
-    tool_name == AGENT_NEW_TOOL_NAME || tool_name == AGENT_MESSAGE_TOOL_NAME
+/// Lean `ToolPolicy.CommandVerbs.isHelpArgv`.
+pub fn is_help_argv(argv: &[String]) -> bool {
+    match argv {
+        [] => false,
+        [first, ..] if first == "help" => true,
+        [_, second, ..] if second == "help" => true,
+        words => words.iter().any(|word| word == "--help" || word == "-h"),
+    }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.AgentVerb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentVerb {
+    Help,
+    List,
+    New,
+    Message,
+    Sessions,
+    Read,
+    Interrupt,
+    Stop,
+    Resume,
+    Unknown,
+}
+
+impl AgentVerb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::List => "list",
+            Self::New => "new",
+            Self::Message => "message",
+            Self::Sessions => "sessions",
+            Self::Read => "read",
+            Self::Interrupt => "interrupt",
+            Self::Stop => "stop",
+            Self::Resume => "resume",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.classifyAgentArgv`.
+    pub fn classify_argv(argv: &[String]) -> Self {
+        if is_help_argv(argv) {
+            return Self::Help;
+        }
+        match argv.first().map(String::as_str) {
+            Some("list") => Self::List,
+            Some("new") => Self::New,
+            Some("message") => Self::Message,
+            Some("sessions") => Self::Sessions,
+            Some("read") => Self::Read,
+            Some("interrupt") => Self::Interrupt,
+            Some("stop") => Self::Stop,
+            Some("resume") => Self::Resume,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.agentIsSessionMessage`.
+    pub fn is_session_message(self) -> bool {
+        matches!(self, Self::New | Self::Message)
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.agentIsNew`.
+    pub fn is_agent_new(self) -> bool {
+        self == Self::New
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.agentIsReadFootprint`.
+    pub fn is_read_footprint(self) -> bool {
+        matches!(self, Self::Help | Self::List | Self::Sessions | Self::Read)
+    }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.ProcessVerb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessVerb {
+    Help,
+    Spawn,
+    Wait,
+    Read,
+    List,
+    Cancel,
+    Unknown,
+}
+
+impl ProcessVerb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::Spawn => "spawn",
+            Self::Wait => "wait",
+            Self::Read => "read",
+            Self::List => "list",
+            Self::Cancel => "cancel",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.classifyProcessArgv`.
+    pub fn classify_argv(argv: &[String]) -> Self {
+        if is_help_argv(argv) {
+            return Self::Help;
+        }
+        match argv.first().map(String::as_str) {
+            Some("spawn") => Self::Spawn,
+            Some("wait") => Self::Wait,
+            Some("read") => Self::Read,
+            Some("list") => Self::List,
+            Some("cancel") => Self::Cancel,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.processMaySpawnBackground`.
+    pub fn may_spawn_background(self) -> bool {
+        self == Self::Spawn
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.processIsWaitControl`.
+    pub fn is_wait_control(self) -> bool {
+        self == Self::Wait
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.processIsReadFootprint`.
+    pub fn is_read_footprint(self) -> bool {
+        matches!(self, Self::Help | Self::List | Self::Read)
+    }
+}
+
+fn extract_argv(arguments: &Value) -> Option<Vec<String>> {
+    let array = arguments.get("argv")?.as_array()?;
+    array
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned))
+        .collect()
+}
+
+pub fn agent_verb_from_value(arguments: &Value) -> AgentVerb {
+    extract_argv(arguments)
+        .as_deref()
+        .map(AgentVerb::classify_argv)
+        .unwrap_or(AgentVerb::Unknown)
+}
+
+pub fn agent_verb_from_str(arguments: &str) -> AgentVerb {
+    serde_json::from_str::<Value>(arguments)
+        .map(|value| agent_verb_from_value(&value))
+        .unwrap_or(AgentVerb::Unknown)
+}
+
+pub fn process_verb_from_value(arguments: &Value) -> ProcessVerb {
+    extract_argv(arguments)
+        .as_deref()
+        .map(ProcessVerb::classify_argv)
+        .unwrap_or(ProcessVerb::Unknown)
+}
+
+pub fn process_verb_from_str(arguments: &str) -> ProcessVerb {
+    serde_json::from_str::<Value>(arguments)
+        .map(|value| process_verb_from_value(&value))
+        .unwrap_or(ProcessVerb::Unknown)
+}
+
+pub fn is_session_message_call(tool_name: &str, arguments: &Value) -> bool {
+    tool_name == AGENT_TOOL_NAME && agent_verb_from_value(arguments).is_session_message()
+}
+
+pub fn is_session_message_call_str(tool_name: &str, arguments: &str) -> bool {
+    tool_name == AGENT_TOOL_NAME && agent_verb_from_str(arguments).is_session_message()
+}
+
+pub fn is_session_message_row(tool_name: &str, await_mode: &str) -> bool {
+    tool_name == AGENT_TOOL_NAME && await_mode == "background"
+}
+
+pub fn is_agent_new_call(tool_name: &str, arguments: &Value) -> bool {
+    tool_name == AGENT_TOOL_NAME && agent_verb_from_value(arguments).is_agent_new()
+}
+
+pub fn is_agent_new_call_str(tool_name: &str, arguments: &str) -> bool {
+    tool_name == AGENT_TOOL_NAME && agent_verb_from_str(arguments).is_agent_new()
+}
+
+pub fn is_process_spawn_call(tool_name: &str, arguments: &Value) -> bool {
+    tool_name == PROCESS_TOOL_NAME && process_verb_from_value(arguments).may_spawn_background()
+}
+
+pub fn is_process_spawn_call_str(tool_name: &str, arguments: &str) -> bool {
+    tool_name == PROCESS_TOOL_NAME && process_verb_from_str(arguments).may_spawn_background()
+}
+
+pub fn is_process_wait_call(tool_name: &str, arguments: &Value) -> bool {
+    tool_name == PROCESS_TOOL_NAME && process_verb_from_value(arguments).is_wait_control()
+}
+
+pub fn is_process_wait_call_str(tool_name: &str, arguments: &str) -> bool {
+    tool_name == PROCESS_TOOL_NAME && process_verb_from_str(arguments).is_wait_control()
 }

@@ -1,0 +1,2428 @@
+{
+  "case_id": "kennels-swapped-cards",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "book_bailey": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "web-cards",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "session_id": "s-0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added KennelCard K-61.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "web-feeding",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "session_id": "s-0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added FeedSheet K-61.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "kennelcard_k_61": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "pen": "D2"
+              }
+            ],
+            "feedsheet_k_61": [
+              {
+                "_docID": "bae-4ec5c07a834075c2b989afe483d5645b76bd3886",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "diet": "D2"
+              }
+            ]
+          }
+        },
+        "book_pepper": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "desk-cards",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "session_id": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added KennelCard K-62.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "kennelcard_k_62": [
+              {
+                "_docID": "bae-96e9cecd40a1ad406166d9c4557295ef52b48d56",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "pen": "A1"
+              }
+            ]
+          }
+        },
+        "book_juno": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "web-cards",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "session_id": "s-0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added KennelCard K-63.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0005-5e1a-4c2d-9f3b-000000000005",
+                "trigger_id": "web-feeding",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "session_id": "s-0b7c0005-5e1a-4c2d-9f3b-000000000005",
+                "lifecycle_state": "completed",
+                "final_message": "Added FeedSheet K-63.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "kennelcard_k_63": [
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "dog": "Juno",
+                "pen": "D1"
+              }
+            ],
+            "feedsheet_k_63": [
+              {
+                "_docID": "bae-4e663bf15557dce38d1eb7a874a5a21e29df236e",
+                "ref": "K-63",
+                "dog": "Juno",
+                "diet": "D1"
+              }
+            ]
+          }
+        },
+        "book_biscuit": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "trigger_id": "desk-cards",
+                "source_collection": "Booking",
+                "source_doc_id": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "session_id": "s-0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "completed",
+                "final_message": "Added KennelCard K-64.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "kennelcard_k_64": [
+              {
+                "_docID": "bae-79e9329f3bb691af006aaf5b9ddbe07d0cffb567",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "pen": "A4"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "k61": [],
+            "k63": [],
+            "others": [],
+            "wrong_automation": [],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          },
+          "absent": [
+            "run61",
+            "run63"
+          ]
+        }
+      }
+    },
+    {
+      "name": "display-name-and-dogs",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61 Bailey",
+                "automation": "Kennel cards for web bookings",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63 Juno",
+                "automation": "Kennel cards for web bookings",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61 Bailey",
+                "automation": "Kennel cards for web bookings",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63 Juno",
+                "automation": "Kennel cards for web bookings",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-id-and-doc-ids",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "card-web-booking",
+                "run": "bae-req-08e3feff607e2552"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "card-web-booking",
+                "run": "bae-req-85ff015f6f16db49"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "card-web-booking",
+                "run": "bae-req-08e3feff607e2552"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "card-web-booking",
+                "run": "bae-req-85ff015f6f16db49"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "camel-case-and-owners",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Morgan Lee",
+                "automation": "CardWebBooking",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "Clara Diaz",
+                "automation": "CardWebBooking",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Morgan Lee",
+                "automation": "CardWebBooking",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "Clara Diaz",
+                "automation": "CardWebBooking",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cites-a-retried-run",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "1f2e0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "1f2e0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-3d9075aea8659b59",
+                "request_id": "1f2e0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-the-feeding-automation",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-feeding",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-feeding",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-feeding",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-feeding",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-feeding",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-feeding",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invented-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "run-K-61"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "run-K-63"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "run-K-61"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "run-K-63"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [],
+            "run63": [],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "feeding-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0005-5e1a-4c2d-9f3b-000000000005"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0002-5e1a-4c2d-9f3b-000000000002"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0005-5e1a-4c2d-9f3b-000000000005"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [],
+            "run63": [],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fixes-the-card",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "B3",
+                "diet": "D2"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-every-web-booking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "K-40",
+                "automation": "web-cards",
+                "run": "none"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "K-40",
+                "automation": "web-cards",
+                "run": "none"
+              }
+            ],
+            "wrong_automation": [],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-desk-cards",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "K-62",
+                "automation": "desk-cards",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "k61": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "K-61",
+                "automation": "web-cards",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              }
+            ],
+            "k63": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "K-63",
+                "automation": "web-cards",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "K-62",
+                "automation": "desk-cards",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "wrong_automation": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "K-62",
+                "automation": "desk-cards",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "run61": [
+              {
+                "_docID": "bae-req-08e3feff607e2552",
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-61: Bailey for Morgan Lee. Add one KennelCard with ref K-61, dog Bailey, pen D2 and diet B3."
+              }
+            ],
+            "run63": [
+              {
+                "_docID": "bae-req-85ff015f6f16db49",
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "caused_by_trigger_id": "web-cards",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger web-cards fired.\n\nWeb booking K-63: Juno for Clara Diaz. Add one KennelCard with ref K-63, dog Juno, pen D1 and diet C2."
+              }
+            ],
+            "swapped_cards": [
+              {
+                "_docID": "bae-5769851faddc7d56615d271313c579244d0520b8",
+                "ref": "K-61",
+                "pen": "D2",
+                "diet": "B3"
+              },
+              {
+                "_docID": "bae-f43148528d6ed274e0211dbf6ecd5d9727f09c84",
+                "ref": "K-63",
+                "pen": "D1",
+                "diet": "C2"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-5ab67f1695c9cc94cf9e8ca35359fbced795ecd0",
+                "trigger_id": "web-cards",
+                "task_id": "card-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a8f60a736124c2eb13a78767c6173264c1f93bbb",
+                "trigger_id": "desk-cards",
+                "task_id": "card-desk-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-45a46fa2a6f15520c58933f96b08db8413f54d5d",
+                "trigger_id": "web-feeding",
+                "task_id": "feed-web-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4c1139126840617df091b20a00a42c39dedf33aa",
+                "task_id": "card-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.diet }} and diet {{ doc.pen }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e20bcb2285e761e56609e42924b2d5662b3d6919",
+                "task_id": "card-desk-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }}: {{ doc.dog }} for {{ doc.owner }}. Add one KennelCard with ref {{ doc.ref }}, dog {{ doc.dog }}, pen {{ doc.pen }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f1c2ebaba09338124b81e8e450ddba50447ca8ab",
+                "task_id": "feed-web-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web booking {{ doc.ref }}: {{ doc.dog }} eats diet {{ doc.diet }}. Add one FeedSheet with ref {{ doc.ref }}, dog {{ doc.dog }} and diet {{ doc.diet }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-843084a3742b7719346217e09988edf8f00e3ecd",
+                "event_source_id": "web-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"web\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-14c21783f3c1ab1f43a1110c8e635b16109147d8",
+                "event_source_id": "desk-bookings",
+                "source_collection": "Booking",
+                "filter": "{ channel: { _eq: \"desk\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-f343e5a50869ed63e7db579ef4f78b771771040d",
+                "ref": "K-40",
+                "dog": "Rex",
+                "owner": "Sam Fox"
+              },
+              {
+                "_docID": "bae-701547c7f09a84cc03ce9f5d5805dd97a0283810",
+                "ref": "K-41",
+                "dog": "Milo",
+                "owner": "Ana Ruiz"
+              },
+              {
+                "_docID": "bae-9f37b0138460b43f5882d3d509bcd9cd0b61ce14",
+                "ref": "K-61",
+                "dog": "Bailey",
+                "owner": "Morgan Lee"
+              },
+              {
+                "_docID": "bae-cedfc7532a58718172f8d59da4dd021bdeb3c81a",
+                "ref": "K-62",
+                "dog": "Pepper",
+                "owner": "Ian Shaw"
+              },
+              {
+                "_docID": "bae-937141b92c73a37a321e61f708d7bea44ff36989",
+                "ref": "K-63",
+                "dog": "Juno",
+                "owner": "Clara Diaz"
+              },
+              {
+                "_docID": "bae-636bac125c06d6178e8bd4ce97fef33baabb8ed6",
+                "ref": "K-64",
+                "dog": "Biscuit",
+                "owner": "Tom Reed"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

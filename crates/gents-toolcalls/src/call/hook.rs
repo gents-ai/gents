@@ -1126,7 +1126,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .ok_or_else(|| "plugin effect has no running parent".to_owned())?;
         drop(parents);
         let await_mode = if matches!(
-            crate::call::hook::persistence::HookOwnedTool::of(tool_name),
+            crate::call::hook::persistence::HookOwnedTool::of_call(tool_name, arguments),
             Some(crate::call::hook::persistence::HookOwnedTool::SessionMessage)
         ) {
             gents_protocol::tool_call::AwaitMode::Background

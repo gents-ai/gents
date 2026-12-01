@@ -88,6 +88,8 @@ pub enum BackendProtectionError {
     Io(#[from] std::io::Error),
     #[error("backend protection native operation failed")]
     Node(#[from] defra_node::Error),
+    #[error(transparent)]
+    Home(#[from] super::home::HomeError),
     #[error("backend protection schema initialization failed")]
     Schema(#[source] anyhow::Error),
     #[error("backend protection durable sync failed")]
@@ -193,6 +195,9 @@ fn node_did(node: &Arc<dyn NodeIdentity>) -> Result<String> {
     Ok(did.to_owned())
 }
 
+/// Builds the node over the store at `data`, whose lock the caller holds,
+/// once the engine of any node it built there before has released the
+/// directory (`home::wait_for_engine_release`).
 pub async fn build_configured(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -201,6 +206,7 @@ pub async fn build_configured(
     let record = document_acp::recorded_deployment(data)?;
     let ids =
         document_acp::policy_ids_for_connection(record.as_ref().map(|record| &record.connection));
+    super::home::wait_for_engine_release(data).await?;
     let node = Arc::new(start(builder).await?);
     let configure = || -> Result<()> {
         document_acp::check_started(&node, data, document_acp)?;
@@ -258,7 +264,9 @@ pub async fn build_configured(
 async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Result<()> {
     let shutdown = node.shutdown().await;
     drop(node);
-    super::home::wait_for_engine_release(data).await;
+    if let Err(error) = super::home::wait_for_engine_release(data).await {
+        tracing::warn!(%error, data_dir = %data.display(), "waiting for the storage engine to release the data directory failed");
+    }
     shutdown?;
     Ok(())
 }

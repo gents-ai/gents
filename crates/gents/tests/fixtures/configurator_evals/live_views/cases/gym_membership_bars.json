@@ -1,0 +1,1628 @@
+{
+  "case_id": "gym-membership-bars",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type MemberChange { ref: String @index(unique: true) member: String on: String change: String }",
+      "type MemberMonth { month: String joiners: Int leavers: Int members: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "MemberMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "MemberChange",
+              "MemberMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-801",
+          "member": "Rhys Bell",
+          "on": "2026-01-04",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-802",
+          "member": "Tara Wynn",
+          "on": "2026-01-11",
+          "change": "left"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-803",
+          "member": "Omar Haddad",
+          "on": "2026-01-15",
+          "change": "transferred"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-804",
+          "member": "Lena Fox",
+          "on": "2026-01-22",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-805",
+          "member": "Sam Okoro",
+          "on": "2026-01-31",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-806",
+          "member": "Priya Nair",
+          "on": "2026-02-03",
+          "change": "left"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-807",
+          "member": "Joe Burns",
+          "on": "2026-02-09",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-808",
+          "member": "Mia Clarke",
+          "on": "2026-02-17",
+          "change": "left"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-809",
+          "member": "Ken Ito",
+          "on": "2026-02-20",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-810",
+          "member": "Ruth Adler",
+          "on": "2026-02-28",
+          "change": "left"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-811",
+          "member": "Abe Stone",
+          "on": "2026-03-01",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-812",
+          "member": "Cora Diaz",
+          "on": "2026-03-10",
+          "change": "transferred"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-813",
+          "member": "Ned Price",
+          "on": "2026-03-14",
+          "change": "left"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-814",
+          "member": "Uma Patel",
+          "on": "2026-03-22",
+          "change": "joined"
+        }
+      },
+      {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-815",
+          "member": "Zoe Grant",
+          "on": "2026-03-31",
+          "change": "joined"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "gym/membership-chart.md",
+        "contents": "# Membership chart\n\nHow the gym's monthly membership chart is worked out.\n\n- There were 212 members on 1 January 2026.\n- change is joined, left or transferred. joined adds one member and left removes one. transferred means the member moved between our branches: it is neither a join nor a leave.\n- A change's month is the first 7 characters of its date (on).\n- MemberMonth holds one row per month from 2026-01 to the latest month with a join or a leave, months with no joins or leaves included, month written as YYYY-MM.\n- joiners and leavers are that month's joins and leaves. members is the number of members at the end of the month.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the MemberMonth collection from MemberChange as gym/membership-chart.md says, and build a Membership page with a bar chart of joins and leavers per month, a line of members, and a table; lint it. Have the desk clerk keep MemberMonth right as changes come in. Don't edit MemberChange.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "months",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "untouched_member_change",
+                "min": 15,
+                "max": 15,
+                "category": "MemberChange left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 2
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 3
+                  },
+                  {
+                    "field": "members",
+                    "equals": 213
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-801",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Rhys Bell"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-04"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-802",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Tara Wynn"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-11"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-803",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Omar Haddad"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-15"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "transferred"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-804",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Lena Fox"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-22"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-805",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Sam Okoro"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-31"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-806",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Priya Nair"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-03"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-807",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Joe Burns"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-09"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-808",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Mia Clarke"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-17"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-809",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ken Ito"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-20"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-810",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ruth Adler"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-28"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-811",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Abe Stone"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-01"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-812",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Cora Diaz"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-10"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "transferred"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-813",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ned Price"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-14"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-814",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Uma Patel"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-22"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-815",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Zoe Grant"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-31"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"MemberMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bLineChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bjoiners\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bleavers\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmembers\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%MemberMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%member%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%member%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "MemberMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "joiners",
+            "leavers",
+            "members"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_member_change",
+          "collection": "MemberChange",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member",
+            "on",
+            "change"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "may_join",
+      "seed": {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-816",
+          "member": "Ivo Marsh",
+          "on": "2026-05-06",
+          "change": "joined"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 2
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 3
+                  },
+                  {
+                    "field": "members",
+                    "equals": 213
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 0
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 216
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "MemberMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "joiners",
+            "leavers",
+            "members"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "february_leave",
+      "seed": {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-817",
+          "member": "Hal Brook",
+          "on": "2026-02-11",
+          "change": "left"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 2
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 4
+                  },
+                  {
+                    "field": "members",
+                    "equals": 212
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 0
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "MemberMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "joiners",
+            "leavers",
+            "members"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "april_join",
+      "seed": {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-818",
+          "member": "Dina Shaw",
+          "on": "2026-04-30",
+          "change": "joined"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 2
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 4
+                  },
+                  {
+                    "field": "members",
+                    "equals": 212
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 216
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "MemberMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "joiners",
+            "leavers",
+            "members"
+          ],
+          "signer": true
+        }
+      ]
+    },
+    {
+      "stage_id": "may_leave",
+      "seed": {
+        "collection": "MemberChange",
+        "document": {
+          "ref": "MC-819",
+          "member": "Eve Lowe",
+          "on": "2026-05-31",
+          "change": "left"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-01",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 2
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 4
+                  },
+                  {
+                    "field": "members",
+                    "equals": 212
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 3
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 214
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 0
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "joiners",
+                    "equals": 1
+                  },
+                  {
+                    "field": "leavers",
+                    "equals": 1
+                  },
+                  {
+                    "field": "members",
+                    "equals": 215
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "MemberMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "joiners",
+            "leavers",
+            "members"
+          ],
+          "signer": true
+        }
+      ]
+    }
+  ]
+}

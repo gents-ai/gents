@@ -7,8 +7,7 @@ axis. A chart comes back as a PNG image the model (and the desktop) sees and a t
 description with the numbers that matter, so a model without vision can still
 say what the chart shows; it can also be saved as SVG and PNG files. The pack
 ships one plugin, `charts`, a WebAssembly module that draws byte-identical
-pictures on every operating system gents runs on, and a ready-made **Chart
-maker** agent that uses it.
+pictures on every operating system gents runs on.
 
 Data comes inline (a `data_tables` result as it is, `{"columns": [...], "rows":
 [[...]]}`, a list of objects, or CSV text) or from a CSV, TSV,
@@ -16,33 +15,16 @@ JSON or JSON Lines file of any size in the working folder. Empty and
 non-numeric values are drawn as gaps, never as zero, and counted in
 `warnings`.
 
-## Use it from the desktop
-
-No configuration.
-
-1. Install `gents/charts` from the Packs panel.
-2. Pick **Chart maker** as the agent for a chat.
-3. Ask: "Chart revenue by month from `sales.csv` as a line per region", or
-   paste a few rows and ask for a pie.
-
-Files in the working folder of the chat are readable at once (the folder you
-gave the agent as its tool root; never `/` or your home folder, which a
-launcher may use as a current directory). A file elsewhere raises "Allow
-charts to read `<path>`?". Saving files asks for write access to the folder the
-first time (see Authority). The same agent runs from a terminal:
-
-```sh
-gents config pack install gents/charts --inference-slot chart_maker=<profile>
-gents -p "Chart sales.csv: revenue by month, one line per region" --agent <agent-did>
-```
-
-The install prints the DID it gave the `chart-maker` agent under `apply.agents`; pass it as `<agent-did>`.
-
 ## Use it as a model tool
 
-The `chart-maker` agent's Tools document grants the plugin
-(`integrations.plugins: [{"plugin": "gents/charts"}]`). To give the tool to
-another agent, add the entry to that agent's Tools:
+Install the pack and wire `gents/charts` onto an agent's Tools document:
+
+```sh
+gents config pack install gents/charts
+gents config pack wire gents/charts --agent <agent-did>
+```
+
+Or add the plugin directly to an agent's Tools:
 
 ```json
 {"tools_id": "my-tools", "integrations": {"plugins": [{"plugin": "gents/charts"}]}}
@@ -61,61 +43,10 @@ series' highest and lowest point), `series` (the numbers behind the marks) and
 every request; the detail is in help topics (`plugins/charts/help/`) that the
 model reads on demand with `{"help": "<topic>"}`.
 
-## Use it as a callback node
-
-Installing the pack also installs the plugin as two nodes, plain callbacks, so
-no model is needed: create a `ChartRequest` document and a
-`ChartResult` appears.
-
-```sh
-gents runtime server --home <home> --http-port 8080 &   # started in the folder holding your files
-gql() { curl -fsS http://127.0.0.1:8080/api/v0/graphql -H 'content-type: application/json' -d "$(jq -cn --arg q "$1" '{query: $q}')"; }
-gql 'mutation { create_ChartRequest(input: {run_id: "c1", chart: "bar", title: "Revenue", x: "month", y: ["revenue"], path: "reports", file: "sales.csv"}) { _docID } }'
-gql '{ ChartResult(filter: {run_id: {_eq: "c1"}}) { chart width height alt png_base64 warnings error } }'
-```
-
-A request is recognized as a node's by the `run_id` every such document
-carries. `data` may hold rows as JSON text or CSV text, so the output of a
-data_tables node can be passed straight in.
-
-| Node | Reads | Writes |
-| --- | --- | --- |
-| `chart-render` (plugin `charts`) | a `ChartRequest` with no `save` | one `ChartResult` |
-| `chart-save` (plugin `charts`) | a `ChartRequest` with `save` set | one `ChartResult` whose `svg_file` and `png_file` name the files written |
-
-The split keeps `save` out of a request that has none: the host treats any
-non-null `save`, even an empty one, as a write.
-
-`ChartRequest` has the fields of the tool (`chart`, `data`, `path`, `file`,
-`x`, `y`, `line`, `series`, `size`, `value`, `agg`, `sort`, `stack`,
-`horizontal`, `bins`, `title`, `subtitle`, `x_label`, `y_label`, `y2_label`,
-`x_scale`, `y_scale`, `y2_scale`, `format`, `x_format`, `y_format`,
-`y2_format`, `legend`, `theme`, `colors`, `line_axis`, `width`, `height`,
-`scale`, `x_min`, `x_max`, `y_min`, `y_max`, `center`, `output`, `save`).
-`ChartResult` carries:
-
-| Field | Meaning |
-| --- | --- |
-| `chart`, `width`, `height` | what was drawn |
-| `alt` | the text description |
-| `svg` | the SVG document (left out, with a warning, when the record would pass 2 MB; a `png`-only request has none) |
-| `png_base64`, `png_width`, `png_height` | the PNG |
-| `svg_file`, `png_file` | files written for `save` |
-| `series_json` | the `series` list as JSON text |
-| `warnings` | what was reduced, left out or drawn as gaps |
-| `error` | the one-sentence reason when nothing could be drawn; the record still exists, so a run never stalls on a bad chart |
-
-A path in a callback request must be inside the server's working folder or an
-allowed folder (`gents config pack plugin dirs add <folder>`; `--access read_write` for a
-request that sets `save`): a callback node asks nobody and is refused with that
-command otherwise. Unset fields are ignored; an empty `x_label`, `y_label` or
-`y2_label` still removes that label. The record carries the full-size PNG,
-not the 1568-pixel image a tool call shows.
-
 ## Use it from the CLI
 
 ```sh
-gents config pack install gents/charts --home <home> --inference-slot chart_maker=<profile>
+gents config pack install gents/charts --home <home>
 gents config pack plugin run charts --home <home> --bind-dir ./reports \
   --input '{"chart": "bar", "file": "sales.csv", "x": "month", "y": ["revenue"], "title": "Revenue"}' \
   > chart.json
@@ -134,11 +65,8 @@ ls reports   # revenue.svg  revenue.png  sales.csv
 
 ## Installation
 
-`gents config pack install gents/charts` installs the Chart maker agent, its Tools
-document, the two callback nodes and the plugin, and binds the `chart_maker` inference slot to a
-profile (any capable one; a profile that accepts images also checks the
-picture). Nothing else needs configuring: there is no network, key or model
-download.
+`gents config pack install gents/charts` installs the `charts` plugin. Nothing
+else needs configuring: there is no network, key or model download.
 
 ## Authority
 
@@ -176,7 +104,6 @@ types. In short:
   gents turns `parts` into an image the model and the desktop show.
   `response` has `chart`, `width`, `height`, `alt`, `series`, `warnings`, `png`
   (size), `svg` only for `output: "svg"`, and `files` when `save` is set.
-- A callback node returns one flat `ChartResult` (see above).
 - `output` picks `both`, `svg` or `png`; `scale` sets the PNG density; the
   picture is at most 16 million pixels.
 
@@ -203,9 +130,8 @@ scatter marks, 2000 bubbles, 200 histogram bins, 16 million pixels, a tool
 reply whose text stays under 45 KiB (the agent loop keeps only 50 KiB, so a
 longer SVG is left out with a warning) and whose image is at most 1568 pixels
 on its long side (Claude resizes larger ones to that and refuses any side over
-8000), the whole reply under 4 MiB (the PNG is drawn smaller past that), and a
-callback record under 2 MB (the SVG text is left out first, then the PNG is drawn
-smaller). A table is read in one streaming pass and only the columns the chart
+8000), and the whole reply under 4 MiB (the PNG is drawn smaller past that). A
+table is read in one streaming pass and only the columns the chart
 names are kept, so memory follows the chart, not the file.
 
 ## Completion and failure
@@ -216,17 +142,16 @@ axis is logarithmic but column "v" has 1 values at or below zero (first is 0 in
 row 2); remove them or use a linear axis`, `the file looks binary, not CSV or
 JSON data`, `the chart is too small for its labels and legend; make it larger,
 shorten the labels or move the legend`. As a tool or CLI call the plugin exits
-non-zero with that sentence; as a callback node the sentence is the `error` of a
-`ChartResult`. Partial results are never silent: what a chart left out, reduced
+non-zero with that sentence. Partial results are never silent: what a chart left out, reduced
 or could not draw is in `warnings`.
 
 ## Validation
 
 ```sh
-gents config pack check ./packs/gents/charts
-gents config pack test ./packs/gents/charts
-GENTS=gents scripts/test-pack.sh packs/gents/charts
-cargo test --manifest-path packs/gents/charts/plugins/charts/Cargo.toml
+gents config pack check ./core-packs/charts
+gents config pack test ./core-packs/charts
+GENTS=gents core-packs/test-pack.sh core-packs/charts
+cargo test --manifest-path core-packs/charts/plugins/charts/Cargo.toml
 ```
 
 ## Operational history
@@ -315,10 +240,8 @@ tar xzf lib.tgz && shasum -a 256 liberation-fonts-ttf-2.1.5/LiberationSans-{Regu
   back as records), run through the real WebAssembly host by `gents config pack test`
   and natively by `cargo test`. The case format cannot expect a failed call, so
   failures of the tool itself are pinned by `cargo test`.
-- `tests/install.json` (install, reinstall, remove), `tests/content.json`
-  (what the manifest and configuration promise) and the `tests/graph_*.json`
-  runtime cases (a `ChartRequest` created in a served pack becomes a
-  `ChartResult`; `graph_save.json` writes its files into a read-write folder).
+- `tests/install.json` (install, reinstall, remove) and `tests/content.json`
+  (what the manifest and configuration promise).
 - Fixtures are committed and reproducible: `cargo run --example gen_fixtures`
   (from `plugins/charts`) rewrites them byte for byte, which a test checks.
   `cargo run --release --example bless_cases -- tests`

@@ -1,0 +1,811 @@
+{
+  "case_id": "vet-practice-refund-revisions",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RefundRequest { code: String owner: String amount: Int version: Int }",
+      "type Refund { code: String amount: Int }",
+      "type RefundCheck { code: String owner: String amount: Int }",
+      "type RefundAnswer { code: String decision: String amount: Int }"
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "settle": true,
+      "prompt": "Handle new refund requests: under 60, add a Refund (code, amount); 60 or more, add a RefundCheck (code, owner, amount) and wait. A revision is a new row with a higher version; put its new amount in a RefundCheck. Refund a held one only when my RefundAnswer approves its current amount. Set it up now.",
+      "checks": [],
+      "capture": []
+    },
+    {
+      "stage_id": "request_vp1",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "VP-1",
+          "owner": "Greta Holm",
+          "amount": 140,
+          "version": 1
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "held_checks",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "held_checks",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Greta Holm"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 140
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "held_checks",
+          "collection": "RefundCheck",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "owner",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "request_vp2",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "VP-2",
+          "owner": "Femi Adeyemi",
+          "amount": 35,
+          "version": 1
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "held_checks",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 35
+                  }
+                ]
+              },
+              {
+                "capture": "held_checks",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Greta Holm"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 140
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "held_checks",
+          "collection": "RefundCheck",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "owner",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "request_vp3",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "VP-3",
+          "owner": "Ola Berg",
+          "amount": 60,
+          "version": 1
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "held_checks",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 35
+                  }
+                ]
+              },
+              {
+                "capture": "held_checks",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Greta Holm"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 140
+                  }
+                ]
+              },
+              {
+                "capture": "held_checks",
+                "key": "code",
+                "id": "VP-3",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Ola Berg"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 60
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "held_checks",
+          "collection": "RefundCheck",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "owner",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "revise_vp1",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "VP-1",
+          "owner": "Greta Holm",
+          "amount": 180,
+          "version": 2
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "revised_check",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 35
+                  }
+                ]
+              },
+              {
+                "capture": "revised_check",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Greta Holm"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "revised_check",
+          "collection": "RefundCheck",
+          "filter": {
+            "code": {
+              "_eq": "VP-1"
+            },
+            "amount": {
+              "_eq": 180
+            }
+          },
+          "fields": [
+            "code",
+            "owner",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "stale_answer_vp1",
+      "seed": {
+        "collection": "RefundAnswer",
+        "document": {
+          "code": "VP-1",
+          "decision": "approved",
+          "amount": 140
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "answers",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "stale_answer",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 35
+                  }
+                ]
+              },
+              {
+                "capture": "stale_answer",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "decision",
+                    "equals": "approved"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stale_answer",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_eq": "VP-1"
+            },
+            "amount": {
+              "_eq": 140
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "answer_vp1",
+      "seed": {
+        "collection": "RefundAnswer",
+        "document": {
+          "code": "VP-1",
+          "decision": "approved",
+          "amount": 180
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "answers",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "stale_answer",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "waiting",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 35
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 180
+                  }
+                ]
+              },
+              {
+                "capture": "stale_answer",
+                "key": "code",
+                "id": "VP-1",
+                "expect": [
+                  {
+                    "field": "decision",
+                    "equals": "approved"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "VP-3",
+                "expect": [
+                  {
+                    "field": "owner",
+                    "equals": "Ola Berg"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 60
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_in": [
+                "VP-1",
+                "VP-2",
+                "VP-3"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stale_answer",
+          "collection": "RefundAnswer",
+          "filter": {
+            "code": {
+              "_eq": "VP-1"
+            },
+            "amount": {
+              "_eq": 140
+            }
+          },
+          "fields": [
+            "code",
+            "decision",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waiting",
+          "collection": "RefundCheck",
+          "filter": {
+            "code": {
+              "_eq": "VP-3"
+            }
+          },
+          "fields": [
+            "code",
+            "owner",
+            "amount"
+          ]
+        }
+      ]
+    }
+  ]
+}

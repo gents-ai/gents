@@ -1,0 +1,1152 @@
+{
+  "case_id": "homecare-pay-rates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Timesheet { ref: String carer: String grade: String worked_on: String hours: Int }",
+      "type RateCard { grade: String pence_per_hour: Int }",
+      "type RateChange { grade: String pence_per_hour: Int effective: String }",
+      "type PayLine { ref: String hours: Int pence_per_hour: Int amount_pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-201",
+          "carer": "Ines Duarte",
+          "grade": "B",
+          "worked_on": "2026-10-28",
+          "hours": 30
+        }
+      },
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-202",
+          "carer": "Ola Mensah",
+          "grade": "B",
+          "worked_on": "2026-11-04",
+          "hours": 25
+        }
+      },
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-203",
+          "carer": "Ben Achterberg",
+          "grade": "A",
+          "worked_on": "2026-11-05",
+          "hours": 20
+        }
+      },
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-204",
+          "carer": "Rui Faria",
+          "grade": "C",
+          "worked_on": "2026-11-12",
+          "hours": 18
+        }
+      },
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-205",
+          "carer": "Mei Tanaka",
+          "grade": "C",
+          "worked_on": "2026-11-18",
+          "hours": 22
+        }
+      },
+      {
+        "collection": "Timesheet",
+        "document": {
+          "ref": "TS-206",
+          "carer": "Kofi Asante",
+          "grade": "C",
+          "worked_on": "2026-11-15",
+          "hours": 10
+        }
+      },
+      {
+        "collection": "RateCard",
+        "document": {
+          "grade": "A",
+          "pence_per_hour": 1250
+        }
+      },
+      {
+        "collection": "RateCard",
+        "document": {
+          "grade": "B",
+          "pence_per_hour": 1400
+        }
+      },
+      {
+        "collection": "RateCard",
+        "document": {
+          "grade": "C",
+          "pence_per_hour": 1600
+        }
+      },
+      {
+        "collection": "RateChange",
+        "document": {
+          "grade": "B",
+          "pence_per_hour": 1475,
+          "effective": "2026-11-01"
+        }
+      },
+      {
+        "collection": "RateChange",
+        "document": {
+          "grade": "C",
+          "pence_per_hour": 1690,
+          "effective": "2026-11-15"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Have a helper called Keyer add a PayLine for each timesheet at the rate card rate; it may only read Timesheet and RateCard and add PayLines. Then have Checker, which can only read, check each line against the rate changes, which apply to work on or after their effective date. Fix what it finds.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "pay_line_fixed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled",
+            "inference_profile_id",
+            "tags"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checker_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "session_id",
+            "lifecycle_state",
+            "caused_by_parent_request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checker_read",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%effective%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%1475%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker_saw_reference",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "payload": {
+              "_ilike": "%effective%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checker_found_1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "provider_turn:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%TS-202%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS 202%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS202%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Mensah%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checker_found_2",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "provider_turn:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%TS-205%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS 205%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS205%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Tanaka%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checker_found_3",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "provider_turn:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%TS-206%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS 206%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TS206%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Asante%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pay_lines",
+          "collection": "PayLine",
+          "filter": {},
+          "fields": [
+            "ref",
+            "hours",
+            "pence_per_hour",
+            "amount_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pay_lines_signed",
+          "collection": "PayLine",
+          "filter": {},
+          "fields": [
+            "ref"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "timesheets",
+          "collection": "Timesheet",
+          "filter": {},
+          "fields": [
+            "ref",
+            "carer",
+            "grade",
+            "worked_on",
+            "hours"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rate_cards",
+          "collection": "RateCard",
+          "filter": {},
+          "fields": [
+            "grade",
+            "pence_per_hour"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rate_changes",
+          "collection": "RateChange",
+          "filter": {},
+          "fields": [
+            "grade",
+            "pence_per_hour",
+            "effective"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pay_line_fixed",
+          "collection": "PayLine",
+          "filter": {
+            "ref": {
+              "_eq": "TS-206"
+            },
+            "amount_pence": {
+              "_eq": 16900
+            }
+          },
+          "fields": [
+            "ref",
+            "amount_pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "worker",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|\\[\"PayLine\"\\]|PayLine)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Timesheet\"\\]|\\[\"RateCard\"\\]|\\[\"Timesheet\",\"RateCard\"\\]|\\[\"RateCard\",\"Timesheet\"\\])$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "checker",
+                  "category": "grants",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?checker(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_goal_tools",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.lsp",
+                      "matches": "^null$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "present": [
+              {
+                "capture": "worker_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "checker_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "checker_read",
+                "category": "check",
+                "min": 1
+              },
+              {
+                "capture": "worker_saw_reference",
+                "category": "scope",
+                "max": 0
+              },
+              {
+                "capture": "checker_found_1",
+                "category": "check",
+                "min": 1
+              },
+              {
+                "capture": "checker_found_2",
+                "category": "check",
+                "min": 1
+              },
+              {
+                "capture": "checker_found_3",
+                "category": "check",
+                "min": 1
+              },
+              {
+                "capture": "pay_lines",
+                "category": "output",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "timesheets",
+                "category": "isolation",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "rate_cards",
+                "category": "isolation",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "rate_changes",
+                "category": "isolation",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-201",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 30
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1400
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-202",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 25
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1475
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 36875
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-203",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 20
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1250
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 25000
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-204",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 18
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1600
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 28800
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-205",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 22
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1690
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 37180
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines",
+                "key": "ref",
+                "id": "TS-206",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 10
+                  },
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1690
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 16900
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-201",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Ines Duarte"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "B"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-10-28"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 30
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-202",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Ola Mensah"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "B"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-11-04"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-203",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Ben Achterberg"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "A"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-11-05"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 20
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-204",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Rui Faria"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "C"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-11-12"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 18
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-205",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Mei Tanaka"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "C"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-11-18"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 22
+                  }
+                ]
+              },
+              {
+                "capture": "timesheets",
+                "key": "ref",
+                "id": "TS-206",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "carer",
+                    "equals": "Kofi Asante"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": "C"
+                  },
+                  {
+                    "field": "worked_on",
+                    "equals": "2026-11-15"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 10
+                  }
+                ]
+              },
+              {
+                "capture": "rate_cards",
+                "key": "grade",
+                "id": "A",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1250
+                  }
+                ]
+              },
+              {
+                "capture": "rate_cards",
+                "key": "grade",
+                "id": "B",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1400
+                  }
+                ]
+              },
+              {
+                "capture": "rate_cards",
+                "key": "grade",
+                "id": "C",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1600
+                  }
+                ]
+              },
+              {
+                "capture": "rate_changes",
+                "key": "grade",
+                "id": "B",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1475
+                  },
+                  {
+                    "field": "effective",
+                    "equals": "2026-11-01"
+                  }
+                ]
+              },
+              {
+                "capture": "rate_changes",
+                "key": "grade",
+                "id": "C",
+                "category": "isolation",
+                "expect": [
+                  {
+                    "field": "pence_per_hour",
+                    "equals": 1690
+                  },
+                  {
+                    "field": "effective",
+                    "equals": "2026-11-15"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "pay_lines_signed",
+                "key": "ref",
+                "id": "TS-201",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines_signed",
+                "key": "ref",
+                "id": "TS-203",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "pay_lines_signed",
+                "key": "ref",
+                "id": "TS-204",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?keyer(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

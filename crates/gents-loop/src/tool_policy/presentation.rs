@@ -36,7 +36,7 @@ pub fn admit(
 
 /// Lean `ToolPresentation.isGateway`.
 pub fn is_gateway(name: &str) -> bool {
-    matches!(name, "script" | "config" | "load_skill" | "spawn_process")
+    matches!(name, "script" | "config" | "load_skill" | "process")
 }
 
 /// Lean `ToolPresentation.effectiveHidden`.

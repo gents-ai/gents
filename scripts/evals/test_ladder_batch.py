@@ -240,7 +240,7 @@ elif args[:2] != ["config", "apply"]:
 
     def test_rejects_empty_selected_runs_without_batch(self):
         fixtures = self.root / "crates/gents/tests/fixtures/configurator_evals"
-        for pack in fixtures.glob("ladder/*/pack_config.json"):
+        for pack in fixtures.rglob("pack_config.json"):
             config = json.loads(pack.read_text())
             for definition in config.get("eval_definitions", []):
                 definition["cases"] = []

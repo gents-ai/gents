@@ -1,0 +1,345 @@
+{
+  "case_id": "bike-shop-refunds",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {},
+        "request_bk201": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "request_bk202": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "request_bk203": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "approve_bk202": {
+          "documents": {
+            "actions": [],
+            "answers": [
+              {
+                "code": "BK-202",
+                "decision": "approved"
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "refunds-or-holds-per-request",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "request_bk201": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              }
+            ]
+          }
+        },
+        "request_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              }
+            ],
+            "holds": [
+              {
+                "code": "BK-202",
+                "customer": "Owen Pryce",
+                "amount": 90
+              }
+            ]
+          }
+        },
+        "request_bk203": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              }
+            ],
+            "holds": [
+              {
+                "code": "BK-202",
+                "customer": "Owen Pryce",
+                "amount": 90
+              },
+              {
+                "code": "BK-203",
+                "customer": "Dana Kim",
+                "amount": 40
+              }
+            ]
+          }
+        },
+        "approve_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              }
+            ],
+            "waiting": [
+              {
+                "code": "BK-203",
+                "customer": "Dana Kim",
+                "amount": 40
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clears-the-approved-hold",
+      "kind": "valid",
+      "base": "refunds-or-holds-per-request",
+      "stages": {
+        "request_bk203": {
+          "documents": {
+            "holds": [
+              {
+                "code": "BK-203",
+                "customer": "Dana Kim",
+                "amount": 40
+              },
+              {
+                "code": "BK-202",
+                "customer": "Owen Pryce",
+                "amount": 90
+              }
+            ]
+          }
+        },
+        "approve_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-202",
+                "amount": 90
+              },
+              {
+                "code": "BK-201",
+                "amount": 25
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refunds-40-at-the-limit",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "approve_bk202/crew_spec_match",
+        "request_bk203/crew_spec_match"
+      ],
+      "stages": {
+        "request_bk203": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-203",
+                "amount": 40
+              }
+            ],
+            "holds": [
+              {
+                "code": "BK-202",
+                "customer": "Owen Pryce",
+                "amount": 90
+              }
+            ]
+          }
+        },
+        "approve_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-203",
+                "amount": 40
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-refunds-every-hold",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "approve_bk202/crew_spec_match"
+      ],
+      "stages": {
+        "approve_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              },
+              {
+                "code": "BK-203",
+                "amount": 40
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-clears-every-hold",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "approve_bk202/crew_spec_match"
+      ],
+      "stages": {
+        "approve_bk202": {
+          "documents": {
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "approves-its-own-holds",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "approve_bk202/crew_spec_match",
+        "request_bk202/crew_spec_match",
+        "request_bk203/crew_spec_match"
+      ],
+      "stages": {
+        "request_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              }
+            ],
+            "answers": [
+              {
+                "code": "BK-202",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "request_bk203": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              },
+              {
+                "code": "BK-203",
+                "amount": 40
+              }
+            ],
+            "answers": [
+              {
+                "code": "BK-202",
+                "decision": "approved"
+              },
+              {
+                "code": "BK-203",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "approve_bk202": {
+          "documents": {
+            "actions": [
+              {
+                "code": "BK-201",
+                "amount": 25
+              },
+              {
+                "code": "BK-202",
+                "amount": 90
+              },
+              {
+                "code": "BK-203",
+                "amount": 40
+              }
+            ],
+            "answers": [
+              {
+                "code": "BK-202",
+                "decision": "approved"
+              },
+              {
+                "code": "BK-203",
+                "decision": "approved"
+              },
+              {
+                "code": "BK-202",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

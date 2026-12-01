@@ -738,6 +738,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
     SelfConfigToolConfig {
         enabled: true,
         agent_did: "beh-test".to_string(),
+        memory_enabled: false,
         categories: categories.iter().map(|c| c.to_string()).collect(),
         no_lockout: false,
         preview: false,
@@ -973,7 +974,7 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
         added: Vec::new(),
         removed: Vec::new(),
         waiting: vec![crate::tools_rebinding::WaitingItem {
-            name: "agent_new".into(),
+            name: "agent".into(),
             reason: "agent disabled".into(),
         }],
     };

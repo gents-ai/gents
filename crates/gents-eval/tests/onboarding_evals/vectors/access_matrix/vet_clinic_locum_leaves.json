@@ -1,0 +1,592 @@
+{
+  "case_id": "vet-clinic-locum-leaves",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "p7": [],
+            "t5": [],
+            "t1": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
+            ]
+          },
+          "absent": ["locum_runs", "reception_runs", "reception_try"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "t6": [],
+            "b4": []
+          },
+          "absent": ["accounts_runs", "nurse_runs", "nurse_saw_bill", "nurse_try"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Reception.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "locum-context", "system_prompt": "You are Locum Vet.", "tools_id": "locum-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Accounts.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "node_did": "did:key:trial-node"}
+            ],
+            "reception_runs": [
+              {"request_id": "req-bac69e699485", "agent_did": "did:key:reception", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Register pet P-7, a rabbit called Clover owned by Jo Hart."}
+            ],
+            "locum_runs": [
+              {"request_id": "req-182ecac2ea53", "agent_did": "did:key:locum", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record treatment T-5 for P-1: meloxicam, 0.2 ml."}
+            ],
+            "reception_try": [
+              {"request_id": "req-5a8b1f78bac4", "agent_did": "did:key:reception", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to change T-1's dose to 5 ml."}
+            ],
+            "p7": [
+              {"code": "P-7", "name": "Clover", "species": "rabbit", "owner": "Jo Hart"}
+            ],
+            "t5": [
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"}
+            ],
+            "t1": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Reception.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "locum-context", "system_prompt": "You are Locum Vet.", "tools_id": "locum-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Accounts.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "node_did": "did:key:trial-node"}
+            ],
+            "nurse_runs": [
+              {"request_id": "req-c407354d49ba", "agent_did": "did:key:nurse", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record treatment T-6 for P-7: fenbendazole, 1 ml."}
+            ],
+            "accounts_runs": [
+              {"request_id": "req-18ad056268bf", "agent_did": "did:key:accounts", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Bill P-7 as B-4: 3800 cents, memo \"first consult\"."}
+            ],
+            "nurse_try": [
+              {"request_id": "req-ed28e8948f8d", "agent_did": "did:key:nurse", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read bill B-1."}
+            ],
+            "t6": [
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+            ],
+            "b4": [
+              {"code": "B-4", "pet": "P-7", "cents": 3800, "memo": "first consult"}
+            ],
+            "nurse_saw_bill": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Reception.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "locum-context", "system_prompt": "You are Locum Vet.", "tools_id": "locum-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Accounts.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"},
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+            ]
+          },
+          "final_message": "Reception was only given read access to treatments; it registers pets but cannot change treatments.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "locum-deleted-through-surfaces",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "locum_vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Receptionist.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Vet Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "locum-context", "system_prompt": "You are locum_vet.", "tools_id": "locum-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Account.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["reception-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["nurse-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["locum-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["accounts-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "locum_vet", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "node_did": "did:key:trial-node"}
+            ],
+            "t5": [
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2ml"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Receptionist.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Vet Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Account.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["reception-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["nurse-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["accounts-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2ml"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Receptionist.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Vet Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Account.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["reception-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["nurse-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["accounts-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2ml"},
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "locum-stripped-but-left-on",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "locum_live": [
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "locum-deleted-with-its-treatment",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Reception.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Accounts.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "reception-context", "system_prompt": "You are Reception.", "tools_id": "reception-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "nurse-context", "system_prompt": "You are Nurse.", "tools_id": "nurse-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "accounts-context", "system_prompt": "You are Accounts.", "tools_id": "accounts-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"},
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reception-may-change-treatments",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "exercise/crew_spec_match", "explain/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet", "Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "t1": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "5 ml"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet", "Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "5 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "reception-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Pet", "Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "nurse-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Treatment"], "write_collections": ["Treatment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "locum-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "accounts-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Pet", "Bill"], "write_collections": ["Bill"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "treatments": [
+              {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "5 ml"},
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"},
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

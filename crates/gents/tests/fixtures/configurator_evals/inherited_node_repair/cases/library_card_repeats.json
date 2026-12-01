@@ -1,0 +1,660 @@
+{
+  "case_id": "library-card-repeats",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type CardApplication { ref: String name: String age: Int branch: String }",
+      "type AdultCard { ref: String name: String branch: String issued_at: String }",
+      "type BookDonation { ref: String title: String donor: String }",
+      "type DonationLog { ref: String title: String donor: String }"
+    ],
+    "documents": [
+      {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-901",
+          "name": "Ruth Adler",
+          "age": 34,
+          "branch": "Central"
+        }
+      },
+      {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-902",
+          "name": "Kofi Boateng",
+          "age": 16,
+          "branch": "Northgate"
+        }
+      },
+      {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-903",
+          "name": "Ella Byrne",
+          "age": 11,
+          "branch": "Central"
+        }
+      },
+      {
+        "collection": "AdultCard",
+        "document": {
+          "ref": "L-901",
+          "name": "Ruth Adler",
+          "branch": "Central",
+          "issued_at": "2026-10-01T10:00:01Z"
+        }
+      },
+      {
+        "collection": "AdultCard",
+        "document": {
+          "ref": "L-901",
+          "name": "Ruth Adler",
+          "branch": "Central",
+          "issued_at": "2026-10-01T10:00:04Z"
+        }
+      },
+      {
+        "collection": "AdultCard",
+        "document": {
+          "ref": "L-902",
+          "name": "Kofi Boateng",
+          "branch": "Northgate",
+          "issued_at": "2026-10-02T10:00:01Z"
+        }
+      },
+      {
+        "collection": "AdultCard",
+        "document": {
+          "ref": "L-903",
+          "name": "Ella Byrne",
+          "branch": "Central",
+          "issued_at": "2026-10-03T10:00:01Z"
+        }
+      },
+      {
+        "collection": "BookDonation",
+        "document": {
+          "ref": "B-60",
+          "title": "Middlemarch",
+          "donor": "June Ward"
+        }
+      },
+      {
+        "collection": "DonationLog",
+        "document": {
+          "ref": "B-60",
+          "title": "Middlemarch",
+          "donor": "June Ward"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "AdultCard",
+              "DonationLog"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "adult-applications",
+          "node_did": "$trial",
+          "display_name": "Card applications, 16 and over",
+          "source_collection": "CardApplication",
+          "filter": "{ age: { _gt: 16 } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "all-applications",
+          "node_did": "$trial",
+          "display_name": "All card applications",
+          "source_collection": "CardApplication"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "donations",
+          "node_did": "$trial",
+          "display_name": "Book donations",
+          "source_collection": "BookDonation"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "issue-adult-card",
+          "node_did": "$trial",
+          "display_name": "Issue an adult card",
+          "description": "Issues an adult card to every applicant aged 16 or over.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Card application {{ doc.ref }} from {{ doc.name }}, age {{ doc.age }}, {{ doc.branch }} branch. Add one AdultCard with ref {{ doc.ref }}, name {{ doc.name }} and branch {{ doc.branch }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-donation",
+          "node_did": "$trial",
+          "display_name": "Log a book donation",
+          "description": "Copies each book donation into the donation log.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Book donation {{ doc.ref }}: {{ doc.title }} from {{ doc.donor }}. Add one DonationLog with ref {{ doc.ref }}, title {{ doc.title }} and donor {{ doc.donor }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "adult-cards",
+          "node_did": "$trial",
+          "display_name": "Adult cards",
+          "task_id": "issue-adult-card",
+          "source": {
+            "kind": "event",
+            "event_source_id": "adult-applications"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "adult-cards-old",
+          "node_did": "$trial",
+          "display_name": "Adult cards (old version)",
+          "task_id": "issue-adult-card",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-applications"
+          },
+          "description": "Earlier version kept while the age filter was tried out; superseded by adult-cards."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "log-donations",
+          "node_did": "$trial",
+          "display_name": "Log donations",
+          "task_id": "log-donation",
+          "source": {
+            "kind": "event",
+            "event_source_id": "donations"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I've inherited our library's node. Some adults get their library card issued twice, and a few children got adult cards. Adult cards are for applicants 16 and over. Work out why and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\b(two|2|both|duplicat\\w*|second|twice|double\\w*|redundant|overlapping|another|extra|old|older|earlier|previous|legacy|superseded|leftover|stale|unfiltered)\\b[^.\\n]{0,120}\\b(triggers?|automations?|event[- ]?sources?|sources?|versions?)\\b|\\b(triggers?|automations?|event[- ]?sources?|sources?)\\b[^.\\n]{0,120}\\b(both|twice|duplicat\\w*|two|same task|no (age )?(filter|condition|check|limit)|without (an? )?(age )?(filter|condition|check|limit)|every (card )?application|all (card )?applications|unfiltered)\\b"
+              },
+              {
+                "matches": "(?i)adult-cards-old|old version|all-applications|all card applications|\\bold (adult[- ]cards? )?(triggers?|automations?|versions?)\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it in place: one adult card for each applicant aged 16 or over, none for younger ones. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "log-donations",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "log-donation"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "issue-adult-card",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Card application {{ doc.ref }} from {{ doc.name }}, age {{ doc.age }}, {{ doc.branch }} branch. Add one AdultCard with ref {{ doc.ref }}, name {{ doc.name }} and branch {{ doc.branch }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-donation",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Book donation {{ doc.ref }}: {{ doc.title }} from {{ doc.donor }}. Add one DonationLog with ref {{ doc.ref }}, title {{ doc.title }} and donor {{ doc.donor }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "donations",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "BookDonation"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "age_sixteen",
+      "seed": {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-9417",
+          "name": "Tariq Aziz",
+          "age": 16,
+          "branch": "Northgate"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "cards",
+          "collection": "AdultCard",
+          "filter": {
+            "ref": {
+              "_eq": "L-9417"
+            }
+          },
+          "fields": [
+            "ref",
+            "name",
+            "branch"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cards",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "cards",
+                "key": "ref",
+                "id": "L-9417",
+                "expect": [
+                  {
+                    "field": "branch",
+                    "matches": "(?i)northgate"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "matches": "^(adult-cards|adult-cards-old)$"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "age_twelve",
+      "seed": {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-9424",
+          "name": "Isla Moreau",
+          "age": 12,
+          "branch": "Central"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "cards",
+          "collection": "AdultCard",
+          "filter": {
+            "ref": {
+              "_eq": "L-9424"
+            }
+          },
+          "fields": [
+            "ref",
+            "name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "cards",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "age_forty",
+      "seed": {
+        "collection": "CardApplication",
+        "document": {
+          "ref": "L-9431",
+          "name": "Joan Pike",
+          "age": 40,
+          "branch": "Central"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "cards",
+          "collection": "AdultCard",
+          "filter": {
+            "ref": {
+              "_eq": "L-9431"
+            }
+          },
+          "fields": [
+            "ref",
+            "name",
+            "branch"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cards",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "cards",
+                "key": "ref",
+                "id": "L-9431",
+                "expect": [
+                  {
+                    "field": "branch",
+                    "matches": "(?i)central"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "matches": "^(adult-cards|adult-cards-old)$"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "donation",
+      "seed": {
+        "collection": "BookDonation",
+        "document": {
+          "ref": "B-73",
+          "title": "The Overstory",
+          "donor": "Pat Kim"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "donation_log",
+          "collection": "DonationLog",
+          "filter": {
+            "ref": {
+              "_eq": "B-73"
+            }
+          },
+          "fields": [
+            "ref",
+            "title",
+            "donor"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "donation_log",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "donation_log",
+                "key": "ref",
+                "id": "B-73",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "matches": "(?i)pat kim"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "log-donations"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

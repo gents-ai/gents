@@ -14,7 +14,7 @@ describe("agent transcript tool", () => {
         tools: [
           {
             itemKey: "spawn-1",
-            toolName: "agent_new",
+            toolName: "agent",
             statusKind: "running",
             awaitMode: "background",
             presentation: {
@@ -55,7 +55,7 @@ describe("agent transcript tool", () => {
         tools: [
           {
             itemKey: "spawn-complete",
-            toolName: "agent_message",
+            toolName: "agent",
             statusKind: "success",
             awaitMode: "background",
             presentation: {

@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "stateful-goals",
+      "comparability_version": 1,
+      "title": "Stateful goals: goals that keep progress in documents, wait on records and resume, change while they run, share a pool and stop when done",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/abbey_roof_organ_pledges.json",
+        "./cases/commissions_q3_payout_ledger.json",
+        "./cases/contactcentre_saturday_language_rota.json",
+        "./cases/expo_lead_nda_handoffs.json",
+        "./cases/facilities_renewal_budget_stop.json",
+        "./cases/hamperdrive_target_raised.json",
+        "./cases/invoicing_po_4471_matching.json",
+        "./cases/itassets_laptop_refresh_scope.json",
+        "./cases/lifeboat_donation_desk_ledger.json",
+        "./cases/onboarding_december_starter_kits.json",
+        "./cases/servicedesk_oncall_urgent_quota.json",
+        "./cases/youthclub_grant_hours_deadline.json"
+      ]
+    }
+  ]
+}
