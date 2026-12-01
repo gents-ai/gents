@@ -119,25 +119,6 @@ fn generated_goal_transition_cases_fence_runtime_state_machine() {
 }
 
 #[test]
-fn generated_goal_message_resume_cases_fence_message_resume() {
-    gents_lean_vocab::families::contracts_goal_message_resume::replay::<GoalStatus>(|case| {
-        let pre = GoalState {
-            status: case.status,
-            wrapup_requested: case.wrapup_requested,
-            wrapup_completed: case.wrapup_completed,
-        };
-        let resumed = pre.resume_on_message();
-        let post = resumed.unwrap_or(pre);
-        gents_lean_vocab::families::contracts_goal_message_resume::GoalMessageResumeOutput {
-            resumed: resumed.is_some(),
-            status: post.status,
-            wrapup_requested: post.wrapup_requested,
-            wrapup_completed: post.wrapup_completed,
-        }
-    });
-}
-
-#[test]
 fn generated_goal_budget_cases_fence_budget_reached() {
     gents_lean_vocab::families::contracts_goal_budget::replay(|case| {
         let budget = case

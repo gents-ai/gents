@@ -822,7 +822,19 @@ impl ResumeOnMessage {
         let Some((goal, row)) = canonical_goal(&event.request.session_id, sessions, goals)? else {
             return Ok(Vec::new());
         };
-        let Some(post) = goal.state().and_then(GoalState::resume_on_message) else {
+        let doc_id = Some(event.request.doc_id.as_str()).filter(|id| !id.is_empty());
+        let belongs = event.request.node_did == goal.node_did
+            && event.request.session_id == goal.session_id
+            && request_assignment::request_matches_assignment(
+                &goal.goal_id,
+                goal.assignment_root_request_doc_id.as_deref(),
+                doc_id,
+                event.request.input.goal_assignment.as_ref(),
+            );
+        let Some(post) = goal
+            .state()
+            .and_then(|state| state.resume_on_message(belongs))
+        else {
             return Ok(Vec::new());
         };
         let now = DateTime::parse_from_rfc3339(&event.at)
@@ -1025,5 +1037,7 @@ pub fn register(registry: &mut Registry) {
 mod goal_assignment_wakes_tests;
 #[cfg(test)]
 mod halt_conformance;
+#[cfg(test)]
+mod message_resume_conformance;
 #[cfg(test)]
 mod resume_conformance;

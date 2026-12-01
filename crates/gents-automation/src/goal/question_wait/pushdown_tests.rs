@@ -77,6 +77,9 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
     for fault in [
         "none",
         "created-in-turn",
+        "bound-followup",
+        "untagged-followup",
+        "unbound-goal",
         "wrong-physical-reference",
         "foreign-row",
         "old-assignment",
@@ -91,6 +94,7 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
         let mut observation = observed.clone();
         let mut latest = latest.clone();
         let mut requests = vec![root.clone()];
+        let mut item = item.clone();
         match fault {
             "created-in-turn" | "wrong-physical-reference" => {
                 let mut signed = request.clone();
@@ -110,6 +114,44 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
                 row["admission_signature"] =
                     json!(bs58::encode(signed.admission.signature).into_string());
                 requests[0] = serde_json::from_value(row).unwrap();
+            }
+            "bound-followup" | "untagged-followup" => {
+                let mut followup = AgentRequestCreate::base(
+                    RequestPurpose::Normal,
+                    "followup-request",
+                    RequestScope::new(did, did, "agent", "chat"),
+                    "Follow up on the goal",
+                    "interactive",
+                    "2026-10-21T00:01:00Z",
+                    AgentRequestAdmissionRecord::local_self(did),
+                );
+                followup.input.goal_assignment =
+                    (fault == "bound-followup").then(|| GoalAssignmentInput {
+                        goal_id: "goal".into(),
+                        root_request_doc_id: Some("physical-root".into()),
+                    });
+                followup.admission.signature =
+                    identity.sign(&followup.signing_payload()).await.unwrap();
+                let mut row = serde_json::to_value(&followup).unwrap();
+                row.as_object_mut().unwrap().remove("admission");
+                row["_docID"] = json!("physical-followup");
+                row["admission_kind"] = json!(followup.admission.kind.as_str());
+                row["admission_signer_did"] = json!(followup.admission.signer_did);
+                row["admission_signature"] =
+                    json!(bs58::encode(&followup.admission.signature).into_string());
+                row["lifecycle_state"] = json!("completed");
+                let followup_row: AgentRequestRow = serde_json::from_value(row).unwrap();
+                requests.push(followup_row);
+                latest.request_doc_id = "physical-followup".into();
+                latest.request_id = "followup-request".into();
+                item.request_id = Some("followup-request".into());
+            }
+            "unbound-goal" => {
+                observation
+                    .goal
+                    .as_mut()
+                    .unwrap()
+                    .assignment_root_request_doc_id = None;
             }
             "foreign-row" => {
                 let mut foreign = root.clone();
@@ -149,7 +191,10 @@ async fn question_wait_requires_the_authenticated_current_goal_assignment() {
         );
         assert_eq!(
             actual,
-            if matches!(fault, "none" | "foreign-row" | "created-in-turn") {
+            if matches!(
+                fault,
+                "none" | "foreign-row" | "created-in-turn" | "bound-followup"
+            ) {
                 vec!["question".to_string()]
             } else {
                 Vec::new()

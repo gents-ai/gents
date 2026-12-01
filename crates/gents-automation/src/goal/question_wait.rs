@@ -43,8 +43,8 @@ pub fn awaiting_goal_question_ids(
     ) else {
         return Vec::new();
     };
-    if members.entry.doc_id.is_none()
-        || members.entry.doc_id != goal.assignment_root_request_doc_id
+    if goal.assignment_root_request_doc_id.is_none()
+        || members.entry.doc_id.is_none()
         || !super::request_assignment::entry_matches_assignment(
             &goal.snapshot.goal_id,
             goal.assignment_root_request_doc_id.as_deref(),

@@ -38,21 +38,32 @@ pub(super) fn entry_matches_assignment(
     root_request_doc_id: Option<&str>,
     entry: &AgentRequestRow,
 ) -> bool {
-    let reference = entry
-        .input
-        .as_ref()
-        .and_then(|input| input.goal_assignment.as_ref());
+    request_matches_assignment(
+        goal_id,
+        root_request_doc_id,
+        entry.doc_id.as_deref(),
+        entry
+            .input
+            .as_ref()
+            .and_then(|input| input.goal_assignment.as_ref()),
+    )
+}
+
+/// Lean `RequestAssignment.belongs` for an already-authenticated request in
+/// the Goal's node and session scope.
+pub(super) fn request_matches_assignment(
+    goal_id: &str,
+    root_request_doc_id: Option<&str>,
+    doc_id: Option<&str>,
+    reference: Option<&gents_protocol::request_input::GoalAssignmentInput>,
+) -> bool {
     match (root_request_doc_id, reference) {
         (None, None) => true,
         (None, Some(_)) => false,
-        (Some(root), None) => entry.doc_id.as_deref() == Some(root),
+        (Some(root), None) => doc_id == Some(root),
         (Some(root), Some(reference)) => {
             reference.goal_id == goal_id
-                && reference
-                    .root_request_doc_id
-                    .as_deref()
-                    .or(entry.doc_id.as_deref())
-                    == Some(root)
+                && reference.root_request_doc_id.as_deref().or(doc_id) == Some(root)
         }
     }
 }

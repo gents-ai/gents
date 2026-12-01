@@ -188,15 +188,22 @@ async fn a_reworded_blocked_report_pauses_the_goal_and_the_users_message_resumes
     assert_eq!(continuations.len(), 1, "one report stops continuation");
     assert_eq!(backend.observed_requests(MARKER), 2);
 
-    submit_user_request(
-        actors.node_did(),
-        &actors.fixture,
-        &session,
-        "goal-reworded-block-answer",
-        "The manifest is on its way.",
-        QueueDelivery::Queue,
+    wait_for_observed_goal_root(&actors, &session).await;
+    gents::operations::request::send(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        gents_protocol::operations::request::MessageSendInput {
+            node_did: actors.node_did().into(),
+            session_id: Some(session.clone()),
+            agent_did: Some(actors.agent_did().into()),
+            request_id: Some("goal-reworded-block-answer".into()),
+            content: "The manifest is on its way.".into(),
+            delivery: gents_protocol::operations::request::DeliveryChoice::Queue,
+            ..Default::default()
+        },
     )
-    .await;
+    .await
+    .unwrap();
     let (goal, continuations) = goal_when(&actors, &session, |goal, requests| {
         goal["status"] == "blocked"
             && goal["blocked_reason"] == "Still waiting on a manifest from you."
@@ -551,5 +558,405 @@ async fn the_working_agent_cannot_loosen_its_goal_policy() {
         .is_ok();
         case.check(allowed);
     }
+    runtime.shutdown().await;
+}
+
+async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) -> String {
+    let mut changes = actors
+        .fixture
+        .access
+        .subscribe_changes("GoalObservation")
+        .await;
+    let mut last_answer = String::new();
+    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    loop {
+        let state = gents_automation::goal::load_client_session_goal_observation_state(
+            &actors.fixture.access,
+            &actors.fixture.user,
+            actors.node_did(),
+            session,
+        )
+        .await
+        .unwrap();
+        if let gents_automation::goal::SessionGoalObservationState::Observed(observation) = &state {
+            if let Some(root) = observation
+                .goal
+                .as_ref()
+                .and_then(|goal| goal.assignment_root_request_doc_id.as_ref())
+            {
+                return root.clone();
+            }
+        }
+        let rendered = format!("{state:?}");
+        if rendered != last_answer {
+            last_answer = rendered;
+            deadline = tokio::time::Instant::now() + STALL_CEILING;
+        }
+        if tokio::time::timeout_at(deadline, changes.recv())
+            .await
+            .is_err()
+        {
+            panic!(
+                "wait_for_observed_goal_root: GoalObservation showed no bound goal for {STALL_CEILING:?}; last: {last_answer}"
+            );
+        }
+    }
+}
+
+/// Reproduces the `stateful-goals.onboarding-december-starter-kits` deadlock:
+/// Request #1 creates a Goal, marks it `blocked`, and files an open required
+/// `mailbox ask` question. An untagged follow-up without `goal_assignment` must
+/// not flip the bound Goal to `active`, while the user's real `request::send`
+/// reply carries `goal_assignment` (from the synchronously projected
+/// `GoalObservation`), resumes the Goal `blocked -> active`, and completes it
+/// in the same turn without deadlocking.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_and_completes_without_deadlock(
+) {
+    use gents_documents::mailbox_write_decl::{
+        canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
+    };
+    use gents_documents::{
+        BuiltInTools, DatastoreToolSurfaceDocument, DatastoreTools, SurfaceToolDecl, Tools,
+    };
+    use gents_protocol::mailbox_question::{
+        MailboxQuestion, MailboxQuestionOption, MAILBOX_QUESTION_VERSION,
+    };
+    use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
+    use gents_store::collection::Collection;
+
+    const OPENING_MARKER: &str = "provision-december-starter-kits";
+    const UNTAGGED_MARKER: &str = "untagged-side-question";
+    const ANSWER_MARKER: &str = "confirm-mia-contractor-kit";
+
+    let question = MailboxQuestion {
+        version: MAILBOX_QUESTION_VERSION,
+        prompt: "Should Mia receive the contractor starter kit?".into(),
+        options: ["yes", "no"]
+            .map(|id| MailboxQuestionOption {
+                id: id.into(),
+                label: id.into(),
+                description: None,
+                prompt: None,
+            })
+            .to_vec(),
+        multi_select: false,
+        allow_free_text: true,
+        optional: None,
+        recommended_order: None,
+    };
+    let plans = vec![
+        StreamPlan::current_authored_user(
+            OPENING_MARKER,
+            vec![
+                StreamResponse::streams(
+                    OPENING_MARKER,
+                    vec![StreamChunk::tool_call(
+                        "goal-create-1",
+                        "goal",
+                        serde_json::json!({
+                            "argv": ["create"],
+                            "options": {
+                                "objective": "Provision December starter kits",
+                                "token_budget": 1_000_000
+                            }
+                        })
+                        .to_string(),
+                    )],
+                ),
+                StreamResponse::streams(
+                    OPENING_MARKER,
+                    vec![StreamChunk::tool_call(
+                        "goal-block-1",
+                        "goal",
+                        serde_json::json!({
+                            "argv": ["update"],
+                            "options": {
+                                "status": "blocked",
+                                "reason": "Need confirmation on Mia's contractor kit."
+                            }
+                        })
+                        .to_string(),
+                    )],
+                ),
+                StreamResponse::streams(
+                    OPENING_MARKER,
+                    vec![StreamChunk::tool_call(
+                        "mailbox-ask-1",
+                        "mailbox",
+                        serde_json::json!({
+                            "argv": ["ask"],
+                            "options": {
+                                "title": "Confirm Mia's kit",
+                                "question": question
+                            }
+                        })
+                        .to_string(),
+                    )],
+                ),
+                StreamResponse::completes(
+                    OPENING_MARKER,
+                    ["Paused and asked about Mia's contractor kit."],
+                ),
+            ],
+        ),
+        StreamPlan::current_authored_user(
+            UNTAGGED_MARKER,
+            vec![StreamResponse::completes(
+                UNTAGGED_MARKER,
+                ["Acknowledged side question without touching the goal."],
+            )],
+        ),
+        StreamPlan::current_authored_user(
+            ANSWER_MARKER,
+            vec![
+                StreamResponse::streams(
+                    ANSWER_MARKER,
+                    vec![StreamChunk::tool_call(
+                        "goal-get-2",
+                        "goal",
+                        serde_json::json!({"argv": ["get"]}).to_string(),
+                    )],
+                ),
+                StreamResponse::streams(
+                    ANSWER_MARKER,
+                    vec![StreamChunk::tool_call(
+                        "goal-complete-2",
+                        "goal",
+                        serde_json::json!({
+                            "argv": ["update"],
+                            "options": {"status": "complete"}
+                        })
+                        .to_string(),
+                    )],
+                ),
+                StreamResponse::completes(
+                    ANSWER_MARKER,
+                    ["Provisioned Mia's kit and marked the goal complete."],
+                ),
+            ],
+        ),
+    ];
+
+    let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
+    let db = trial_store("goal-resume-mailbox-deadlock").await;
+    let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
+    let mut declaration = canonical_mailbox_write_decl();
+    declaration.notification = Some(MailboxNotificationPolicy {
+        kind: MailboxKind::Ask,
+        action: MailboxAction::StartRequest,
+        ..Default::default()
+    });
+    crate::support::fixtures::configure_agent_tools_as(
+        &actors.fixture.access,
+        actors.node_did(),
+        actors.agent_did(),
+        None,
+        Tools {
+            node_did: actors.node_did().into(),
+            tools_id: "goal-resume-mailbox-tools".into(),
+            built_ins: Some(BuiltInTools {
+                enable_goal_tools: Some(true),
+                enable_goal_creation: Some(true),
+                ..Default::default()
+            }),
+            datastore: Some(DatastoreTools {
+                datastore_tool_surface_ids: Some(vec!["goal-resume-mailbox".into()]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        vec![(
+            Collection::DatastoreToolSurface,
+            serde_json::to_value(DatastoreToolSurfaceDocument {
+                surface_id: "goal-resume-mailbox".into(),
+                node_did: actors.node_did().into(),
+                display_name: None,
+                enabled: true,
+                entries: Some(vec![SurfaceToolDecl::Create(declaration)]),
+                created_at: None,
+                tags: vec![],
+            })
+            .unwrap(),
+        )],
+    )
+    .await;
+
+    let runtime = crate::support::live_inference::boot_live_agent(&db, db.node_identity.clone())
+        .await
+        .unwrap();
+    let session = "goal-resume-mailbox-session";
+
+    // Request #1 creates the Goal, blocks it, and files a required mailbox question.
+    let opening = gents::operations::request::send(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        MessageSendInput {
+            node_did: actors.node_did().into(),
+            session_id: Some(session.into()),
+            agent_did: Some(actors.agent_did().into()),
+            request_id: Some("starter-kits-opening".into()),
+            content: OPENING_MARKER.into(),
+            delivery: DeliveryChoice::Queue,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        wait_for_request_terminal(&actors.fixture.access, &opening.request_id).await,
+        "completed"
+    );
+
+    let goal_query = format!(
+        r#"{{ Goal(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ goal_id status assignment_root_request_doc_id }} }}"#,
+        escape_graphql_string(session)
+    );
+    let goal_data = actors.fixture.access.read_data(&goal_query).await;
+    let goal_row = &goal_data["Goal"][0];
+    let goal_id = goal_row["goal_id"].as_str().unwrap().to_owned();
+    assert_eq!(goal_row["status"], "blocked");
+    assert_eq!(
+        goal_row["assignment_root_request_doc_id"].as_str(),
+        Some(opening.request_doc_id.as_str())
+    );
+
+    // Synchronous GoalObservation projection after `goal create` already carries the bound Goal.
+    let observed = gents_automation::goal::load_client_session_goal_observation_state(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        actors.node_did(),
+        session,
+    )
+    .await
+    .unwrap();
+    let gents_automation::goal::SessionGoalObservationState::Observed(observation) = observed
+    else {
+        panic!("expected synchronously projected GoalObservation, got {observed:?}");
+    };
+    let observed_goal = observation
+        .goal
+        .as_ref()
+        .expect("GoalObservation must include the created Goal");
+    assert_eq!(observed_goal.snapshot.goal_id, goal_id);
+    assert_eq!(
+        observed_goal.assignment_root_request_doc_id.as_deref(),
+        Some(opening.request_doc_id.as_str())
+    );
+
+    let mailbox_items = actors
+        .fixture
+        .access
+        .read_data(&format!(
+            r#"{{ MailboxItem(filter: {{ session_id: {{ _eq: "{}" }}, status: {{ _eq: "open" }} }}) {{ _docID request_id kind }} }}"#,
+            escape_graphql_string(session)
+        ))
+        .await;
+    assert_eq!(
+        mailbox_items["MailboxItem"].as_array().unwrap().len(),
+        1,
+        "expected the open mailbox ask question on Request #1: {mailbox_items}"
+    );
+    assert_eq!(
+        mailbox_items["MailboxItem"][0]["request_id"],
+        opening.request_id
+    );
+
+    // An untagged user message without `goal_assignment` must NOT flip the bound blocked Goal to active.
+    submit_user_request(
+        actors.node_did(),
+        &actors.fixture,
+        session,
+        "starter-kits-untagged",
+        UNTAGGED_MARKER,
+        QueueDelivery::Queue,
+    )
+    .await;
+    assert_eq!(
+        wait_for_request_terminal(&actors.fixture.access, "starter-kits-untagged").await,
+        "completed"
+    );
+    let after_untagged = actors.fixture.access.read_data(&goal_query).await;
+    assert_eq!(
+        after_untagged["Goal"][0]["status"], "blocked",
+        "an untagged message must not resume a bound blocked Goal"
+    );
+
+    // A real `request::send` follow-up binds `goal_assignment`, resumes `blocked -> active`,
+    // sees a writable Goal via `goal get`, and marks it `complete` in the same turn.
+    let answer = gents::operations::request::send(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        MessageSendInput {
+            node_did: actors.node_did().into(),
+            session_id: Some(session.into()),
+            agent_did: Some(actors.agent_did().into()),
+            request_id: Some("starter-kits-answer".into()),
+            content: ANSWER_MARKER.into(),
+            delivery: DeliveryChoice::Queue,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let bound_assignment = answer
+        .input
+        .as_ref()
+        .and_then(|input| input.goal_assignment.as_ref())
+        .expect("request::send must bind input.goal_assignment from GoalObservation");
+    assert_eq!(bound_assignment.goal_id, goal_id);
+    assert_eq!(
+        bound_assignment.root_request_doc_id.as_deref(),
+        Some(opening.request_doc_id.as_str())
+    );
+    assert_eq!(
+        wait_for_request_terminal(&actors.fixture.access, &answer.request_id).await,
+        "completed"
+    );
+
+    let final_goal = actors.fixture.access.read_data(&goal_query).await;
+    assert_eq!(
+        final_goal["Goal"][0]["status"], "complete",
+        "bound user reply must resume the blocked Goal and allow completing it without deadlock"
+    );
+
+    let tool_data = actors
+        .fixture
+        .access
+        .read_data(&format!(
+            r#"{{
+                AgentToolCall(filter: {{ request_id: {{ _eq: "{0}" }} }}) {{ _docID tool_call_id tool_name lifecycle_state }}
+                AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{1}" }} }}) {{ source payload }}
+            }}"#,
+            escape_graphql_string(&answer.request_id),
+            escape_graphql_string(&answer.request_doc_id),
+        ))
+        .await;
+    let calls = tool_data["AgentToolCall"].as_array().unwrap();
+    let segments = tool_data["AgentOutputSegment"].as_array().unwrap();
+    let tool_output = |tool_call_id: &str| -> serde_json::Value {
+        let call = calls
+            .iter()
+            .find(|call| call["tool_call_id"] == tool_call_id)
+            .unwrap_or_else(|| panic!("tool call {tool_call_id} missing: {calls:?}"));
+        assert_eq!(call["lifecycle_state"], "completed", "{call}");
+        let doc_id = call["_docID"].as_str().unwrap();
+        let payload: String = segments
+            .iter()
+            .filter(|segment| segment["source"]["tool_call_doc_id"] == doc_id)
+            .filter_map(|segment| segment["payload"].as_str())
+            .collect();
+        serde_json::from_str(&payload).unwrap_or_else(|error| {
+            panic!("invalid JSON for {tool_call_id} ({payload:?}): {error}")
+        })
+    };
+    let get_result = tool_output("goal-get-2");
+    assert_eq!(get_result["read_only"], false, "{get_result}");
+    assert_eq!(get_result["status"], "active", "{get_result}");
+
+    let complete_result = tool_output("goal-complete-2");
+    assert_eq!(complete_result["accepted"], true, "{complete_result}");
+    assert_eq!(complete_result["status"], "complete", "{complete_result}");
+
     runtime.shutdown().await;
 }

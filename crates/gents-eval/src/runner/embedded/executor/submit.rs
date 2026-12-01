@@ -12,9 +12,10 @@ use super::{Reconciled, POLL};
 use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime, RUNTIME_READY_TIMEOUT};
 use crate::runner::executor::{StageSpec, TrialLocator};
 use crate::OutcomeKind;
-use gents_session::request::lifecycle::{
-    build_signed_client_request, ExecutionOrigin, RequestIdentity, RequestSigner, RequestSpec,
+use gents_automation::goal::{
+    load_client_session_goal_observation_state, SessionGoalObservationState,
 };
+use gents_protocol::operations::request::MessageSendInput;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 
@@ -93,6 +94,46 @@ pub(crate) fn seed_step(observation: &SeedObservation) -> SeedStep {
     }
 }
 
+pub(super) async fn await_session_goal_observation_ready(
+    home: &EmbeddedHome,
+    evaluator_did: &str,
+    locator: &TrialLocator,
+    runtime: &RunningRuntime,
+    deadline: Option<Duration>,
+) -> Result<()> {
+    if runtime.handle.is_finished() {
+        return Ok(());
+    }
+    let identity = home.evaluator(evaluator_did)?;
+    let access = home.client_access(evaluator_did)?;
+    let read = || {
+        load_client_session_goal_observation_state(
+            &access,
+            identity,
+            &locator.trial_node_did,
+            &locator.session_id,
+        )
+    };
+    if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
+        return Ok(());
+    }
+    let mut changes =
+        gents_store::subscription_source::subscribe_collections(&home.node, ["GoalObservation"])?;
+    let timeout_at = tokio::time::Instant::now() + deadline.unwrap_or(RUNTIME_READY_TIMEOUT);
+    loop {
+        if runtime.handle.is_finished() {
+            return Ok(());
+        }
+        if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
+            return Ok(());
+        }
+        match tokio::time::timeout_at(timeout_at, changes.recv()).await {
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return Ok(()),
+        }
+    }
+}
+
 pub(super) async fn submit_stage(
     home: &EmbeddedHome,
     evaluator_did: &str,
@@ -103,28 +144,20 @@ pub(super) async fn submit_stage(
 ) -> Result<()> {
     let identity = home.evaluator(evaluator_did)?;
     let access = home.client_access(evaluator_did)?;
-    let create = build_signed_client_request(
+    gents::operations::request::send(
         &access,
-        RequestSpec::new(
-            gents_protocol::request_admission::RequestPurpose::Normal,
-            RequestIdentity {
-                request_id: request_id.to_string(),
-                node_did: locator.trial_node_did.clone(),
-                requester_did: Some(evaluator_did.to_owned()),
-                agent_did: agent_did.to_string(),
-                session_id: locator.session_id.clone(),
-                content: stage.prompt.clone(),
-                execution_origin: ExecutionOrigin::Interactive,
-                created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            },
-            gents_protocol::request_admission::AgentRequestAdmissionRecord::client(evaluator_did),
-        ),
-        RequestSigner::Identity(identity),
+        identity,
+        MessageSendInput {
+            node_did: locator.trial_node_did.clone(),
+            session_id: Some(locator.session_id.clone()),
+            agent_did: Some(agent_did.to_string()),
+            request_id: Some(request_id.to_string()),
+            content: stage.prompt.clone(),
+            ..Default::default()
+        },
     )
-    .await?;
-    gents_session::request::lifecycle::submit_client_request(&access, &create)
-        .await
-        .context("submitting the evaluator's stage request")?;
+    .await
+    .context("submitting the evaluator's stage request")?;
     Ok(())
 }
 

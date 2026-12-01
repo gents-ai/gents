@@ -218,26 +218,36 @@ theorem resume_after_wrapup_clears_the_latch (state post : State)
     simp [hcompleted]
   · simp at h
 
-/-- A user's message into a blocked Goal's session answers the block: the
-Goal resumes and the message's turn is the Goal's next turn. A user's message
-is a request admitted from a client that nothing caused (no trigger, parent
-request or parent tool call), so an Agent's session message does not resume
-it. A Goal paused
-for any other reason waits for its own resume: a halt's pause for the session
-resume, a budget pause for the budget to be raised or lifted. -/
-def resumeOnMessage (state : State) : Option State :=
-  if state.status = .blocked then step? state .resume else none
+/-- A user's message into a blocked Goal's session answers the block only when
+the message belongs to the Goal's current assignment
+(`GoalAutomation.RequestAssignment.belongs`): an unbound Goal with an untagged
+message, or a bound Goal with a matching signed `goal_assignment` (or the
+opening request itself). When `belongs` holds, the Goal resumes and the
+message's turn is the Goal's next turn; an unassigned or stale-assignment
+message leaves a bound Goal blocked so the Goal does not flip to `active`
+without a writable assignment. A user's message is a request admitted from a
+client that nothing caused (no trigger, parent request or parent tool call), so
+an Agent's session message does not resume it. A Goal paused for any other
+reason waits for its own resume: a halt's pause for the session resume, a
+budget pause for the budget to be raised or lifted. -/
+def resumeOnMessage (state : State) (belongs : Bool) : Option State :=
+  if state.status = .blocked ∧ belongs then step? state .resume else none
 
-theorem message_resumes_only_blocked (state post : State)
-    (h : resumeOnMessage state = some post) : state.status = .blocked := by
+theorem message_resumes_only_blocked (state post : State) (belongs : Bool)
+    (h : resumeOnMessage state belongs = some post) :
+    state.status = .blocked ∧ belongs = true := by
   unfold resumeOnMessage at h
   split at h
   · assumption
   · simp at h
 
 theorem message_resumes_blocked (state : State) (h : state.status = .blocked) :
-    (resumeOnMessage state).isSome := by
+    (resumeOnMessage state true).isSome := by
   simp [resumeOnMessage, step?, h]
+
+theorem non_matching_message_never_resumes (state : State) :
+    resumeOnMessage state false = none := by
+  simp [resumeOnMessage]
 
 inductive RequestTerminal where
   | completed

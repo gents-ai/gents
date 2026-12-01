@@ -24,7 +24,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(Goal): the binding is a filtered update of the Goal on an unset assignment_root_request_doc_id",
     ),
     (
-        "crates/gents-automation/src/goal/observation.rs::project_session_goal::transact_write",
+        "crates/gents-automation/src/goal/observation.rs::project_session_goal_for_agent::transact_idempotent",
         1,
         "UniqueIndex(GoalObservation(session_doc_id)): a session's observation is created only under its unique session document id, otherwise updated by document id",
     ),

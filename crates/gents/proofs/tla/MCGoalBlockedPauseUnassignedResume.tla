@@ -1,0 +1,4 @@
+---- MODULE MCGoalBlockedPauseUnassignedResume ----
+EXTENDS GoalBlockedPause
+
+====
