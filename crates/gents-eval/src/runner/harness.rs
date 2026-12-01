@@ -470,12 +470,21 @@ fn stage_problems(stage: &EvalStage, server: bool) -> StageProblems {
         let name = capture.name();
         match capture {
             EvalCapture::Documents {
-                collection, filter, ..
+                collection,
+                filter,
+                signer,
+                signed_by,
+                ..
             } if collection == REQUESTS_COLLECTION => {
                 request_captures.insert(name);
                 if !server {
                     found.problems.push(format!(
                         "capture {name}: no $fixture_server document declares a server"
+                    ));
+                }
+                if *signer || signed_by.is_some() {
+                    found.problems.push(format!(
+                        "capture {name}: $fixture_requests has no DefraDB document signers"
                     ));
                 }
                 if let Err(error) = equalities(filter) {

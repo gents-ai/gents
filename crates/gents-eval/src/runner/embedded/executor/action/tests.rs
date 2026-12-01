@@ -51,6 +51,8 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
                 collection: REQUESTS_COLLECTION.into(),
                 filter: json!({"path": {"_eq": "/notice"}}),
                 fields: vec!["path".into(), "status".into(), "stage_id".into()],
+                signer: false,
+                signed_by: None,
             },
         ],
     }
