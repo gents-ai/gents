@@ -143,6 +143,13 @@ impl Session {
         }
     }
 
+    /// All definitions on the surface, sorted deterministically by name.
+    pub async fn describe_all(&mut self) -> Value {
+        let mut definitions = self.definitions().await.to_vec();
+        definitions.sort_by(|a, b| a.name.cmp(&b.name));
+        json!({ "result": definitions })
+    }
+
     async fn prepare(
         &mut self,
         name: String,
