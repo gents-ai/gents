@@ -29,9 +29,11 @@ end Identity.EnrollmentGrant
 
 namespace SchemaInstall
 
-deriving instance Lean.ToJson for Live, Decision
+deriving instance Lean.ToJson for Live, Decision, ConstraintMismatch, MismatchKind,
+  InstallRefusalGuidance
 
-attribute [conformance_function] decide requestAdmitted
+attribute [conformance_function] decide requestAdmitted classifyConstraintMismatch
+  constraintMismatchPatchable mismatchGuidance
 
 end SchemaInstall
 

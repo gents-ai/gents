@@ -2,13 +2,14 @@ import Proofs.Shared.Basic
 import Lean
 
 /-!
-# Consolidated `agent` and `process` command verb classification
+# Consolidated `agent`, `process`, and `db` command verb classification
 
 The `agent` tool consolidates session delegation (`new`, `message`) with
 read/control verbs (`list`, `sessions`, `read`, `interrupt`, `stop`, `resume`,
 `help`). The `process` tool consolidates background spawning (`spawn`) with
 bounded waiting (`wait`), inspection (`list`, `read`), cancellation (`cancel`),
-and `help`.
+and `help`. The `db` tool consolidates DefraDB `schema`, `query`, `mutate`,
+`p2p`, and `help`.
 
 Every downstream boundary (session-message background admission, `agent new`
 creation receipts, spawned-background parent verification, Goal wait
@@ -153,5 +154,106 @@ theorem process_read_verbs_never_spawn_or_wait (verb : ProcessVerb)
     (h : processIsReadFootprint verb = true) :
     processMaySpawnBackground verb = false ∧ processIsWaitControl verb = false := by
   cases verb <;> simp_all [processIsReadFootprint, processMaySpawnBackground, processIsWaitControl]
+
+inductive DbVerb where
+  | help
+  | schema
+  | query
+  | mutate
+  | p2p
+  | unknown
+  deriving DecidableEq, Repr
+
+def DbVerb.toWire : DbVerb → String
+  | .help => "help"
+  | .schema => "schema"
+  | .query => "query"
+  | .mutate => "mutate"
+  | .p2p => "p2p"
+  | .unknown => "unknown"
+
+def classifyDbArgv (argv : List String) : DbVerb :=
+  if isHelpArgv argv then .help
+  else match argv with
+  | "schema" :: _ => .schema
+  | "query" :: _ => .query
+  | "mutate" :: _ => .mutate
+  | "p2p" :: _ => .p2p
+  | _ => .unknown
+
+/-- Read-only `db schema` subcommands (listing, inspecting, or previewing without
+mutating schema state). All schema mutations and `batch` stay barrier-scoped. -/
+def schemaSubcommandIsRead : List String → Bool
+  | "collection" :: "list" :: _ => true
+  | "collection" :: "get" :: _ => true
+  | "version" :: "list" :: _ => true
+  | "version" :: "get" :: _ => true
+  | "collection" :: "preview" :: _ => true
+  | "version" :: "preview" :: _ => true
+  | "view" :: "preview" :: _ => true
+  | "migration" :: "preview" :: _ => true
+  | _ => false
+
+/-- Read-only `db p2p` subcommands (status, discovery, pairing inspection/preview,
+enrollment observation). Every mutating P2P verb stays barrier-scoped. -/
+def p2pSubcommandIsRead : List String → Bool
+  | ["status"] => true
+  | ["network", "list"] => true
+  | "network" :: "get" :: _ => true
+  | ["pairings", "list"] => true
+  | "pairings" :: "get" :: _ => true
+  | "pairings" :: "preview" :: _ => true
+  | ["enrollment", "pending"] => true
+  | ["enrollment", "history"] => true
+  | _ => false
+
+/-- Pure read/help `db` invocations may execute in parallel read batches.
+`mutate` and unknown commands are never read-footprint; `schema` and `p2p`
+are read-footprint only for their read-only subcommands. -/
+def dbIsReadFootprint (argv : List String) : Bool :=
+  if isHelpArgv argv then true
+  else match argv with
+  | "query" :: _ => true
+  | "schema" :: rest => schemaSubcommandIsRead rest
+  | "p2p" :: rest => p2pSubcommandIsRead rest
+  | "mutate" :: _ => false
+  | _ => false
+
+theorem db_help_is_read_footprint (argv : List String)
+    (h : isHelpArgv argv = true) :
+    classifyDbArgv argv = .help ∧ dbIsReadFootprint argv = true := by
+  simp [classifyDbArgv, dbIsReadFootprint, h]
+
+theorem db_query_is_read_footprint (rest : List String)
+    (h : isHelpArgv ("query" :: rest) = false) :
+    classifyDbArgv ("query" :: rest) = .query ∧ dbIsReadFootprint ("query" :: rest) = true := by
+  simp [classifyDbArgv, dbIsReadFootprint, h]
+
+theorem db_mutate_never_read_footprint (rest : List String)
+    (h : isHelpArgv ("mutate" :: rest) = false) :
+    classifyDbArgv ("mutate" :: rest) = .mutate ∧ dbIsReadFootprint ("mutate" :: rest) = false := by
+  simp [classifyDbArgv, dbIsReadFootprint, h]
+
+theorem db_unknown_never_read_footprint (argv : List String)
+    (h : classifyDbArgv argv = .unknown) :
+    dbIsReadFootprint argv = false := by
+  unfold classifyDbArgv at h
+  unfold dbIsReadFootprint
+  split at h
+  · cases h
+  · rename_i hNotHelp
+    simp only [hNotHelp, Bool.false_eq_true, ↓reduceIte]
+    cases argv with
+    | nil => rfl
+    | cons head tail =>
+      by_cases h1 : head = "schema"
+      · subst h1; simp at h
+      · by_cases h2 : head = "query"
+        · subst h2; simp at h
+        · by_cases h3 : head = "mutate"
+          · subst h3; simp at h
+          · by_cases h4 : head = "p2p"
+            · subst h4; simp at h
+            · simp [h1, h2, h3, h4]
 
 end ToolPolicy.CommandVerbs

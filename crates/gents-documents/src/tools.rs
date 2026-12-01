@@ -713,15 +713,31 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 2] = ["p2p", "provider_limits"];
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 2] =
+        [gents_protocol::tool_names::DB_TOOL_NAME, "provider_limits"];
 
     fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
         match name {
-            "p2p" => self
-                .built_ins
-                .as_ref()
-                .and_then(|built_ins| built_ins.enable_p2p_tool)
-                .unwrap_or(false),
+            gents_protocol::tool_names::DB_TOOL_NAME => {
+                let built_ins = self.built_ins.as_ref();
+                let enable_schema = built_ins
+                    .and_then(|built_ins| built_ins.enable_schema_tool)
+                    .unwrap_or(false);
+                let enable_p2p = built_ins
+                    .and_then(|built_ins| built_ins.enable_p2p_tool)
+                    .unwrap_or(false);
+                let enable_query = self
+                    .datastore
+                    .as_ref()
+                    .and_then(|datastore| datastore.enable_defra_query)
+                    .unwrap_or(false);
+                let has_writes = self
+                    .datastore
+                    .as_ref()
+                    .and_then(|datastore| datastore.write_collections.as_ref())
+                    .is_some_and(|collections| !collections.is_empty());
+                enable_schema || enable_p2p || enable_query || has_writes
+            }
             "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
                 self_config.enable_self_config.unwrap_or(false)
                     && self_config

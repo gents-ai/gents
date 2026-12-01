@@ -29,3 +29,25 @@ fn search_ranking_follows_the_model() {
         ranking(input.keywords, input.vector)
     });
 }
+
+#[test]
+fn query_page_cap_follows_the_model() {
+    gents_lean_vocab::families::contracts_query_page_cap::replay::<super::super::PageLimitDecision>(
+        |input| {
+            let requested = input.requested_limit.map(|v| v as u32);
+            let (limit_decision, effective_limit) = super::super::resolve_page_limit(requested);
+            let hit_cap = super::super::page_hit_cap(effective_limit, input.scanned as usize);
+            let next_offset = super::super::next_page_offset(
+                input.offset as u32,
+                effective_limit,
+                input.scanned as usize,
+            );
+            gents_lean_vocab::families::contracts_query_page_cap::QueryPageCapOutput {
+                limit_decision,
+                effective_limit: effective_limit as u64,
+                hit_cap,
+                next_offset: next_offset.map(u64::from),
+            }
+        },
+    );
+}

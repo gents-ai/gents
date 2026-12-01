@@ -1,7 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
 use defra_node::Node as EmbeddedNode;
-use gents_loop::tool::{Tool, ToolDefinition};
-use gents_protocol::tool_names::SCHEMA_TOOL_NAME;
+use gents_protocol::tool_names::DB_TOOL_NAME;
 use gents_store::config_client::ConfigAccess;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -78,6 +77,33 @@ impl SchemaCommand {
     }
 }
 
+/// Encode `SchemaParams` as arguments to the unified `db` tool (`argv: ["schema", ...]`).
+pub fn db_schema_args(args: &SchemaParams) -> Value {
+    if args.argv.first().is_some_and(|word| word == "help") {
+        let mut argv = vec!["help".to_owned(), "schema".to_owned()];
+        argv.extend(args.argv.iter().skip(1).cloned());
+        return json!({"argv": argv});
+    }
+    let mut argv = Vec::with_capacity(args.argv.len() + 1);
+    argv.push("schema".to_owned());
+    argv.extend(args.argv.iter().cloned());
+    let mut options = args.options.clone();
+    if let Some(target_id) = &args.target_id {
+        options.insert("target_id".to_owned(), Value::String(target_id.clone()));
+    }
+    if options.is_empty() {
+        json!({"argv": argv})
+    } else {
+        json!({"argv": argv, "options": options})
+    }
+}
+
+fn db_schema_help_call(topic: &[&str]) -> Value {
+    let mut argv = vec!["help".to_owned(), "schema".to_owned()];
+    argv.extend(topic.iter().map(|word| (*word).to_owned()));
+    json!({"tool": DB_TOOL_NAME, "args": {"argv": argv}})
+}
+
 fn preview_call(args: &SchemaParams) -> SchemaParams {
     let mut next = args.clone();
     next.argv.insert(1, "preview".into());
@@ -150,10 +176,10 @@ impl CleanupRefusal {
     fn recovery(&self, args: &SchemaParams) -> Value {
         match self {
             Self::InUse { users, .. } => {
-                json!({"release_first":users,"then":{"tool":"schema","args":preview_call(args)}})
+                json!({"release_first":users,"then":{"tool":DB_TOOL_NAME,"args":db_schema_args(&preview_call(args))}})
             }
             Self::NotEmpty { collection, .. } => {
-                json!({"tool":"schema","args":{"argv":["collection","preview","empty",collection]}})
+                json!({"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","preview","empty",collection]}})
             }
         }
     }
@@ -404,7 +430,7 @@ impl SchemaTool {
                 let mut listed = json!({"collections":collections});
                 if collections.len() < total {
                     listed["runtime_collections_hidden"] = json!(total - collections.len());
-                    listed["next_call"] = json!({"tool":SCHEMA_TOOL_NAME,"args":{"argv":["collection","list"],"options":{"scope":"all"}}});
+                    listed["next_call"] = json!({"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","list"],"options":{"scope":"all"}}});
                 }
                 return Ok(Ok(listed));
             }
@@ -469,7 +495,43 @@ impl SchemaTool {
                     );
                 }
                 if words[0] == "collection" {
-                    gents_store::config_client::preview_client_schema_install(access, text("sdl")?, false).await.context("collection create installs new schemas or verifies matching schemas; use collection update to evolve an existing schema")?;
+                    if let Err(error) = gents_store::config_client::preview_client_schema_install(
+                        access,
+                        text("sdl")?,
+                        false,
+                    )
+                    .await
+                    {
+                        let guidance = match &error {
+                            gents_store::config_client::SchemaInstallError::FieldsPending {
+                                ..
+                            } => "collection create installs new schemas or verifies matching schemas; use collection update to add new fields to an existing schema",
+                            gents_store::config_client::SchemaInstallError::Mismatch(mismatch) => {
+                                match mismatch.guidance() {
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::RecreateOrRenamePolicy => {
+                                        "existing collection @policy differs from requested SDL; collection update cannot change @policy (inspect with collection get, match the existing @policy, remove and recreate the collection, or use a new collection name)"
+                                    }
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::RecreateOrRenameIndexes => {
+                                        "existing collection indexes differ from requested SDL; collection update cannot change indexes (inspect with collection get, match the existing indexes, remove and recreate the collection, or use a new collection name)"
+                                    }
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::RecreateOrRenameBranchable => {
+                                        "existing collection @branchable setting differs from requested SDL; collection update cannot change @branchable (inspect with collection get, match the existing setting, remove and recreate the collection, or use a new collection name)"
+                                    }
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::RecreateOrRenameEmbeddedOnly => {
+                                        "existing collection embedded-only setting differs from requested SDL; collection update cannot change embedded-only (inspect with collection get, match the existing setting, remove and recreate the collection, or use a new collection name)"
+                                    }
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::InspectFieldMismatch => {
+                                        "existing collection field definition differs from requested SDL; inspect the live collection with collection get before changing it"
+                                    }
+                                    gents_protocol::operations::schema::InstallRefusalGuidance::UseCollectionUpdate => {
+                                        "collection create installs new schemas or verifies matching schemas; use collection update to evolve an existing schema"
+                                    }
+                                }
+                            }
+                            _ => "collection create installs new schemas or verifies matching schemas",
+                        };
+                        return Err(anyhow::Error::from(error).context(guidance).into());
+                    }
                 }
                 Value::Object(existing)
             }
@@ -536,7 +598,7 @@ impl SchemaTool {
             let mut preview = json!({"committed":false,"digest":digest,"command":args.argv,"target_id":args.target_id,"before":before,
                 "effect":help::effect(&words),
                 "validation":"Input shape and observed schema checked. DefraDB validates and authorizes publication when applied; preview is not a transaction.",
-                "next_call":{"tool":"schema","args":apply_call(args, &digest)}});
+                "next_call":{"tool":DB_TOOL_NAME,"args":db_schema_args(&apply_call(args, &digest))}});
             if !sdl_warnings.is_empty() {
                 preview["warnings"] = json!(sdl_warnings);
             }
@@ -672,29 +734,12 @@ fn validate_patch(collection: &str, patch: &Value) -> Result<()> {
     Ok(())
 }
 
-impl Tool for SchemaTool {
-    const NAME: &'static str = SCHEMA_TOOL_NAME;
-    type Error = SchemaError;
-    type Args = SchemaParams;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.into(),
-            description: "Manage DefraDB schemas: collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), batch. Put ID in target_id or after verb (never first in argv). Help: [\"help\"] or [RESOURCE,VERB,\"--help\"].".into(),
-            parameters: json!({"type":"object","required":["argv"],"additionalProperties":false,"properties":{
-                "argv":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Start with singular resource (collection|...), never a collection name."},
-                "target_id":{"type":"string","description":"Collection/VersionID."},
-                "options":{"type":"object","additionalProperties":true,"description":"Inputs (e.g. sdl); see --help."}
-            }})
-        }
-    }
-
-    async fn call(
+impl SchemaTool {
+    pub async fn call_schema(
         &self,
-        args: Self::Args,
+        args: SchemaParams,
         context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> std::result::Result<String, Self::Error> {
+    ) -> std::result::Result<String, SchemaError> {
         let request = context
             .runtime()
             .and_then(|runtime| runtime.request_id)
@@ -708,7 +753,8 @@ impl Tool for SchemaTool {
         let help = words.first().is_some_and(|word| word == "help")
             || args.argv.iter().any(|word| word == "--help");
         self.call_unpointed(args).await.map_err(|error| {
-            let path = std::iter::once(SCHEMA_TOOL_NAME)
+            let path = [DB_TOOL_NAME, "schema"]
+                .into_iter()
                 .chain(words.iter().map(String::as_str))
                 .collect::<Vec<_>>();
             match (!help)
@@ -720,9 +766,7 @@ impl Tool for SchemaTool {
             }
         })
     }
-}
 
-impl SchemaTool {
     async fn call_unpointed(&self, args: SchemaParams) -> std::result::Result<String, SchemaError> {
         if serde_json::to_vec(&args).map_or(true, |v| v.len() > 32 * 1024 * 1024) {
             return Err(SchemaError(
@@ -739,7 +783,7 @@ impl SchemaTool {
                 .ok_or_else(||SchemaError("options.operations must be an array of 1–64 schema calls; nested batches are not supported".into()))?;
             let mut results = Vec::new();
             for (index, operation) in operations.iter().enumerate() {
-                let result = match serde_json::from_value::<SchemaParams>(operation.clone()) {
+                let result = match parse_batch_operation(operation.clone()) {
                     Ok(call) if call.argv != ["batch"] => self.call_one(call).await,
                     Ok(_) => Err(SchemaError("nested batches are not supported".into())),
                     Err(error) => Err(SchemaError(error.to_string())),
@@ -756,6 +800,45 @@ impl SchemaTool {
         }
         self.call_one(args).await
     }
+}
+
+fn parse_batch_operation(operation: Value) -> Result<SchemaParams> {
+    let mut params: SchemaParams = serde_json::from_value(operation)?;
+    if params.argv.first().is_some_and(|word| word == "schema") {
+        params.argv.remove(0);
+    }
+    if let Some(value) = params.options.remove("target_id") {
+        let id = value
+            .as_str()
+            .context("options.target_id must be a string")?
+            .to_owned();
+        ensure!(
+            params
+                .target_id
+                .as_ref()
+                .is_none_or(|existing| existing == &id),
+            "target_id conflicts with options.target_id; supply one ID"
+        );
+        params.target_id = Some(id);
+    }
+    Ok(params)
+}
+
+pub(crate) fn help_page_for_db(
+    words: &[String],
+    skill_pointers: &crate::skill_pointer::SkillPointers,
+) -> std::result::Result<String, SchemaError> {
+    let mut words = words.to_vec();
+    if words.len() >= 3 && words.get(1).is_some_and(|word| word == "preview") {
+        words.remove(1);
+    }
+    help::page(&words)
+        .map(|page| pointed_page_with(skill_pointers, page, &words))
+        .map_err(|error| {
+            let mut argv = vec!["help".to_owned(), "schema".to_owned()];
+            argv.extend(help::recovery_path(&words));
+            schema_error(error, json!({"tool":DB_TOOL_NAME,"args":{"argv":argv}}))
+        })
 }
 
 impl SchemaTool {
@@ -787,21 +870,15 @@ impl SchemaTool {
             if args.target_id.is_some() || !args.options.is_empty() {
                 return Err(schema_error(
                     anyhow::anyhow!("help accepts argv only; use this call to inspect the topic"),
-                    json!({"tool":"schema","args":{"argv":args.argv}}),
+                    json!({"tool":DB_TOOL_NAME,"args":db_schema_args(&args)}),
                 ));
             }
-            return help::page(&args.argv[1..])
-                .map(|page| self.pointed_page(page, &args.argv[1..]))
-                .map_err(|error| {
-                    let mut argv = vec!["help".to_owned()];
-                    argv.extend(help::recovery_path(&args.argv[1..]));
-                    schema_error(error, json!({"tool":"schema","args":{"argv":argv}}))
-                });
+            return help_page_for_db(&args.argv[1..], &self.skill_pointers);
         }
         if let Some((message, next)) = argument_correction(&args) {
             return Err(schema_error(
                 anyhow::anyhow!(message),
-                json!({"tool":"schema","args":next}),
+                json!({"tool":DB_TOOL_NAME,"args":db_schema_args(&next)}),
             ));
         }
         let command = match SchemaCommand::parse(args.clone()) {
@@ -820,7 +897,7 @@ impl SchemaTool {
                 }
                 return Err(schema_error(anyhow::anyhow!(
                     "preview is a command word, not an option; use RESOURCE preview VERB, then apply the returned next_call"
-                ), json!({"tool":"schema","args":next})));
+                ), json!({"tool":DB_TOOL_NAME,"args":db_schema_args(&next)})));
             }
         }
         let mut refused = None;
@@ -854,18 +931,18 @@ impl SchemaTool {
                 let recovery = if let Some(refusal) = &refused {
                     refusal.recovery(args)
                 } else if let SchemaCommandError::DigestMismatch = failure {
-                    json!({"tool":"schema","args":preview_call(args)})
+                    json!({"tool":DB_TOOL_NAME,"args":db_schema_args(&preview_call(args))})
                 } else if let Some(mismatch) =
                     gents_store::config_client::schema_install_mismatch(failure.chain())
                 {
-                    json!({"tool":"schema","args":{"argv":["collection","get"],"target_id":mismatch.collection}})
+                    json!({"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","get",mismatch.collection]}})
                 } else if let Some(gents_protocol::operations::NextCall::VerbHelp {
                     resource,
                     verb,
                 }) = gents_store::config_client::schema_install_refusal(failure.chain())
                     .and_then(|refusal| refusal.recovery())
                 {
-                    json!({"tool":"schema","args":{"argv":["help",resource,verb]}})
+                    db_schema_help_call(&[resource, verb])
                 } else if let SchemaCommandError::Sdl(_) = failure {
                     sdl_help_call(
                         args,
@@ -886,9 +963,9 @@ fn help_call(args: &SchemaParams) -> Value {
         path.remove(1);
     }
     path.truncate(2);
-    let mut argv = vec!["help".to_owned()];
+    let mut argv = vec!["help".to_owned(), "schema".to_owned()];
     argv.extend(help::recovery_path(&path));
-    json!({"tool":"schema","args":{"argv":argv}})
+    json!({"tool":DB_TOOL_NAME,"args":{"argv":argv}})
 }
 
 /// The help page that explains an SDL rejection.
@@ -938,27 +1015,24 @@ fn sdl_help_call(args: &SchemaParams, error: &str) -> Value {
             .map(|(_, path)| *path)
             .unwrap_or("fields")
     };
-    let mut argv = vec!["help"];
+    let mut argv = vec!["help", "schema"];
     argv.extend(path.split_whitespace());
-    json!({"tool":"schema","args":{"argv":argv}})
+    json!({"tool":DB_TOOL_NAME,"args":{"argv":argv}})
 }
 
-impl SchemaTool {
-    /// A help page ends with the line naming the caller's skill that covers
-    /// its topic; the index names none.
-    fn pointed_page(&self, page: &str, words: &[String]) -> String {
-        let topic = help::resolve(words).unwrap_or_default();
-        let path = std::iter::once(SCHEMA_TOOL_NAME)
-            .chain(topic.iter().map(String::as_str))
-            .collect::<Vec<_>>();
-        match self
-            .skill_pointers
-            .help(&path)
-            .filter(|_| !topic.is_empty())
-        {
-            Some(line) => format!("{page}\n{line}"),
-            None => page.to_owned(),
-        }
+fn pointed_page_with(
+    skill_pointers: &crate::skill_pointer::SkillPointers,
+    page: &str,
+    words: &[String],
+) -> String {
+    let topic = help::resolve(words).unwrap_or_default();
+    let path = [DB_TOOL_NAME, "schema"]
+        .into_iter()
+        .chain(topic.iter().map(String::as_str))
+        .collect::<Vec<_>>();
+    match skill_pointers.help(&path).filter(|_| !topic.is_empty()) {
+        Some(line) => format!("{page}\n{line}"),
+        None => page.to_owned(),
     }
 }
 

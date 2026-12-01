@@ -76,7 +76,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/builtin/self_config/command/crud.rs", &["BatchFailure::in_error"]),
     ("crates/gents-tools/src/builtin/self_config/command/guidance.rs", &["CatalogRefusal::in_error"]),
     ("crates/gents-tools/src/builtin/self_config/ops.rs", &["MissingAgent::in_error", "MissingConfigDocument::in_error"]),
-    ("crates/gents-tools/src/guided_failure.rs", &["GuidedFailure::or_help"]),
+    ("crates/gents-tools/src/guided_failure.rs", &["GuidedFailure::or_call"]),
     ("crates/gents-tools/src/memory/mod.rs", &["MemoryError::from"]),
     ("crates/gents-tools/src/surface/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents-tools/src/mcp/pool/auth_refusal.rs", &["auth_refusal_of"]),

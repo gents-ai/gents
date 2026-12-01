@@ -132,17 +132,21 @@ pub(super) fn validate_prompt_tool_contracts(
             .iter()
             .map(String::as_str)
             .collect::<std::collections::BTreeSet<_>>();
-        if datastore
+        let built_ins = tools.built_ins.as_ref();
+        let has_db = datastore
             .and_then(|datastore| datastore.enable_defra_query)
             .unwrap_or(false)
-        {
-            advertised.insert(gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME.to_string());
-        }
-        if datastore
-            .and_then(|settings| settings.write_collections.as_ref())
-            .is_some_and(|collections| !collections.is_empty())
-        {
-            advertised.insert(gents_protocol::plugin::WRITE_TOOL_NAME.to_string());
+            || datastore
+                .and_then(|settings| settings.write_collections.as_ref())
+                .is_some_and(|collections| !collections.is_empty())
+            || built_ins
+                .and_then(|built_ins| built_ins.enable_schema_tool)
+                .unwrap_or(false)
+            || built_ins
+                .and_then(|built_ins| built_ins.enable_p2p_tool)
+                .unwrap_or(false);
+        if has_db {
+            advertised.insert(gents_protocol::tool_names::DB_TOOL_NAME.to_string());
         }
         for surface_id in datastore
             .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())

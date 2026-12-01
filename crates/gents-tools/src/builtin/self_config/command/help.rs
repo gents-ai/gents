@@ -29,26 +29,53 @@ impl ConfigCommandTool {
         };
         if matches!(requested, "documents" | "document" | "docs" | "doc") {
             bail!(
-                "config manages Gents configuration resources, not application documents. Use the query, write, and schema tools for application data (or grant them in Tools). Granted config resources: {}. See [\"help\"]",
+                "config manages Gents configuration resources, not application documents. Use the db tool (query, mutate, schema) for application data (or grant them in Tools). Granted config resources: {}. See [\"help\"]",
                 enabled.join(", ")
             );
         }
-        if matches!(requested, "write" | "query" | "schema" | "script") {
-            let grant_note = match requested {
-                "write" => "Enable via Tools.datastore.write_collections.",
-                "query" => {
-                    "Enable via Tools.datastore.enable_defra_query and defra_query_collections."
-                }
-                "schema" => "Enable via Tools.built_ins.enable_schema_tool.",
-                "script" => "Select the script plugin in Tools.integrations.plugins.",
+        if matches!(
+            requested,
+            "db" | "write" | "mutate" | "query" | "schema" | "p2p" | "script"
+        ) {
+            let (tool, help_argv, grant_note) = match requested {
+                "db" => (
+                    "db",
+                    json!(["help"]),
+                    "Enable via Tools.datastore or Tools.built_ins (enable_schema_tool / enable_p2p_tool).",
+                ),
+                "write" | "mutate" => (
+                    "db",
+                    json!(["help", "mutate"]),
+                    "Enable via Tools.datastore.write_collections.",
+                ),
+                "query" => (
+                    "db",
+                    json!(["help", "query"]),
+                    "Enable via Tools.datastore.enable_defra_query and defra_query_collections.",
+                ),
+                "schema" => (
+                    "db",
+                    json!(["help", "schema"]),
+                    "Enable via Tools.built_ins.enable_schema_tool.",
+                ),
+                "p2p" => (
+                    "db",
+                    json!(["help", "p2p"]),
+                    "Enable via Tools.built_ins.enable_p2p_tool.",
+                ),
+                "script" => (
+                    "script",
+                    json!(["help"]),
+                    "Select the script plugin in Tools.integrations.plugins.",
+                ),
                 _ => unreachable!(),
             };
             return Err(CommandGuidance {
                 message: format!(
-                    "{requested:?} is a standalone tool, not a config resource; call {requested} directly with {{\"argv\":[\"help\"]}}. {grant_note} Granted config resources: {}.",
+                    "{requested:?} is a standalone tool (via {tool}), not a config resource; call {tool} directly with {{\"argv\":{help_argv}}}. {grant_note} Granted config resources: {}.",
                     enabled.join(", ")
                 ),
-                next_call: json!({"tool": requested, "args": {"argv": ["help"]}}),
+                next_call: json!({"tool": tool, "args": {"argv": help_argv}}),
             }
             .into());
         }
@@ -653,7 +680,7 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
             "publish, select, and exercise handoff tools",
             vec![
                 (
-                    json!({"tool":"schema","args":{"argv":["collection","preview","create"],"options":{"sdl":"type Handoff { handoff_id: String @index(unique: true) body: String }"}}}),
+                    json!({"tool":"db","args":{"argv":["schema","collection","preview","create"],"options":{"sdl":"type Handoff { handoff_id: String @index(unique: true) body: String }"}}}),
                     Some(
                         "Apply the schema tool’s returned next_call",
                     ),
@@ -1039,7 +1066,7 @@ mod pack_page_tests {
         let prompt = gents_protocol::ENGINEER_PROMPT;
         for phrase in [
             "`read_file`, `edit_file`, `grep`, `glob`, `list_files`",
-            "`config`, `schema`, `query`, `script`",
+            "`config`, `db`, `script`",
             "do not shell out to the `gents` CLI",
             "`~/.gents/` internals",
         ] {

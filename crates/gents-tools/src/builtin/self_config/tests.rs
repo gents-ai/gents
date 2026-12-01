@@ -864,7 +864,15 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
         "{tools_help}"
     );
 
-    for standalone in ["write", "query", "schema", "script"] {
+    for (standalone, expected_tool, expected_argv) in [
+        ("db", "db", json!(["help"])),
+        ("write", "db", json!(["help", "mutate"])),
+        ("mutate", "db", json!(["help", "mutate"])),
+        ("query", "db", json!(["help", "query"])),
+        ("schema", "db", json!(["help", "schema"])),
+        ("p2p", "db", json!(["help", "p2p"])),
+        ("script", "script", json!(["help"])),
+    ] {
         let err = parse_err(
             call(json!({"argv": ["help", standalone]}))
                 .await
@@ -873,14 +881,12 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
         );
         let msg = err["error"].as_str().unwrap();
         assert!(
-            msg.contains("standalone tool")
-                && msg.contains(standalone)
-                && msg.contains(r#"{"argv":["help"]}"#),
+            msg.contains("standalone tool") && msg.contains(standalone),
             "{standalone}: {err}"
         );
         assert_eq!(
             err["recovery"]["next_call"],
-            json!({"tool": standalone, "args": {"argv": ["help"]}}),
+            json!({"tool": expected_tool, "args": {"argv": expected_argv}}),
             "{standalone}: {err}"
         );
     }

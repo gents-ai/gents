@@ -53,12 +53,12 @@ def configurationValid (hidesOthers scriptSelected hidesGateway : Bool) : Bool :
 
 /-- The tools hidden by default once `script` can reach them.
 
-Decision (owner): `charts`, `data_tables`, `browser_exec`, `p2p`, `web_crawl`
+Decision (owner): `charts`, `data_tables`, `browser_exec`, `db`, `web_crawl`
 and `provider_limits` carry large definitions the Engineer is granted, sent
 with every request, and few requests use them; the model reaches them through
 `script`, which lists, describes and calls them. -/
 def defaultHidden (name : String) : Bool :=
-  ["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits"].contains name
+  ["charts", "data_tables", "browser_exec", "db", "web_crawl", "provider_limits"].contains name
 
 /-- Whether a wiring that changes a Tools document leaves one tool listed in
 `hidden_tool_names`. `selected` is whether the document selects the tool and
@@ -78,7 +78,7 @@ def listedAfterWiring
   scriptAfter && (listed || (defaultHidden && selectedAfter && !(selectedBefore && scriptBefore)))
 
 theorem defaults_are_not_gateways :
-    (["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits"].all fun name =>
+    (["charts", "data_tables", "browser_exec", "db", "web_crawl", "provider_limits"].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
 

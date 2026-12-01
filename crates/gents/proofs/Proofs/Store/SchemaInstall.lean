@@ -52,4 +52,77 @@ theorem live_superset_is_accepted (patches : Bool) :
 
 theorem pending_without_patches_is_refused : refused (decide .pending false) = true := rfl
 
+/-- Which collection-level constraint differs between a requested schema and
+the live collection. None of these can be mutated by `collection update`
+(which applies field-level JSON patches only). -/
+inductive ConstraintMismatch where
+  | policy
+  | indexes
+  | branchable
+  | embeddedOnly
+  deriving DecidableEq, Repr
+
+/-- Classifies collection-level constraint differences in deterministic order
+(`policy`, then `indexes`, then `branchable`, then `embeddedOnly`). Returns
+`none` when all collection-level constraints match. -/
+def classifyConstraintMismatch
+    (policyMatches indexesMatch branchableMatches embeddedOnlyMatches : Bool) :
+    Option ConstraintMismatch :=
+  if !policyMatches then some .policy
+  else if !indexesMatch then some .indexes
+  else if !branchableMatches then some .branchable
+  else if !embeddedOnlyMatches then some .embeddedOnly
+  else none
+
+/-- Whether `collection update` (JSON patch evolution) can resolve a
+`ConstraintMismatch`. DefraDB collection patches cannot mutate `@policy`,
+indexes, `@branchable`, or embedded-only attributes. -/
+def constraintMismatchPatchable (_ : ConstraintMismatch) : Bool := false
+
+/-- What caused a `SchemaInstall.Decision.mismatch`. -/
+inductive MismatchKind where
+  | field
+  | policy
+  | indexes
+  | branchable
+  | embeddedOnly
+  deriving DecidableEq, Repr
+
+/-- Guidance category for a refused client `collection create`. -/
+inductive InstallRefusalGuidance where
+  | useCollectionUpdate
+  | recreateOrRenamePolicy
+  | recreateOrRenameIndexes
+  | recreateOrRenameBranchable
+  | recreateOrRenameEmbeddedOnly
+  | inspectFieldMismatch
+  deriving DecidableEq, Repr
+
+/-- Decides caller guidance for a `SchemaInstall.Decision.mismatch`:
+collection-level constraint mismatches never advise `collection update`,
+because patches cannot mutate `@policy`, indexes, `@branchable`, or
+embedded-only flags. -/
+def mismatchGuidance (kind : MismatchKind) : InstallRefusalGuidance :=
+  match kind with
+  | .policy => .recreateOrRenamePolicy
+  | .indexes => .recreateOrRenameIndexes
+  | .branchable => .recreateOrRenameBranchable
+  | .embeddedOnly => .recreateOrRenameEmbeddedOnly
+  | .field => .inspectFieldMismatch
+
+theorem constraint_mismatch_none_iff (p i b e : Bool) :
+    classifyConstraintMismatch p i b e = none ↔
+      p = true ∧ i = true ∧ b = true ∧ e = true := by
+  cases p <;> cases i <;> cases b <;> cases e <;> simp [classifyConstraintMismatch]
+
+theorem policy_mismatch_takes_precedence (i b e : Bool) :
+    classifyConstraintMismatch false i b e = some .policy := rfl
+
+theorem no_constraint_mismatch_is_patchable (c : ConstraintMismatch) :
+    constraintMismatchPatchable c = false := rfl
+
+theorem no_mismatch_advises_collection_update (k : MismatchKind) :
+    mismatchGuidance k ≠ .useCollectionUpdate := by
+  cases k <;> simp [mismatchGuidance]
+
 end SchemaInstall

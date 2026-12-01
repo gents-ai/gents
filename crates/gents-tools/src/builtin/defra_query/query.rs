@@ -1,5 +1,5 @@
 use anyhow::{anyhow, bail, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::render::render_filter;
@@ -9,6 +9,42 @@ use gents_store::config_client::schema_introspection::validate_identifier;
 pub const DEFAULT_LIMIT: u32 = 50;
 /// Caps database rows per query to bound result allocation and provider input.
 pub const MAX_LIMIT: u32 = 1000;
+/// Maximum starting offset accepted by paged reads.
+pub const MAX_OFFSET: u32 = 100_000;
+
+/// Lean `ToolPolicy.QuerySelection.PageLimitDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageLimitDecision {
+    RefusedZero,
+    Admitted,
+    Clamped,
+}
+
+/// Lean `ToolPolicy.QuerySelection.resolvePageLimit`.
+pub fn resolve_page_limit(requested: Option<u32>) -> (PageLimitDecision, u32) {
+    match requested {
+        None => (PageLimitDecision::Admitted, DEFAULT_LIMIT),
+        Some(0) => (PageLimitDecision::RefusedZero, 0),
+        Some(n) if n > MAX_LIMIT => (PageLimitDecision::Clamped, MAX_LIMIT),
+        Some(n) => (PageLimitDecision::Admitted, n),
+    }
+}
+
+/// Lean `ToolPolicy.QuerySelection.pageHitCap`.
+pub fn page_hit_cap(effective_limit: u32, scanned: usize) -> bool {
+    effective_limit > 0 && scanned >= effective_limit as usize
+}
+
+/// Lean `ToolPolicy.QuerySelection.nextPageOffset`.
+pub fn next_page_offset(offset: u32, effective_limit: u32, scanned: usize) -> Option<u32> {
+    if !page_hit_cap(effective_limit, scanned) {
+        return None;
+    }
+    let scanned_u32 = u32::try_from(scanned).ok()?;
+    let next = offset.checked_add(scanned_u32)?;
+    (next <= MAX_OFFSET).then_some(next)
+}
 
 // The node holds the store's at-rest key, so encryption protects only the
 // disk and its backups, never a query this node answers; these credential
@@ -174,7 +210,12 @@ pub fn build_query(params: &DefraQueryParams, scope: &CollectionScope) -> Result
         }
     }
 
-    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let (limit_decision, limit) = resolve_page_limit(params.limit);
+    if matches!(limit_decision, PageLimitDecision::RefusedZero) {
+        bail!(
+            "limit must be at least 1 (default {DEFAULT_LIMIT}, max {MAX_LIMIT}); omit limit to use the default"
+        );
+    }
 
     let mut args = Vec::new();
     if let Some(filter) = params.filter.as_ref().filter(|f| !f.is_null()) {

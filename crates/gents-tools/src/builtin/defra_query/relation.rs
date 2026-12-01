@@ -249,7 +249,7 @@ pub(crate) struct RelationSelection {
 }
 
 fn fields_call(collection: &str) -> Value {
-    json!({"tool":"query","args":{"argv":["fields"],"collection":collection}})
+    json!({"tool":gents_protocol::tool_names::DB_TOOL_NAME,"args":{"argv":["query","fields"],"options":{"collection":collection}}})
 }
 
 fn refusal(
@@ -289,7 +289,7 @@ fn refusal(
                 .unwrap_or_default();
             let message = format!("{path}: relationship {collection}.{segment} reads {target}; {reason}");
             if gents_documents::reject_protected_collection_name(target).is_err() {
-                (message, json!({"tool":"query","args":{"argv":["help","find"]}}))
+                (message, json!({"tool":gents_protocol::tool_names::DB_TOOL_NAME,"args":{"argv":["help","query","find"]}}))
             } else {
                 (
                     format!("{message}. Reading it needs {target} in datastore.defra_query_collections"),

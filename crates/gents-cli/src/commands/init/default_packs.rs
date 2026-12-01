@@ -1160,7 +1160,7 @@ pub(crate) mod tests {
         replay_init_wiring(&at_init);
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec", "p2p", "provider_limits"],
+            ["browser_exec", "db", "provider_limits"],
             "script wired after web hides browser_exec and default-hidden built-ins"
         );
         let (explained, _, _) = explained_engineer(home.path()).await;
@@ -1199,7 +1199,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec", "p2p", "provider_limits"],
+            ["browser_exec", "db", "provider_limits"],
             "wiring again leaves the list as it was"
         );
         let workflows = enabled["enabled"]

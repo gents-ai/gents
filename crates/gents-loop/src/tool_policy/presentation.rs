@@ -62,7 +62,7 @@ pub fn script_hint(hidden: &[String]) -> String {
 pub fn default_hidden(name: &str) -> bool {
     matches!(
         name,
-        "charts" | "data_tables" | "browser_exec" | "p2p" | "web_crawl" | "provider_limits"
+        "charts" | "data_tables" | "browser_exec" | "db" | "web_crawl" | "provider_limits"
     )
 }
 

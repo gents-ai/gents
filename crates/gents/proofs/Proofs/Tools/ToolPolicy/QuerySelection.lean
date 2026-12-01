@@ -108,6 +108,102 @@ def ranking (keywords vector : Bool) : Ranking :=
   | false, true => .similarity
   | _, _ => .refused
 
+/-- Default row cap when `find` omits `limit`. -/
+def defaultFindLimit : Nat := 50
+
+/-- Maximum row cap a single `find` page may request. -/
+def maxFindLimit : Nat := 1000
+
+/-- Maximum starting offset `find` accepts. -/
+def maxFindOffset : Nat := 100000
+
+/-- Outcome of resolving an optional `limit` argument on a paged read. -/
+inductive PageLimitDecision where
+  | refusedZero
+  | admitted
+  | clamped
+  deriving DecidableEq, Repr
+
+/-- Resolves a caller's optional `limit` into `(decision, effectiveLimit)`.
+Zero is refused instead of silently clamping to `1`; requests above
+`maxFindLimit` clamp to `maxFindLimit` with `.clamped` so the response carries
+a `limit_note`. -/
+def resolvePageLimit (requested : Option Nat) : PageLimitDecision × Nat :=
+  match requested with
+  | none => (.admitted, defaultFindLimit)
+  | some 0 => (.refusedZero, 0)
+  | some n =>
+    if n > maxFindLimit then (.clamped, maxFindLimit)
+    else (.admitted, n)
+
+/-- Whether a paged read observed at least `effectiveLimit` rows (hit its cap). -/
+def pageHitCap (effectiveLimit scanned : Nat) : Bool :=
+  effectiveLimit > 0 && scanned ≥ effectiveLimit
+
+/-- Next starting offset when a paged read hits its cap and the next offset
+stays within `maxFindOffset`. -/
+def nextPageOffset (offset effectiveLimit scanned : Nat) : Option Nat :=
+  if pageHitCap effectiveLimit scanned && offset + scanned ≤ maxFindOffset then
+    some (offset + scanned)
+  else
+    none
+
+theorem resolve_page_limit_zero_refused :
+    resolvePageLimit (some 0) = (.refusedZero, 0) := rfl
+
+theorem resolve_page_limit_admitted_bounded (requested : Option Nat)
+    (h : (resolvePageLimit requested).1 ≠ .refusedZero) :
+    1 ≤ (resolvePageLimit requested).2 ∧ (resolvePageLimit requested).2 ≤ maxFindLimit := by
+  cases requested with
+  | none => simp [resolvePageLimit, defaultFindLimit, maxFindLimit]
+  | some n =>
+    cases n with
+    | zero => simp [resolvePageLimit] at h
+    | succ k =>
+      simp only [resolvePageLimit, maxFindLimit]
+      split <;> omega
+
+theorem resolve_page_limit_clamped_iff (requested : Option Nat) :
+    (resolvePageLimit requested).1 = .clamped ↔ ∃ n, requested = some n ∧ n > maxFindLimit := by
+  cases requested with
+  | none => simp [resolvePageLimit]
+  | some n =>
+    cases n with
+    | zero => simp [resolvePageLimit, maxFindLimit]
+    | succ k =>
+      simp only [resolvePageLimit]
+      split
+      · rename_i hgt
+        exact ⟨fun _ => ⟨k + 1, rfl, hgt⟩, fun _ => rfl⟩
+      · rename_i hle
+        constructor
+        · intro h; cases h
+        · rintro ⟨m, hm, hgt⟩
+          cases hm
+          exact absurd hgt hle
+
+theorem next_page_offset_strictly_advances (offset effectiveLimit scanned next : Nat)
+    (h : nextPageOffset offset effectiveLimit scanned = some next) :
+    offset < next ∧ next ≤ maxFindOffset := by
+  unfold nextPageOffset pageHitCap at h
+  split at h
+  · rename_i hc
+    injection h with hnext
+    subst hnext
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    omega
+  · cases h
+
+theorem next_page_offset_none_below_cap (offset effectiveLimit scanned : Nat)
+    (h : scanned < effectiveLimit) :
+    nextPageOffset offset effectiveLimit scanned = none := by
+  unfold nextPageOffset pageHitCap
+  split
+  · rename_i hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    omega
+  · rfl
+
 theorem walk_select_crosses_only_granted (crossed index : Nat) (segments : List Segment)
     (h : (walk crossed index segments).1 = .select) :
     ∀ s ∈ segments, s.kind = .relation → s.granted = true := by

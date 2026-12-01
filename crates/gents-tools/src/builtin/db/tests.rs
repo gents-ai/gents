@@ -1,0 +1,121 @@
+use gents_loop::tool::{Tool, ToolCallEnvelope, ToolFootprint};
+use gents_protocol::tool_names::{DbVerb, DB_TOOL_NAME};
+use serde_json::{json, Value};
+
+use super::{DbParams, DbTool};
+
+#[test]
+fn db_verbs_conform_to_lean() {
+    let tool = DbTool::new();
+    let envelope = ToolCallEnvelope::default();
+    gents_lean_vocab::families::tool_policy_command_verbs_db_verbs::replay(|argv| {
+        let verb = DbVerb::classify_argv(argv);
+        let params = DbParams {
+            argv: argv.to_vec(),
+            options: Default::default(),
+        };
+        let is_read_footprint = tool.footprint(&params, &envelope) == ToolFootprint::Read;
+        gents_lean_vocab::families::tool_policy_command_verbs_db_verbs::DbVerbOutput {
+            verb: verb.as_str().to_owned(),
+            is_read_footprint,
+        }
+    });
+}
+
+#[tokio::test]
+async fn db_definition_is_slim_and_under_500_bytes() {
+    let tool = DbTool::new();
+    let def = tool.definition(String::new()).await;
+    assert_eq!(def.name, DB_TOOL_NAME);
+    let params_bytes = serde_json::to_vec(&def.parameters).unwrap().len();
+    assert!(
+        params_bytes < 500,
+        "db parameters schema must stay under 500 bytes, got {params_bytes}"
+    );
+}
+
+#[tokio::test]
+async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
+    let tool = DbTool::new().with_tools_category(true);
+    let env = ToolCallEnvelope::default();
+
+    for (argv, expected_grant) in [
+        (
+            json!(["schema", "collection", "list"]),
+            "Tools.built_ins.enable_schema_tool",
+        ),
+        (json!(["query", "find"]), "Tools.datastore"),
+        (
+            json!(["mutate", "preview", "create"]),
+            "Tools.datastore.write_collections",
+        ),
+        (json!(["p2p", "status"]), "Tools.built_ins.enable_p2p_tool"),
+    ] {
+        let err = tool
+            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(expected_grant),
+            "expected refusal naming {expected_grant}, got: {err}"
+        );
+    }
+
+    // Help always works and reports granted subcommands.
+    let help: Value = serde_json::from_str(
+        &tool
+            .call(
+                serde_json::from_value(json!({"argv": ["help"]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(help["granted"], json!([]));
+
+    // Subcommand help pages work even before a subcommand is granted.
+    for topic in ["schema", "query", "mutate", "p2p"] {
+        let out = tool
+            .call(
+                serde_json::from_value(json!({"argv": ["help", topic]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("help {topic} failed: {e}"));
+        assert!(!out.is_empty());
+    }
+    let enrollment_help = tool
+        .call(
+            serde_json::from_value(json!({"argv": ["p2p", "help", "enrollment"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap();
+    assert!(enrollment_help.contains("offer_token"), "{enrollment_help}");
+
+    // Unknown subcommand lists all valid verbs and suggests prefixed recovery for bare subcommands.
+    let bare_err: Value = serde_json::from_str(
+        &tool
+            .call(
+                serde_json::from_value(
+                    json!({"argv": ["find"], "options": {"collection": "Ship"}}),
+                )
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    let message = bare_err["error"].as_str().unwrap();
+    for verb in ["schema", "query", "mutate", "p2p", "help"] {
+        assert!(message.contains(verb), "missing {verb} in {message}");
+    }
+    assert_eq!(
+        bare_err["recovery"],
+        json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "Ship"}}})
+    );
+}

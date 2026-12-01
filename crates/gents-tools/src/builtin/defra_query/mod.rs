@@ -1,11 +1,9 @@
-use gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME;
+use gents_protocol::tool_names::DB_TOOL_NAME;
 use std::sync::Arc;
 
 use anyhow::anyhow;
 use defra_node::Node as EmbeddedNode;
-use gents_loop::tool::ToolDefinition;
-use gents_loop::tool::{Tool, ToolDyn};
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 /// Bounds an individual field value included in model-facing query results.
 pub(crate) const MAX_FIELD_STRING_BYTES: usize = 2_000;
@@ -68,9 +66,9 @@ pub(crate) mod schema;
 
 pub use bounded::BoundedQueryTool;
 pub use query::{
-    build_query, expand_collection_scope_aliases, is_restricted_field, CollectionScope,
-    DefraQueryParams, AGENT_CONFIG_QUERY_COLLECTIONS, AGENT_CONFIG_SCOPE_ALIAS, DEFAULT_LIMIT,
-    MAX_LIMIT,
+    build_query, expand_collection_scope_aliases, is_restricted_field, next_page_offset,
+    page_hit_cap, resolve_page_limit, CollectionScope, DefraQueryParams, PageLimitDecision,
+    AGENT_CONFIG_QUERY_COLLECTIONS, AGENT_CONFIG_SCOPE_ALIAS, DEFAULT_LIMIT, MAX_LIMIT, MAX_OFFSET,
 };
 pub use render::render_filter;
 pub use schema::{diagnose_failed_query, unknown_collection_message};
@@ -106,6 +104,22 @@ pub struct DefraQueryTool {
     holds_tools: bool,
 }
 
+/// Encode `QueryParams` as arguments to the unified `db` tool (`argv: ["query", ...]`).
+pub fn db_query_args(args: &QueryParams) -> Value {
+    let mut argv = Vec::with_capacity(args.argv.len() + 1);
+    argv.push("query".to_owned());
+    argv.extend(args.argv.iter().cloned());
+    let mut options: Map<String, Value> = args.options.clone();
+    if let Some(collection) = &args.collection {
+        options.insert("collection".to_owned(), Value::String(collection.clone()));
+    }
+    if options.is_empty() {
+        json!({"argv": argv})
+    } else {
+        json!({"argv": argv, "options": options})
+    }
+}
+
 impl DefraQueryTool {
     pub fn new(node: Arc<EmbeddedNode>, scope: CollectionScope) -> Self {
         Self {
@@ -123,49 +137,15 @@ impl DefraQueryTool {
         self.actor = Some(actor);
         self
     }
-}
 
-impl Tool for DefraQueryTool {
-    const NAME: &'static str = DEFRA_QUERY_TOOL_NAME;
-    type Error = DefraQueryError;
-    type Args = QueryParams;
-    type Output = String;
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.into(),
-            description: "Read documents. Put only the verb in argv (fields|find|count|search|explain|help) and the collection name in collection (never in argv). Run argv:[\"help\",VERB] for options. Config uses config; schemas use schema.".into(),
-            parameters: json!({
-                "type": "object",
-                "required": ["argv"],
-                "additionalProperties": false,
-                "properties": {
-                    "argv": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                        "description": "Verb only: [\"fields\"|\"find\"|\"count\"|\"search\"|\"explain\"] or [\"help\",VERB]. Never put collection in argv."
-                    },
-                    "collection": {
-                        "type": "string",
-                        "description": "GraphQL collection name (omit for help; discover via schema collection list)."
-                    },
-                    "options": {
-                        "type": "object",
-                        "additionalProperties": true,
-                        "description": "Verb options (find: {fields,filter?,order?,limit?,offset?}; count: {filter?}); see argv:[\"help\",VERB]."
-                    }
-                }
-            }),
-        }
-    }
-    async fn call(
+    pub async fn call_query(
         &self,
-        args: Self::Args,
+        args: QueryParams,
         _context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> Result<String, Self::Error> {
+    ) -> Result<String, DefraQueryError> {
         if let Some(verb) = command::write_verb(&args) {
             return Err(anyhow!("{}", json!({
-                "error": format!("query only reads; it has no {verb} command. Writes go through the write tool"),
+                "error": format!("db query only reads; it has no {verb} command. Writes go through db mutate"),
                 "recovery": crate::builtin::defra_write::write_grant_guidance(self.holds_tools, None, args.collection.as_slice()),
             })).into());
         }
@@ -195,11 +175,17 @@ impl Tool for DefraQueryTool {
         };
         match result {
             Ok(value) => render_result(value).map_err(Into::into),
-            Err(error @ command::QueryCommandError::Discovery(_)) => Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":"schema","args":{"argv":["collection","list"]}}})).into()),
+            Err(error @ command::QueryCommandError::Discovery(_)) => Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","list"]}}})).into()),
             Err(command::QueryCommandError::Refused(refusal)) => Err(anyhow!("{}", json!({"error":refusal.message,"recovery":refusal.next_call})).into()),
             Err(error) => {
                 let error = error.erased();
-                Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":"query","args":{"argv":["help",args.argv.first().filter(|command| query_help(Some(command)).is_ok()).map(String::as_str).unwrap_or("find")]}}})).into())
+                let topic = args
+                    .argv
+                    .first()
+                    .filter(|command| query_help(Some(command)).is_ok())
+                    .map(String::as_str)
+                    .unwrap_or("find");
+                Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["help","query",topic]}}})).into())
             }
         }
     }
@@ -210,12 +196,10 @@ pub fn build_defra_query_tool(
     scope: CollectionScope,
     actor: ::identity::Did,
     holds_tools: bool,
-) -> Box<dyn ToolDyn> {
-    Box::new(
-        DefraQueryTool::new(node, scope)
-            .with_actor(actor)
-            .with_tools_category(holds_tools),
-    )
+) -> DefraQueryTool {
+    DefraQueryTool::new(node, scope)
+        .with_actor(actor)
+        .with_tools_category(holds_tools)
 }
 
 #[cfg(test)]
