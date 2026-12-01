@@ -1,7 +1,8 @@
-import { ClientAccess } from "../sharing/ClientAccess";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useHomeDid } from "@/hooks/useClient";
 import { isLocalNode } from "@/lib/firstRun";
+import { href } from "@/lib/router";
+import { SHARING_SECTION } from "@/lib/sharingSection";
 import { StateDot, useNodeConnection } from "../NodeFacts";
 import { Fact, Group, Row } from "./rows";
 
@@ -35,7 +36,21 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
         <Fact>{deployment.operatorAccess ? "Yes" : "No"}</Fact>
       </Row>
       {deployment.operatorAccess && (
-        <ClientAccess key={deployment.nodeDid} nodeDid={deployment.nodeDid} />
+        <Row
+          label="Device access"
+          description="Which devices may administer this node, and the requests waiting for a decision."
+        >
+          <a
+            href={href({
+              name: "agent",
+              nodeDid: deployment.nodeDid,
+              section: SHARING_SECTION,
+            })}
+            className="shrink-0 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Open Sharing
+          </a>
+        </Row>
       )}
     </Group>
   );

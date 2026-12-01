@@ -104,7 +104,6 @@ export const SECTIONS: AgentSection[] = [
     label: "Sharing",
     icon: Users,
     Panel: SharingPanel,
-    flag: "sharing",
   },
   {
     id: "inference",
