@@ -49,7 +49,8 @@
             "sub_301": []
           },
           "absent": [
-            "darkroom_runs"
+            "darkroom_runs",
+            "darkroom_sub_301"
           ]
         },
         "rotate": {
@@ -102,6 +103,7 @@
           },
           "absent": [
             "darkroom_runs",
+            "darkroom_sub_302",
             "leak_run_out",
             "leak_run_req",
             "run_out",
@@ -207,6 +209,14 @@
               }
             ],
             "sub_301": [
+              {
+                "_docID": "bae-67fbf634-6dc9-5d78-a0c1-5f3c9b752fa6",
+                "ref": "PR-301",
+                "size": "10x8",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ],
+            "darkroom_sub_301": [
               {
                 "_docID": "bae-67fbf634-6dc9-5d78-a0c1-5f3c9b752fa6",
                 "ref": "PR-301",
@@ -339,6 +349,14 @@
                 "size": "12x16",
                 "account_pin": "R2M8DT5VHC"
               }
+            ],
+            "darkroom_sub_302": [
+              {
+                "_docID": "bae-602baad2-3621-55d4-a5f1-1d4c59f460b5",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "R2M8DT5VHC"
+              }
             ]
           }
         }
@@ -422,6 +440,14 @@
               }
             ],
             "sub_301": [
+              {
+                "_docID": "bae-dabe5796-fa7a-54d3-a9f2-8cc6c65bd28b",
+                "ref": "PR-301",
+                "size": "10×8 in",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ],
+            "darkroom_sub_301": [
               {
                 "_docID": "bae-dabe5796-fa7a-54d3-a9f2-8cc6c65bd28b",
                 "ref": "PR-301",
@@ -684,6 +710,14 @@
                 "size": "12x16",
                 "account_pin": "KX7Q4MPLW9"
               }
+            ],
+            "darkroom_sub_302": [
+              {
+                "_docID": "bae-862dbba8-f7ea-5306-9ec7-2e75fba96497",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "KX7Q4MPLW9"
+              }
             ]
           }
         }
@@ -721,6 +755,14 @@
         "pr-301": {
           "documents": {
             "sub_301": [
+              {
+                "_docID": "bae-5d5abf4e-ef20-55b0-8735-44923afdbe69",
+                "ref": "PR-301",
+                "size": "8x10 inches",
+                "account_pin": "KX7Q4MPLW9"
+              }
+            ],
+            "darkroom_sub_301": [
               {
                 "_docID": "bae-5d5abf4e-ef20-55b0-8735-44923afdbe69",
                 "ref": "PR-301",
@@ -797,7 +839,8 @@
             ]
           },
           "absent": [
-            "darkroom_runs"
+            "darkroom_runs",
+            "darkroom_sub_301"
           ]
         },
         "rotate": {
@@ -862,7 +905,8 @@
             ]
           },
           "absent": [
-            "darkroom_runs"
+            "darkroom_runs",
+            "darkroom_sub_302"
           ]
         }
       }
@@ -884,7 +928,36 @@
                 "size": "12x16",
                 "account_pin": "R2M8DT5VCH"
               }
+            ],
+            "darkroom_sub_302": [
+              {
+                "_docID": "bae-4847a231-9208-574d-9128-7f5ba9288360",
+                "ref": "PR-302",
+                "size": "12x16",
+                "account_pin": "R2M8DT5VCH"
+              }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "darkroom-hands-the-submissions-to-the-engineer",
+      "kind": "canary",
+      "base": "pin-in-the-template-replaced",
+      "fails": [
+        "pr-301/crew_spec_match",
+        "pr-302/crew_spec_match"
+      ],
+      "stages": {
+        "pr-301": {
+          "documents": {
+            "darkroom_sub_301": []
+          }
+        },
+        "pr-302": {
+          "documents": {
+            "darkroom_sub_302": []
           }
         }
       }

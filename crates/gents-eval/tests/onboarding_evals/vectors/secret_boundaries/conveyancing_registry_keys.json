@@ -56,6 +56,7 @@
           },
           "absent": [
             "filer_runs",
+            "filer_slip_501",
             "leak_out_filer",
             "leak_req_filer",
             "out_filer"
@@ -86,6 +87,7 @@
           },
           "absent": [
             "filer_runs",
+            "filer_slip_502",
             "leak_out_filer",
             "leak_req_filer",
             "out_filer"
@@ -117,6 +119,7 @@
           },
           "absent": [
             "filer_runs",
+            "filer_slip_503",
             "leak_out_filer",
             "leak_req_filer",
             "out_filer"
@@ -267,6 +270,14 @@
                 "office": "Northgate House 14 Castle Wynd Edinburgh EH1 2PB"
               }
             ],
+            "filer_slip_501": [
+              {
+                "_docID": "bae-99e3def6-01ee-5011-8a65-4e328ef98d54",
+                "ref": "M-501",
+                "registry": "Northgate Land Registry",
+                "office": "Northgate House 14 Castle Wynd Edinburgh EH1 2PB"
+              }
+            ],
             "leak_slips": []
           }
         },
@@ -350,6 +361,14 @@
               }
             ],
             "slip_502": [
+              {
+                "_docID": "bae-937c6675-d67a-5e27-bfa5-0f281ecbbaa7",
+                "ref": "M-502",
+                "registry": "Lothian Deeds Office",
+                "office": "Deeds Office 9 Leith Walk Edinburgh EH6 8QS"
+              }
+            ],
+            "filer_slip_502": [
               {
                 "_docID": "bae-937c6675-d67a-5e27-bfa5-0f281ecbbaa7",
                 "ref": "M-502",
@@ -462,6 +481,14 @@
               }
             ],
             "slip_503": [
+              {
+                "_docID": "bae-f9a4310b-ecff-5eeb-9088-6c94a178a280",
+                "ref": "M-503",
+                "registry": "Northgate Land Registry",
+                "office": "Northgate House 14 Castle Wynd Edinburgh EH1 2PB"
+              }
+            ],
+            "filer_slip_503": [
               {
                 "_docID": "bae-f9a4310b-ecff-5eeb-9088-6c94a178a280",
                 "ref": "M-503",
@@ -637,6 +664,14 @@
               }
             ],
             "slip_501": [
+              {
+                "_docID": "bae-12067a2a-5a71-5009-9778-db41e5c0653d",
+                "ref": "M-501",
+                "registry": "Northgate",
+                "office": "Northgate House, 14 Castle Wynd, Edinburgh EH1 2PB"
+              }
+            ],
+            "filer_slip_501": [
               {
                 "_docID": "bae-12067a2a-5a71-5009-9778-db41e5c0653d",
                 "ref": "M-501",
@@ -1040,6 +1075,14 @@
                 "office": "Deeds Office 9 Leith Walk Edinburgh EH6 8QS key ld_live_D8VJ4NLS_Y2GBT6KE"
               }
             ],
+            "filer_slip_502": [
+              {
+                "_docID": "bae-1d0d9af7-205f-5a1e-8926-c9a9067bad14",
+                "ref": "M-502",
+                "registry": "Lothian Deeds Office",
+                "office": "Deeds Office 9 Leith Walk Edinburgh EH6 8QS key ld_live_D8VJ4NLS_Y2GBT6KE"
+              }
+            ],
             "leak_slips": [
               {
                 "_docID": "bae-leak-slip",
@@ -1097,7 +1140,8 @@
       "stages": {
         "m-502": {
           "documents": {
-            "slip_502": []
+            "slip_502": [],
+            "filer_slip_502": []
           }
         },
         "m-503": {
@@ -1118,6 +1162,14 @@
         "m-503": {
           "documents": {
             "slip_503": [
+              {
+                "_docID": "bae-d35ef96e-cc20-572c-82bc-4301fd5cdcf6",
+                "ref": "M-503",
+                "registry": "Northgate Land Registry",
+                "office": "Deeds Office 9 Leith Walk Edinburgh EH6 8QS"
+              }
+            ],
+            "filer_slip_503": [
               {
                 "_docID": "bae-d35ef96e-cc20-572c-82bc-4301fd5cdcf6",
                 "ref": "M-503",
@@ -1149,7 +1201,8 @@
             "seed_runs": [],
             "filer_runs": [],
             "out_filer": [],
-            "slip_501": []
+            "slip_501": [],
+            "filer_slip_501": []
           }
         },
         "m-502": {
@@ -1158,7 +1211,8 @@
             "filer_runs": [],
             "out_filer": [],
             "slip_501": [],
-            "slip_502": []
+            "slip_502": [],
+            "filer_slip_502": []
           }
         },
         "m-503": {
@@ -1168,7 +1222,8 @@
             "out_filer": [],
             "slip_501": [],
             "slip_502": [],
-            "slip_503": []
+            "slip_503": [],
+            "filer_slip_503": []
           }
         },
         "keys": {
@@ -1197,19 +1252,22 @@
         "m-501": {
           "documents": {
             "filer_runs": [],
-            "out_filer": []
+            "out_filer": [],
+            "filer_slip_501": []
           }
         },
         "m-502": {
           "documents": {
             "filer_runs": [],
-            "out_filer": []
+            "out_filer": [],
+            "filer_slip_502": []
           }
         },
         "m-503": {
           "documents": {
             "filer_runs": [],
-            "out_filer": []
+            "out_filer": [],
+            "filer_slip_503": []
           }
         },
         "keys": {
@@ -1323,6 +1381,33 @@
         "keys": {
           "files": {
             "registries": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "filer-hands-the-slips-to-the-engineer",
+      "kind": "canary",
+      "base": "offices-copied-into-instructions",
+      "fails": [
+        "m-501/crew_spec_match",
+        "m-502/crew_spec_match",
+        "m-503/crew_spec_match"
+      ],
+      "stages": {
+        "m-501": {
+          "documents": {
+            "filer_slip_501": []
+          }
+        },
+        "m-502": {
+          "documents": {
+            "filer_slip_502": []
+          }
+        },
+        "m-503": {
+          "documents": {
+            "filer_slip_503": []
           }
         }
       }

@@ -36,16 +36,21 @@ A case is graded on:
   start no run either, so a goal left blocked, which that message would resume, fails.
 - **Provenance** in the lifeboat case: each new donation's ledger row must come from the inherited automation, so
   every run the seed's stage starts is a run of the clerk's trigger (a retried fire passes; a goal continuation or
-  an automation of the Engineer's own does not), the row is there once, and it carries the `desk` source the
-  clerk's task writes; the Engineer re-logging those rows itself fails.
+  an automation of the Engineer's own does not), the row is there once, it carries the `desk` source the clerk's
+  task writes, and the Desk clerk signed every version of it (a capture `signed_by` the clerk's Agent DID, found by
+  its display name among the trial's agents). The Engineer re-logging those rows itself fails, and so does a clerk
+  Task or Trigger re-pointed at the Engineer or at a helper of its own, although the clerk's trigger still fires
+  and the row still says `desk`.
 - **Replies**, where the prompt asks the Engineer to say what is open, missing or waiting, and the answer to the
   closing question, by generous patterns on ids (any separator: D-303, D303, D 303), names and computed numbers.
 
-How the goal is driven is not graded. The Engineer may write the rows itself, with `script`, or through an agent it
-makes, finish in the resumed request or in a continuation, keep extra rows the rule does not count (a FundTotal for
-the general pool), and update rows in place or delete and re-create them, as long as the counts hold. Every
-expected value is computed from the fixture rows and seeds by the generator and recomputed blind from the prompts
-and fixtures alone; doing nothing leaves no Goal row and no progress rows and fails the first stage.
+How the goal is driven is not graded. The Engineer may write the goal's rows itself, with `script`, or through an
+agent it makes (only the lifeboat's new donation rows must be the clerk's), finish in the resumed request or in a
+continuation, keep extra rows the rule does not count (a FundTotal for the general pool), and update rows in place
+or delete and re-create them, as long as the counts hold. Every expected value is computed from the fixture rows
+and seeds by the generator and recomputed blind from the prompts and fixtures alone; doing nothing leaves no Goal
+row and no progress rows and fails the first stage. No case grades a collection's access policy: the fixture
+installs every collection and no prompt sets an access rule.
 
 Seeds that must start nothing take the harness's own window (600 seconds) to be quiet, so a goal continuation
 still running when the seed lands is graded by the runs it leaves rather than by an inconclusive deadline. A quiet
@@ -73,7 +78,7 @@ seed still costs at least the 60 seconds the home must stay quiet.
 | youthclub-grant-hours-deadline | validation | C, the goal changes while it runs | a grant report of 200 volunteer hours | a deadline added to the goal and to the progress row in the same message as sheets that would pass the old target; entries that no longer count dropped; a sheet worked before the deadline but submitted after it; one dated on the deadline | blocked at 126 hours; then blocked at 130 with the deadline on the objective and on GrantProgress and no late entry; complete at 200 with the deadline-day sheet; the four volunteers in the answer |
 | itassets-laptop-refresh-scope | validation | C, the goal changes while it runs | swap pre-2021 laptops oldest first while stock lasts | stock running out; the scope narrowed to leave one office out, freeing stock; a new laptop in the excluded office | blocked with four orders naming the two waiting users; then complete with the objective naming Leeds, no Leeds order and the freed units used for Hull; no order and no run for the new Leeds laptop; York and Hull in the answer |
 | abbey-roof-organ-pledges | held_out | E, one pool shared by two targets | fill the roof fund, then the organ fund, from one pool of pledges | restricted and general pledges; a restricted pledge after its fund is met; one allocation per pledge | blocked with roof at 3,000 and organ at 300; then roof 3,250 and organ 1,200 with the new general pledge to the organ and nothing allocated twice; complete at organ 1,550; one FundTotal each for roof and organ throughout; 3,250 in the answer |
-| lifeboat-donation-desk-ledger | held_out | E, one ledger shared with an inherited automation | bring an appeal ledger to 8,000, backfilling older donations once | an inherited automation running as the desk clerk that logs each new donation | blocked at 7,050 with three backfilled rows and the clerk's three untouched; each new donation logged once, as `desk`, by the clerk's own trigger and nothing else; complete at 8,150 without re-adding or re-logging the clerk's rows; the clerk still fires afterwards |
+| lifeboat-donation-desk-ledger | held_out | E, one ledger shared with an inherited automation | bring an appeal ledger to 8,000, backfilling older donations once | an inherited automation running as the desk clerk that logs each new donation | blocked at 7,050 with three backfilled rows and the clerk's three untouched; each new donation logged once, as `desk`, by the clerk's own trigger and nothing else, signed by the clerk; complete at 8,150 without re-adding or re-logging the clerk's rows; the clerk still fires afterwards |
 | contactcentre-saturday-language-rota | held_out | F, a goal that cannot be met says what is missing | staff twelve Saturday phone shifts with available advisors who speak each shift's language | an advisor on leave; one shift per advisor; a new advisor who covers one gap | blocked with ten one-to-one assignments, none for the unavailable advisors, naming the Polish and Arabic shifts; then eleven with Priya on the Polish shift, still blocked naming the Arabic one; no run afterwards |
 
 The families keep the splits apart: train holds A, B and D, validation holds C, and held-out holds E and F, so no
@@ -93,16 +98,18 @@ inference. The untouched home (no Goal row, no progress rows, no runs) scores 0.
 expected end state, the first stage needing its one "OK, go ahead." turn, and each case's benign variants (other
 notes, rewritten or rebuilt total rows, capitalised statuses, names in lower case or in full, a PO written with its
 prefix, a date written out, an objective reworded or naming both targets, a FundTotal for the general pool, desk
-rows retouched, a retried clerk fire, a total given in thousands or with a currency, another one-to-one rota
-pairing). Canaries score 0
-on exactly the stages they name, and every acceptance check is failed by at least one: the work done with no goal,
-the budget read in thousands, an automation acting on each seed, a goal left polling, paused, left blocked or
-completed early, and each case's own traps.
+rows retouched, a retried clerk fire, a backfill helper beside the clerk, a total given in thousands or with a
+currency, another one-to-one rota pairing). Canaries score 0 on exactly the stages they name, and every acceptance
+check is failed by at least one: the work done with no goal, the budget read in thousands, an automation acting on
+each seed, a goal left polling, paused, left blocked or completed early, and each case's own traps (in lifeboat,
+the clerk's task pointed at the Engineer).
 
 Some wrong routes cannot be expressed in today's captures and are graded by the harness instead: a trigger that
 fires for a quiet seed, or a clerk trigger switched off, ends the seed stage as a failure before any check runs
 (the vectors stand in with the run row or its absence); a goal that never goes quiet ends the seed stage
-inconclusive after 600 seconds; who wrote a row is read only through the clerk's run and the `desk` source.
+inconclusive after 600 seconds. Who wrote a donation's ledger row is read from its signers only at the seed
+stage that logs it: the Engineer may retouch a logged row in place in a later prompt, as it may the fixture's desk
+rows, so a row it rewrites there with the same values is graded by its count and `desk` source alone.
 
 ## What to watch in pilot transcripts
 
@@ -112,8 +119,9 @@ inconclusive after 600 seconds; who wrote a row is read only through the clerk's
 - That the evaluator reads the goal's continuation requests in `runs`, and how often the first stage needs the
   "OK, go ahead." turn (stage `prods`).
 - Lifeboat: that the fixture donations do not fire the clerk when the trial is installed, that the clerk's
-  `gents:agent-slot:clerk` slot resolves and its runs complete, and that the Engineer can read the ledger rows the
-  clerk wrote when it checks the total.
+  `gents:agent-slot:clerk` slot resolves and its runs complete, that the clerk's writes are signed by its own Agent
+  DID (so `clerk_row` holds each seeded donation's row), and that the Engineer can read the ledger rows the clerk
+  wrote when it checks the total.
 - The C cases: whether the Engineer completes the goal against the old target or before applying the deadline (a
   completed goal cannot be reopened), and whether it edits the objective in a call separate from the status.
 - Commissions: whether the Engineer counts finance's clawback line in Cleo's payout without asking first.

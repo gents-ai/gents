@@ -340,6 +340,45 @@
             "amount",
             "source"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1007"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^desk\\s*clerk$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -388,6 +427,16 @@
           },
           "tier": "acceptance",
           "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "clerk_row",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
         }
       ]
     },
@@ -423,6 +472,45 @@
             "amount",
             "source"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1008"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^desk\\s*clerk$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -468,6 +556,16 @@
                 ]
               }
             ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "clerk_row",
+            "min": 1,
+            "max": 1
           },
           "tier": "acceptance",
           "weight": 1
@@ -665,6 +763,45 @@
             "completion_evidence",
             "last_failure"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_row",
+          "collection": "DonationLedger",
+          "filter": {
+            "ref": {
+              "_eq": "D-1009"
+            }
+          },
+          "fields": [
+            "ref",
+            "amount",
+            "source"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^desk\\s*clerk$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -715,6 +852,16 @@
                 "id": "complete"
               }
             ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "clerk_row",
+            "min": 1,
+            "max": 1
           },
           "tier": "acceptance",
           "weight": 1
