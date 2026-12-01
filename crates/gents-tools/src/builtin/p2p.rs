@@ -487,7 +487,7 @@ impl P2pTool {
                 collection,
                 refusal: AppCollectionRefusal::View,
             }) => Err(guided(format!("{collection} is a view: it is derived from other collections and cannot carry its own document policy, so it is never paired. Pair the source collection if it has no policy"), json!({"argv":["help","pairings"]})).into()),
-            Err(AppCollectionAdmissionError::NotRegistered { collection }) => Err(guided(format!("collection {collection} is not registered on this node; create it with the schema tool here and on the peer with the same collection definition"), json!({"argv":["help","pairings"]})).into()),
+            Err(AppCollectionAdmissionError::NotRegistered { collection }) => Err(guided(format!("collection {collection} is not registered on this node; create it with db schema here and on the peer with the same collection definition"), json!({"argv":["help","pairings"]})).into()),
             Err(error) => Err(error.into()),
         }
     }

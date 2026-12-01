@@ -119,3 +119,34 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "Ship"}}})
     );
 }
+
+#[tokio::test]
+async fn schema_dash_help_is_consistent_with_and_without_schema_grant() {
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let env = ToolCallEnvelope::default();
+    let without_schema = DbTool::new();
+    let with_schema =
+        DbTool::for_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
+
+    for argv in [
+        json!(["schema", "--help", "collection", "create"]),
+        json!(["schema", "collection", "preview", "create", "--help"]),
+        json!(["help", "schema", "collection", "create"]),
+    ] {
+        let a = without_schema
+            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+            .await
+            .unwrap();
+        let b = with_schema
+            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+            .await
+            .unwrap();
+        assert_eq!(a, b, "{argv}");
+        assert!(
+            a.contains(r#"{"argv":["schema","collection","preview","create"]"#),
+            "{argv}: {a}"
+        );
+    }
+
+    node.shutdown().await.expect("shut down test node");
+}

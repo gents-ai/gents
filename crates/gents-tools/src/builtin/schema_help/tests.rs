@@ -1865,10 +1865,10 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
         .unwrap();
     assert!(page.contains("list and get inspect definitions"), "{page}");
 
-    // help explain points to query explain and recovers to root help.
+    // help explain points to db query explain and recovers to root help.
     let refused = refusal(&tool, json!({"argv": ["help", "explain"]})).await;
     assert!(
-        refused["error"].as_str().unwrap().contains("query tool"),
+        refused["error"].as_str().unwrap().contains("db query"),
         "{refused}"
     );
     assert_eq!(
