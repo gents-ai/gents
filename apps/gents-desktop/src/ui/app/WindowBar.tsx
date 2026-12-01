@@ -386,12 +386,13 @@ export function WindowBar({
         <NavSheet route={route} settings={settings} history={history} />
         {wide && !navHoldsHistory && <SidebarToggle />}
         {wide && history && !navHoldsHistory && <HistoryNav history={history} />}
-        {/* a narrow window's session bar names its node itself, and the menu
-            holds the rest, so the session's title has the width */}
+        {/* a narrow window's bar for an open session names its node itself,
+            and the menu holds the rest, so the session's title has the
+            width; a new chat has no title, so it keeps the node */}
         <div
           className={cn(
             "flex min-w-0 shrink",
-            route.name === "session" && "max-md:hidden",
+            route.name === "session" && route.sessionId && "max-md:hidden",
           )}
         >
           <ActiveNodeLabel />
