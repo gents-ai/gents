@@ -324,16 +324,22 @@ impl MailboxTool {
                         Some(filing.payload),
                     )
                 }
-                ParsedCommand::File(file) => (
-                    &self.policy.identity,
-                    request_id.clone(),
-                    self.policy.kind,
-                    self.policy.action,
-                    self.policy.expected_collection.clone(),
-                    file.title,
-                    file.summary,
-                    file.payload,
-                ),
+                ParsedCommand::File(file) => {
+                    let event_id = match self.policy.identity {
+                        NotificationIdentity::Event => notice_event_id(&request_id, &file)?,
+                        NotificationIdentity::Condition { .. } => request_id.clone(),
+                    };
+                    (
+                        &self.policy.identity,
+                        event_id,
+                        self.policy.kind,
+                        self.policy.action,
+                        self.policy.expected_collection.clone(),
+                        file.title,
+                        file.summary,
+                        file.payload,
+                    )
+                }
                 other => return self.run_non_filing(other).await,
             };
         let source_id = identity.source_id(
@@ -668,6 +674,23 @@ fn parse_update_options(
         question,
         deadline_at,
     })
+}
+
+fn notice_event_id(request_id: &str, file: &FileOptions) -> Result<String> {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(
+        serde_json::to_vec(&(
+            file.title.trim(),
+            file.summary.as_deref().map(str::trim),
+            file.payload.as_deref(),
+        ))
+        .context("digest notice")?,
+    );
+    let notice_key: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("{request_id}:notice:{notice_key}"))
 }
 
 struct QuestionFiling {

@@ -83,9 +83,13 @@ impl Tool for DiscoverToolsTool {
             });
         }
         let query = args.query.as_deref().unwrap_or_default().to_lowercase();
+        let has_query = !query.trim().is_empty();
         let results = futures::future::join_all(services.iter().map(|service| async {
             let sid = &service.service_id;
-            let route = super::shared::lookup_service(&self.ctx, sid).await.ok()?;
+            let route = match super::shared::lookup_service(&self.ctx, sid).await {
+                Ok(route) => route,
+                Err(error) => return Err(error),
+            };
             let health = self.ctx.health.get(sid).await;
             let unreachable = matches!(
                 health.as_ref().map(|h| h.status),
@@ -111,44 +115,57 @@ impl Tool for DiscoverToolsTool {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            Some((health, unreachable, names))
+            Ok((health, unreachable, names))
         }))
         .await;
         let mut output = String::new();
         for (service, result) in services.iter().zip(results) {
-            let Some((health, unreachable, names)) = result else {
-                continue;
-            };
             let sid = &service.service_id;
             let name = service.display_name.as_deref().unwrap_or(sid);
-            let description = service.description.as_deref().unwrap_or_default();
-            let haystack = format!(
-                "{sid} {name} {description} {}",
-                names
-                    .iter()
-                    .map(|(name, description)| format!("{name} {description}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-            .to_lowercase();
-            if !query.split_whitespace().all(|word| haystack.contains(word)) {
-                continue;
+            match result {
+                Err(error) => {
+                    output.push_str(&format!(
+                        "## {name} ({sid})\nStatus: unavailable: {error:#}\n\n"
+                    ));
+                }
+                Ok((health, unreachable, names)) => {
+                    let description = service.description.as_deref().unwrap_or_default();
+                    if has_query {
+                        let haystack = format!(
+                            "{sid} {name} {description} {}",
+                            names
+                                .iter()
+                                .map(|(name, description)| format!("{name} {description}"))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        )
+                        .to_lowercase();
+                        if !query.split_whitespace().all(|word| haystack.contains(word)) {
+                            continue;
+                        }
+                    }
+                    output.push_str(&format!(
+                        "## {name} ({sid})\nStatus: {}\n{description}\n\nTools:\n",
+                        format_health_status(health.as_ref())
+                    ));
+                    if unreachable {
+                        output.push_str("  (not contacted — service is unreachable)\n");
+                    }
+                    for (name, description) in names {
+                        output.push_str(&format!("  - {name}: {description}\n"));
+                    }
+                    output.push_str("Next: call describe_tool with this service_id and a tool_name before call_tool.\n\n");
+                }
             }
-            output.push_str(&format!(
-                "## {name} ({sid})\nStatus: {}\n{description}\n\nTools:\n",
-                format_health_status(health.as_ref())
-            ));
-            if unreachable {
-                output.push_str("  (not contacted — service is unreachable)\n");
-            }
-            for (name, description) in names {
-                output.push_str(&format!("  - {name}: {description}\n"));
-            }
-            output.push_str("Next: call describe_tool with this service_id and a tool_name before call_tool.\n\n");
         }
-        Ok(if output.is_empty() {
+        Ok(if output.is_empty() && has_query {
             format!(
                 "No services matched query {query:?}. {} service(s) are enabled.",
+                services.len()
+            )
+        } else if output.is_empty() {
+            format!(
+                "No allowed data services are currently available. {} service(s) are enabled.",
                 services.len()
             )
         } else {
@@ -390,6 +407,65 @@ mod tests {
             2,
             "per-service list_tools must fan out concurrently; a serial \
              fan-out leaves the first service waiting for the second: {output}"
+        );
+    }
+
+    #[tokio::test]
+    async fn discover_surfaces_lookup_service_failure_instead_of_blaming_empty_query() {
+        let (db, _runtime) = super::super::tests::test_node().await;
+        let node = db.node.clone();
+        seed_registry_service(&node, "x-data", "elsewhere", 9198).await;
+
+        let mut context = test_context(Arc::clone(&node), McpPool::new(), ServiceHealthMap::new());
+        context.configuration = gents_inference::resolved::ResolvedConfiguration::Documents(
+            gents_inference::resolved::SelectedConfiguration {
+                node: Arc::clone(&node),
+                actor: context.actor.clone(),
+                documents: Vec::new(),
+            },
+        );
+        let tool = DiscoverToolsTool::new(context);
+
+        let output = tool
+            .call(
+                DiscoverToolsArgs { query: None },
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("discover returns model-readable text");
+
+        assert!(
+            output.contains(
+                "## x-data (x-data)\nStatus: unavailable: MCP configuration chain is unavailable"
+            ),
+            "lookup_service error must surface per service: {output}"
+        );
+        assert!(
+            !output.contains("No services matched query"),
+            "empty query must never be blamed for a lookup_service error: {output}"
+        );
+
+        let resolved_tool = DiscoverToolsTool::new(test_context(
+            Arc::clone(&node),
+            McpPool::new_with_list_tools_handler(|_service_id, _endpoint| async move {
+                Ok(ListToolsResult::with_all_items(vec![stub_tool(
+                    "search_posts",
+                )]))
+            }),
+            ServiceHealthMap::new(),
+        ));
+        let unmatched = resolved_tool
+            .call(
+                DiscoverToolsArgs {
+                    query: Some("nonexistent".to_string()),
+                },
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("discover returns model-readable text");
+        assert!(
+            unmatched.contains(r#"No services matched query "nonexistent"."#),
+            "non-empty query with no resolved matches should report no match: {unmatched}"
         );
     }
 }

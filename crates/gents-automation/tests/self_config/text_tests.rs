@@ -774,7 +774,7 @@ async fn target_id_fills_a_positional_id() {
 #[tokio::test]
 async fn mailbox_help_states_the_identity_choice() {
     let (_fixture, tools) = authenticated_setup("mailbox-help", &["tools"]).await;
-    let choice = "condition identity: one open item per stable finding, updated across requests; event identity: a new item for every request";
+    let choice = "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)";
     for argv in [
         json!(["help", "datastore"]),
         json!(["datastore", "create", "--help"]),

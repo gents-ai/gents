@@ -7,7 +7,7 @@ use gents_session::session::output_render::Ordered;
 
 macro_rules! mailbox_identity_choice {
     () => {
-        "condition identity: one open item per stable finding, updated across requests; event identity: a new item for every request."
+        "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)."
     };
 }
 
@@ -498,8 +498,8 @@ pub(super) fn page(resource: &str) -> Option<Page> {
         "plugin" => Page {
             what: "build a plugin from source held on this node, then inspect and try installed plugins; installation and model tool selection are separate steps.",
             commands: &["plugin build NAME  set: the plugin-source fields (language, source, input_schema, data, tests, description); saves them as the PluginSource document NAME, compiles in the command sandbox, runs the cases and installs node/NAME. Omit set to rebuild the saved document. Needs the pack and pack authority grants", "plugin list  options: limit, cursor", "plugin get NAMESPACE/NAME", "plugin run NAMESPACE/NAME  options.input: the plugin's JSON input; runs it once as your tool call does, serving its data and granted host requests, and returns its output"],
-            notes: "get returns the exact artifact digest and pinned selection. For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved). For first-time selection, read the target Tools document, preserve its other fields and existing integration/plugin entries, then explicitly select integrations.plugins through tools update. Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.",
-            next: "Read tools get and effective config get to verify resolved selection. Call the selected plugin in your next turn.",
+            notes: "get returns the exact artifact digest and pinned selection. For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved). Installed is not selected: pack wire PACKAGE (or pack wire node/NAME for a source-built plugin) selects its plugins on your Tools in one call without hand-editing integrations.plugins (if you lack the pack grant, read tools get and update integrations.plugins while preserving existing entries). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.",
+            next: "Call pack preview wire PACKAGE (or pack wire node/NAME) to select the plugin on your Tools, then call it in your next turn.",
         },
         "pack" => Page {
             what: "inspect verified local plugin artifacts and discover registry packs; install document, plugins and assets packs (pack grant).",
@@ -567,8 +567,8 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                     Some("exercises data_calls and writes with your agent identity"),
                 ),
                 (
-                    json!({"argv":["tools","update"],"set":{"integrations":{"plugins":[{"plugin":"node/log_note","digest":"<DIGEST_FROM_BUILD>"}]}}}),
-                    Some("preserve existing integrations.plugins from tools get; call log_note on your next tool call"),
+                    json!({"argv":["pack","wire","node/log_note"]}),
+                    Some("selects node/log_note on your Tools without hand-editing integrations.plugins; call log_note on your next tool call"),
                 ),
             ],
         )],
@@ -993,7 +993,7 @@ mod pack_page_tests {
             "\"ops\":[\"query\",\"insert\"]",
             "\"stamped\":{\"owner\":\"caller_did\"}",
             "\"on_conflict\":\"ignore\"",
-            "\"tools\",\"update\"",
+            "\"pack\",\"wire\",\"node/log_note\"",
         ] {
             assert!(
                 recipe_json.contains(token),
@@ -1005,6 +1005,7 @@ mod pack_page_tests {
         for phrase in [
             "[\"help\",\"plugin-source\"]",
             "selections_moved",
+            "pack wire",
             "~/.gents/plugin-builds/",
             "afb.toml",
             "manifold.json",
