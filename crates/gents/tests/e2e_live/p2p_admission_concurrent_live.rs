@@ -40,7 +40,7 @@ async fn listen_address(node: &EmbeddedNode) -> String {
         .expect("P2P listen addresses");
     addresses
         .into_iter()
-        .find(|address| address.starts_with("127.0.0.1:") || address.starts_with("[::1]:"))
+        .find(|address| address.contains("@127.0.0.1:") || address.contains("@[::1]:"))
         .expect("the loopback P2P endpoint must be bound when the node is created")
 }
 

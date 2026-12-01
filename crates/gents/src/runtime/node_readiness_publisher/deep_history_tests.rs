@@ -47,7 +47,7 @@ async fn loopback_address(node: &EmbeddedNode) -> Result<String> {
     .context("loopback P2P listener")??;
     addresses
         .into_iter()
-        .find(|address| address.starts_with("127.0.0.1:"))
+        .find(|address| address.contains("@127.0.0.1:"))
         .context("missing loopback P2P listen address")
 }
 
