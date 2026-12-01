@@ -144,9 +144,13 @@ pub fn inline_child_publication_enabled() -> bool {
     true
 }
 
-/// Stages the native parent relationship (and `working_agent` for Goals) for a
-/// child document just created by its selected agent inside `txn`, matching
-/// `Identity.SessionChild.commitAgentChild`.
+/// Stages the native `parent` relationship for an agent-owned session child
+/// document (`AgentMessage`, `AgentOutputSegment`, `AgentToolCall`) just
+/// created inside `txn`, matching `Identity.SessionChild.commitAgentChild`.
+///
+/// Rejects `Goal` and `GoalCreationClaim`, which also require an explicit
+/// `working_agent` grant to the session's selected agent (which may differ
+/// from a user creator).
 pub async fn stage_created_session_child_in_txn(
     txn: &ConfigApplyTxn<'_>,
     collection: SessionChildCollection,
@@ -157,7 +161,14 @@ pub async fn stage_created_session_child_in_txn(
         !doc_id.is_empty() && !session_doc_id.is_empty(),
         "inline session child staging requires physical document IDs"
     );
-    let actor = txn
+    anyhow::ensure!(
+        !matches!(
+            collection,
+            SessionChildCollection::Goal | SessionChildCollection::GoalCreationClaim
+        ),
+        "inline session child staging without an explicit working_agent does not support Goal or GoalCreationClaim"
+    );
+    let _actor = txn
         .actor_did()
         .context("inline session child staging requires an actor")?;
     txn.add_resource_relationship(
@@ -168,14 +179,6 @@ pub async fn stage_created_session_child_in_txn(
         session_doc_id,
     )
     .await?;
-    if matches!(
-        collection,
-        SessionChildCollection::Goal | SessionChildCollection::GoalCreationClaim
-    ) {
-        let agent = identity::Did::new(actor)?;
-        txn.add_actor_relationship(collection.as_str(), doc_id, "working_agent", &agent)
-            .await?;
-    }
     Ok(())
 }
 
@@ -490,7 +493,10 @@ async fn recover_agent_children(
                 .entry(collection)
                 .or_default()
                 .push(child.doc_id.clone());
-            expected_sessions.insert((collection, child.doc_id.clone()), child.session_doc_id.clone());
+            expected_sessions.insert(
+                (collection, child.doc_id.clone()),
+                child.session_doc_id.clone(),
+            );
         }
         let batch_result = access
             .transact_write("session.publish_child_relationships", |txn| {

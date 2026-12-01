@@ -31,7 +31,11 @@ pub async fn append_provider_segment_with_signer(
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "streaming.append_provider_segment",
-            |txn| Box::pin(async move { append_in_txn_with_target(txn, generation, prepared, None).await }),
+            |txn| {
+                Box::pin(
+                    async move { append_in_txn_with_target(txn, generation, prepared, None).await },
+                )
+            },
         )
         .await?;
     if let Some(target) = deferred {

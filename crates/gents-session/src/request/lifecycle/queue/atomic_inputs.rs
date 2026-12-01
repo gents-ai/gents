@@ -554,9 +554,11 @@ async fn background_completion_transaction_attempt(
                 message_sequence: row.message.sequence,
                 created_request: false,
             },
-            Some(gents_store::config_client::session_children::SessionChildTarget::message(
-                row.doc_id,
-            )),
+            Some(
+                gents_store::config_client::session_children::SessionChildTarget::message(
+                    row.doc_id,
+                ),
+            ),
         ));
     }
 

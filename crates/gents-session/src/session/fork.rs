@@ -293,7 +293,8 @@ async fn link_fork_children(
         let rows = response["data"][collection]
             .as_array()
             .context("fork relationship status omitted rows")?;
-        let mut status_by_id = std::collections::HashMap::with_capacity(rows.len());
+        use rapidhash::{HashMapExt as _, RapidHashMap};
+        let mut status_by_id = RapidHashMap::with_capacity(rows.len());
         for row in rows {
             if let Some(id) = row["_docID"].as_str() {
                 status_by_id.insert(id, &row["parent_linked"]);
@@ -331,8 +332,7 @@ async fn link_fork_children(
                         let current = current["data"][collection]
                             .as_array()
                             .context("fork relationship marker read omitted rows")?;
-                        let mut current_by_id =
-                            std::collections::HashMap::with_capacity(current.len());
+                        let mut current_by_id = RapidHashMap::with_capacity(current.len());
                         for row in current {
                             if let Some(id) = row["_docID"].as_str() {
                                 current_by_id.insert(id, &row["parent_linked"]);

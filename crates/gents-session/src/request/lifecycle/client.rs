@@ -451,8 +451,7 @@ async fn load_session_owner_with_pending_in_txn(
         .and_then(|value| value.as_bool());
     let gents_store::config_client::agent_session::AgentSessionRowRead::Present(existing) =
         gents_store::config_client::agent_session::decode_agent_session_read(
-            &response,
-            session_id,
+            &response, session_id,
         )?
     else {
         return Ok(None);
@@ -551,9 +550,9 @@ pub async fn reserve_client_targets(
     let (session, agent, created, relationships_pending) = access
         .transact_signed_conflict_rebuild_with_finality("request.client.reserve_session", |txn| {
             let actor = &actor;
-            Box::pin(async move {
-                ensure_request_session_with_pending_in_txn(txn, create, actor).await
-            })
+            Box::pin(
+                async move { ensure_request_session_with_pending_in_txn(txn, create, actor).await },
+            )
         })
         .await
         .map_err(|failure| {
@@ -2933,7 +2932,12 @@ mod tests {
             let mut create = AgentRequestCreate::base(
                 RequestPurpose::Normal,
                 request_id,
-                RequestScope::new(runtime.did(), user.did(), &agent.agent_did, "steady-session"),
+                RequestScope::new(
+                    runtime.did(),
+                    user.did(),
+                    &agent.agent_did,
+                    "steady-session",
+                ),
                 "hello",
                 "interactive",
                 created_at,
@@ -2950,7 +2954,10 @@ mod tests {
         crate::request::admission::sign_agent_request_create(&user, &mut turn1)
             .await
             .unwrap();
-        assert_eq!(send_client_request(&access, &turn1).await.unwrap(), "turn-1");
+        assert_eq!(
+            send_client_request(&access, &turn1).await.unwrap(),
+            "turn-1"
+        );
 
         let turn2 = make_create("turn-2", "2026-11-04T00:01:00Z");
         let (targets2, trace) =

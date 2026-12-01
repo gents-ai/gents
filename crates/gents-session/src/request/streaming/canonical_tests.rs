@@ -536,6 +536,63 @@ async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fai
     drop(path);
 }
 
+#[tokio::test]
+async fn inline_relationship_failure_rolls_back_created_children() {
+    use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
+    use gents_store::config_client::{ConfigApplyTxn, RelationshipMatch};
+
+    let message = Message::Assistant {
+        request_id: None,
+        id: Some("provider-message".into()),
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: "tool-1".into(),
+            call_id: Some("provider-call".into()),
+            function: ToolFunction::new("read".into(), serde_json::json!({"path":"note.txt"})),
+            signature: None,
+            additional_params: None,
+        })],
+    };
+    let (node, path, lifecycle, _) = fixture("inline-rel-failure-rollback").await;
+    let before = published_children(&node, &lifecycle).await;
+
+    let (result, trace) = ConfigApplyTxn::with_relationship_change_failure(
+        Some(RelationshipMatch::first("AgentMessage", "parent")),
+        publish_tool_turn_for_rollback_test(&node, &lifecycle, &message),
+    )
+    .await;
+    let error = result.expect_err("injected AgentMessage parent grant failure must abort publish");
+    assert!(
+        format!("{error:?}").contains("InjectedRelationshipFailure")
+            || format!("{error:?}").contains("injected"),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|change| change.collection == "AgentMessage" && change.relation == "parent"),
+        "expected inline AgentMessage parent relationship attempt in trace: {trace:?}"
+    );
+
+    let after_failure = published_children(&node, &lifecycle).await;
+    assert_eq!(
+        after_failure, before,
+        "failed inline relationship grant must roll back all created children and never commit parent_linked: true"
+    );
+
+    let published = publish_tool_turn_for_rollback_test(&node, &lifecycle, &message)
+        .await
+        .unwrap();
+    let after_retry = published_children(&node, &lifecycle).await;
+    assert_eq!(child_links(&after_retry), vec![true, true, true]);
+    assert_eq!(
+        after_retry["AgentMessage"][0]["_docID"],
+        published.message_doc_id.as_str()
+    );
+    node.shutdown().await.expect("shut down test node");
+    drop(path);
+}
+
 async fn recovery_receipt_fixture(
     name: &str,
 ) -> (

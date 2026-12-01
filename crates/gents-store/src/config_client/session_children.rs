@@ -186,7 +186,8 @@ pub async fn transcript_message_bound_variables(
     txn: &ConfigApplyTxn<'_>,
     message: &gents_protocol::output::TranscriptMessage,
 ) -> Result<serde_json::Value> {
-    let (variables, _, _) = transcript_message_bound_variables_with_flag(txn, message, false).await?;
+    let (variables, _, _) =
+        transcript_message_bound_variables_with_flag(txn, message, false).await?;
     Ok(variables)
 }
 
@@ -243,6 +244,10 @@ pub fn fork_message_bound_variables_for_session(
     session_doc: String,
     agent: String,
 ) -> Result<serde_json::Value> {
+    anyhow::ensure!(
+        !session_doc.is_empty() && !agent.is_empty(),
+        "fork session child binding requires physical session and agent identities"
+    );
     transcript_message_variables_with_binding(
         message,
         session_doc,
@@ -274,6 +279,10 @@ pub fn fork_output_segment_bound_variables_for_session(
     session_doc: String,
     agent: String,
 ) -> Result<serde_json::Value> {
+    anyhow::ensure!(
+        !session_doc.is_empty() && !agent.is_empty(),
+        "fork session child binding requires physical session and agent identities"
+    );
     let mut variables = output_segment_create_variables(segment)?;
     variables["input"]["session_doc_id"] = session_doc.into();
     variables["input"]["agent_did"] = agent.into();

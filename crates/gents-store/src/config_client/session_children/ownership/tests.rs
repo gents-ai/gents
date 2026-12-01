@@ -372,9 +372,7 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
 #[tokio::test]
 async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error() {
     assert!(inline_child_publication_enabled());
-    assert!(
-        !without_child_relationship_repair(async { inline_child_publication_enabled() }).await
-    );
+    assert!(!without_child_relationship_repair(async { inline_child_publication_enabled() }).await);
 
     let home = tempfile::tempdir().unwrap();
     let runtime = KeyIdentity::load_or_create(home.path().join("node"), None).unwrap();
@@ -449,11 +447,48 @@ async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error()
         .await
         .unwrap();
 
-    let recovered =
-        recover_agent_session_child_relationships_with_access(&access, runtime.did(), &actor)
-            .await
-            .unwrap();
+    // Inject a failure on the 3rd relationship grant so the first 16-child
+    // batch aborts and exercises the per-child fallback branch, while the
+    // remaining 2 children still commit in a single second batch.
+    let (recovered, rel_trace) = ConfigApplyTxn::with_relationship_change_failure(
+        Some(crate::config_client::RelationshipMatch {
+            collection: Some("AgentMessage"),
+            relation: Some("parent"),
+            kind: Some(crate::config_client::RelationshipChangeKind::Add),
+            nth: 3,
+        }),
+        recover_agent_session_child_relationships_with_access(&access, runtime.did(), &actor),
+    )
+    .await;
+    let recovered = recovered.unwrap();
     assert_eq!(recovered, 18);
+    // 3 attempts in aborted batch 1 + 16 per-child fallback retries + 2 in batch 2 = 21.
+    assert_eq!(
+        rel_trace.len(),
+        21,
+        "expected batch-1 abort at #3, 16 fallback retries, and 2 in batch 2; got {rel_trace:?}"
+    );
+
+    // Goal/GoalCreationClaim must be rejected by stage_created_session_child_in_txn
+    // because working_agent must be passed explicitly rather than inferred from actor_did.
+    let goal_reject = access
+        .transact_write("test.batch.reject_goal_inline", |txn| {
+            let session_doc = &session_doc;
+            Box::pin(async move {
+                stage_created_session_child_in_txn(
+                    txn,
+                    SessionChildCollection::Goal,
+                    "bae-fake-goal",
+                    session_doc,
+                )
+                .await
+            })
+        })
+        .await;
+    assert!(
+        goal_reject.is_err(),
+        "stage_created_session_child_in_txn must reject Goal without explicit working_agent"
+    );
 
     let reader_rows = reader_access
         .execute(r#"{ AgentMessage(filter: { session_id: { _eq: "batched" } }) { _docID } }"#)
