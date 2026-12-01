@@ -479,6 +479,7 @@ fn policy_summary(policy: &ToolPolicySurface) -> BTreeMap<String, Vec<String>> {
         [
             (policy.context_budget, CONTEXT_BUDGET_TOOL_NAME),
             (policy.session_history, SESSION_HISTORY_TOOL_NAME),
+            (policy.memory, MEMORY_TOOL_NAME),
             (policy.include_defra_query(), DEFRA_QUERY_TOOL_NAME),
         ]
         .into_iter()

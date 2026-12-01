@@ -2,9 +2,9 @@
 //! multilingual embedder, hybrid retrieval, and a bounded `memory` tool.
 //!
 //! The collections are part of the runtime baseline under the household
-//! `agent_memory` policy. A row's `agent_doc_id` names its Agent document, so
-//! ACP grants the agent the owner boundary and memory outlives the session
-//! that wrote it.
+//! `agent_memory` policy. A row's `agent` relation (`_agentID`) names its
+//! Agent document, so ACP grants the agent the owner boundary and memory
+//! outlives the session that wrote it.
 
 use std::sync::Arc;
 
@@ -701,12 +701,13 @@ impl Tool for MemoryTool {
                 "list"
             }
         });
-        if action != "help" {
-            args.validate_bounds()?;
+        if action == "help" {
+            let value = json!({"help": help_text(args.topic.as_deref())});
+            return Ok(serde_json::to_string(&value).map_err(anyhow::Error::from)?);
         }
+        args.validate_bounds()?;
         let store = self.store().await?;
         let value = match action {
-            "help" => json!({"help": help_text(args.topic.as_deref())}),
             "remember" => {
                 let (session_id, session_doc_id) = store
                     .session_scope(runtime, args.session_id.as_deref())

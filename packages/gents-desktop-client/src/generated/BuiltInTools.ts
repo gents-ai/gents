@@ -19,7 +19,7 @@ enable_goal_creation?: boolean | null,
 enable_session_history_tool?: boolean | null,
 /**
  * The `memory` tool and its automatic context injection. Unset is
- * enabled; a tool-less agent sets this to false.
+ * disabled.
  */
 enable_memory_tool?: boolean | null,
 /**
