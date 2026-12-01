@@ -166,7 +166,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         ResolvedToolSelection {
             enable_p2p_tool: true,
             enable_self_config: true,
-            hidden_tool_names: vec!["p2p".into(), "provider_limits".into()],
+            hidden_tool_names: vec!["db".into(), "provider_limits".into()],
             ..ResolvedToolSelection::default()
         },
         &ToolCeiling::meta_only(),
@@ -185,7 +185,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .preamble()
         .to_owned();
     let active_hidden = active_surface.effective_hidden_tool_names();
-    assert_eq!(active_hidden, vec!["provider_limits", "p2p"]);
+    assert_eq!(active_hidden, vec!["provider_limits", "db"]);
     assert!(
         active_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
         "preamble should carry static script discovery guidance: {active_preamble}"
@@ -202,7 +202,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .split_once(" Additional granted tools are available inside `script`;")
         .expect("direct and static script discovery sentences");
     assert!(direct_part.contains("script"), "{direct_part}");
-    assert!(!direct_part.contains("p2p"), "{direct_part}");
+    assert!(!direct_part.contains("db"), "{direct_part}");
     assert!(!direct_part.contains("provider_limits"), "{direct_part}");
 
     let built_active = active_surface.build_tools(&runtime).await.unwrap();
@@ -268,7 +268,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         ResolvedToolSelection {
             enable_p2p_tool: true,
             enable_self_config: true,
-            hidden_tool_names: vec!["p2p".into(), "provider_limits".into()],
+            hidden_tool_names: vec!["db".into(), "provider_limits".into()],
             ..ResolvedToolSelection::default()
         },
         &ToolCeiling::meta_only(),
@@ -290,7 +290,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         !no_script_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
         "preamble should omit script discovery guidance without script: {no_script_preamble}"
     );
-    assert!(no_script_preamble.contains("p2p"), "{no_script_preamble}");
+    assert!(no_script_preamble.contains("db"), "{no_script_preamble}");
     assert!(
         no_script_preamble.contains("provider_limits"),
         "{no_script_preamble}"

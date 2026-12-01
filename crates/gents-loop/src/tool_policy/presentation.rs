@@ -64,9 +64,7 @@ pub fn default_hidden(name: &str) -> bool {
             | "grep"
             | "glob"
             | "list_files"
-            | "schema"
-            | "query"
-            | "write"
+            | "db"
             | "sessions"
             | "goal"
             | "mailbox"
@@ -77,7 +75,6 @@ pub fn default_hidden(name: &str) -> bool {
             | "browser_exec"
             | "charts"
             | "data_tables"
-            | "p2p"
             | "provider_limits"
     )
 }

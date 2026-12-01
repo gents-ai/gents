@@ -1164,11 +1164,9 @@ pub(crate) mod tests {
             "grep",
             "glob",
             "list_files",
-            "schema",
-            "query",
+            "db",
             "sessions",
             "goal",
-            "p2p",
             "provider_limits",
             "mailbox",
         ];

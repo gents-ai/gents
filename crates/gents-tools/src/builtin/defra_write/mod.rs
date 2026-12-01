@@ -561,16 +561,16 @@ pub(crate) fn write_grant_guidance(
     if !collections.is_empty() && collections.iter().all(granted) {
         return json!({
             "writable": true,
-            "how": format!("Your Tools already grant the write tool {names}."),
+            "how": format!("Your Tools already grant db mutate for {names}."),
         });
     }
     if !holds_tools {
         return json!({
             "writable": false,
-            "how": format!("Writes go through the write tool, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there and you do not hold the tools category of config, so you cannot add it. The node's User, or an agent that configures your Tools (the Engineer), adds it with config {{\"argv\":[\"tools\",\"update\"],\"options\":{{\"agent\":YOUR_AGENT_DID}},\"set\":{{\"datastore\":{{...}}}}}}."),
+            "how": format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there and you do not hold the tools category of config, so you cannot add it. The node's User, or an agent that configures your Tools (the Engineer), adds it with config {{\"argv\":[\"tools\",\"update\"],\"options\":{{\"agent\":YOUR_AGENT_DID}},\"set\":{{\"datastore\":{{...}}}}}}."),
         });
     }
-    let how = format!("Writes go through the write tool, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there yet. Add it with next_call, then call write on your next tool call in this same response (keep working, do not end your reply).");
+    let how = format!("Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {names} is not there yet. Add it with next_call, then call db mutate on your next tool call in this same response (keep working, do not end your reply).");
     match datastore {
         Some(group) => {
             let mut group = group.clone();

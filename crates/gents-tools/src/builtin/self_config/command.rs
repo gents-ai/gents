@@ -612,11 +612,11 @@ impl ConfigCommandTool {
             bail!("missing config command; see [\"help\"]");
         };
         if command == "schema" {
-            bail!("Schema management uses the separate schema tool. Call schema with argv:[\"help\"]. Enable it through Tools.built_ins.enable_schema_tool; config grants do not imply schema access");
+            bail!("Schema management uses the db tool (argv:[\"schema\",...]). Call db with argv:[\"help\",\"schema\"]. Enable it through Tools.built_ins.enable_schema_tool; config grants do not imply schema access");
         }
         if matches!(command, "documents" | "document" | "docs" | "doc") {
             bail!(
-                "Application data documents use the separate query, write, and schema tools, not config (enable them in Tools.datastore / Tools.built_ins.enable_schema_tool). Granted config resources: {}. See [\"help\"]",
+                "Application data documents use the db tool (query, mutate, and schema subcommands), not config (enable them in Tools.datastore / Tools.built_ins.enable_schema_tool). Granted config resources: {}. See [\"help\"]",
                 model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
             );
         }

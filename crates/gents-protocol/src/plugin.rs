@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const WRITE_TOOL_NAME: &str = "write";
-
 /// Bounds guest memory even when a pack requests a larger resource budget.
 pub const MAX_DECLARED_MEMORY_MIB: u32 = 4096;
 /// Bounds the time a guest may hold runtime resources for one invocation.

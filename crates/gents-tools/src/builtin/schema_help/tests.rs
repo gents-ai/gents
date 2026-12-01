@@ -1,9 +1,35 @@
 use super::*;
+use crate::builtin::db::DbTool;
 use crate::surface::{AgentToolSurfaceConfig, ResolvedToolSelection, ToolCeiling};
-use gents_protocol::tool_names::SCHEMA_TOOL_NAME;
+use gents_loop::tool::Tool;
+use gents_protocol::tool_names::DB_TOOL_NAME;
 
 fn args(value: Value) -> SchemaParams {
     serde_json::from_value(value).unwrap()
+}
+
+async fn call_raw(tool: &SchemaTool, value: Value) -> std::result::Result<String, String> {
+    let is_db = value
+        .get("argv")
+        .and_then(Value::as_array)
+        .is_some_and(|argv| {
+            argv.first().and_then(Value::as_str) == Some("schema")
+                || (argv.first().and_then(Value::as_str) == Some("help")
+                    && argv.get(1).and_then(Value::as_str) == Some("schema"))
+        });
+    if is_db {
+        Tool::call(
+            &DbTool::for_schema(tool.clone()),
+            serde_json::from_value(value).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+    } else {
+        tool.call_schema(args(value), &gents_loop::tool::ToolCallEnvelope::default())
+            .await
+            .map_err(|error| error.0)
+    }
 }
 
 #[test]
@@ -90,13 +116,7 @@ fn argument_recovery_does_not_choose_between_conflicting_sdl_inputs() {
 }
 
 async fn call(tool: &SchemaTool, value: Value) -> Value {
-    serde_json::from_str(
-        &tool
-            .call(args(value), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap(),
-    )
-    .unwrap()
+    serde_json::from_str(&call_raw(tool, value).await.unwrap()).unwrap()
 }
 async fn apply(tool: &SchemaTool, mut value: Value) -> Value {
     value["argv"]
@@ -225,12 +245,7 @@ async fn contracts_runtime_schema_publication_matches_lean() {
         .await
         .unwrap();
         let mut intent = json!({"argv":["collection","preview","create"],"options":{"sdl":"type Probe { value: String }"}});
-        let preview = tool
-            .call(
-                args(intent.clone()),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await;
+        let preview = call_raw(&tool, intent.clone()).await;
         intent["argv"].as_array_mut().unwrap().remove(1);
         intent["options"]["digest"] = if artifact {
             preview
@@ -242,10 +257,8 @@ async fn contracts_runtime_schema_publication_matches_lean() {
         } else {
             json!("wrong")
         };
-        let accepted = if surface.tool_names().contains(&SCHEMA_TOOL_NAME.to_owned()) {
-            tool.call(args(intent), &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .is_ok()
+        let accepted = if surface.tool_names().contains(&DB_TOOL_NAME.to_owned()) {
+            call_raw(&tool, intent).await.is_ok()
         } else {
             false
         };
@@ -316,12 +329,9 @@ async fn schema_publication_uses_agent_native_authority() {
         )
         .unwrap();
         assert!(
-            tool.call(
-                args(json!({"argv":["collection","list"]})),
-                &gents_loop::tool::ToolCallEnvelope::default()
-            )
-            .await
-            .is_err(),
+            call_raw(&tool, json!({"argv":["collection","list"]}))
+                .await
+                .is_err(),
             "collection discovery must honor the agent's native node permission"
         );
         let admin =
@@ -364,12 +374,7 @@ async fn schema_publication_uses_agent_native_authority() {
             .await
             .unwrap();
         let mut intent = json!({"argv":["collection","preview","create"],"options":{"sdl":"type AgentSchemaProbe { value: String }"}});
-        let preview = tool
-            .call(
-                args(intent.clone()),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await;
+        let preview = call_raw(&tool, intent.clone()).await;
         intent["argv"].as_array_mut().unwrap().remove(1);
         intent["options"]["digest"] = if case.input.artifact {
             preview
@@ -381,10 +386,8 @@ async fn schema_publication_uses_agent_native_authority() {
         } else {
             json!("wrong")
         };
-        let accepted = if surface.tool_names().contains(&SCHEMA_TOOL_NAME.to_owned()) {
-            tool.call(args(intent), &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .is_ok()
+        let accepted = if surface.tool_names().contains(&DB_TOOL_NAME.to_owned()) {
+            call_raw(&tool, intent).await.is_ok()
         } else {
             false
         };
@@ -601,14 +604,9 @@ async fn additive_recovery_preserves_documents_and_rejects_stale_preview() {
     );
     let applied = call(&tool, preview["next_call"]["args"].clone()).await;
     assert_eq!(applied["committed"], true);
-    assert!(tool
-        .call(
-            args(preview["next_call"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
+    assert!(call_raw(&tool, preview["next_call"]["args"].clone())
         .await
         .unwrap_err()
-        .to_string()
         .contains("stale digest"));
     let rows = access
         .execute("{ WorkItem { title handoff_id } }")
@@ -661,11 +659,7 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
         vec!["help", "view"],
         vec!["help", "indexes", "vector", "hnsw"],
     ] {
-        assert!(!tool
-            .call(
-                args(json!({"argv":path})),
-                &gents_loop::tool::ToolCallEnvelope::default()
-            )
+        assert!(!call_raw(&tool, json!({"argv":path}))
             .await
             .unwrap()
             .is_empty());
@@ -674,16 +668,9 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
         json!({"argv":["collection","preview","create"],"options":{"sdl":"type Bad { value: Bool }"}}),
         json!({"argv":["collection","get"],"target_id":"Missing"}),
     ] {
-        let error = tool
-            .call(args(intent), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap_err();
-        let body: Value = serde_json::from_str(&error.to_string()).unwrap();
-        assert!(tool
-            .call(
-                args(body["recovery"]["args"].clone()),
-                &gents_loop::tool::ToolCallEnvelope::default()
-            )
+        let error = call_raw(&tool, intent).await.unwrap_err();
+        let body: Value = serde_json::from_str(&error).unwrap();
+        assert!(call_raw(&tool, body["recovery"]["args"].clone())
             .await
             .is_ok());
     }
@@ -706,9 +693,9 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
     )
     .await
     .unwrap();
-    assert!(!surface.tool_names().contains(&SCHEMA_TOOL_NAME.to_owned()));
-    let error=tool.call(args(json!({"argv":["collection","preview","update"],"target_id":"Tools","options":{"patch":[{"op":"add","path":"/Tools/Fields/-","value":{"Name":"bad","Kind":"String"}}]}})), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap_err();
-    assert!(error.to_string().contains("Gents-managed"));
+    assert!(!surface.tool_names().contains(&DB_TOOL_NAME.to_owned()));
+    let error = call_raw(&tool, json!({"argv":["collection","preview","update"],"target_id":"Tools","options":{"patch":[{"op":"add","path":"/Tools/Fields/-","value":{"Name":"bad","Kind":"String"}}]}})).await.unwrap_err();
+    assert!(error.contains("Gents-managed"));
 }
 
 /// A lens module whose `transform` returns `lens.next()`, so every record
@@ -807,15 +794,13 @@ async fn inline_lens_migration_carries_existing_rows_through_native_owner() {
         &dest,
         defra_node::LensModule::from_path("/tmp/forbidden.wasm"),
     );
-    assert!(tool
-        .call(
-            args(json!({"argv":["migration","preview","set"],"options":{"config":path_lens}})),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("file path"));
+    assert!(call_raw(
+        &tool,
+        json!({"argv":["migration","preview","set"],"options":{"config":path_lens}}),
+    )
+    .await
+    .unwrap_err()
+    .contains("file path"));
 }
 
 #[tokio::test]
@@ -839,8 +824,8 @@ async fn batch_retains_prior_commit_and_does_not_attempt_later_calls() {
     let access = ConfigAccess::local(node);
     let first=call(&tool,json!({"argv":["collection","preview","create"],"options":{"sdl":"type BatchFirst { title: String }"}})).await;
     let last=call(&tool,json!({"argv":["collection","preview","create"],"options":{"sdl":"type BatchLast { title: String }"}})).await;
-    let result=tool.call(args(json!({"argv":["batch"],"options":{"operations":[first["next_call"]["args"],{"argv":["collection","get"],"target_id":"Missing"},last["next_call"]["args"]]}})), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap_err();
-    let failure: Value = serde_json::from_str(&result.to_string()).unwrap();
+    let result = call_raw(&tool, json!({"argv":["batch"],"options":{"operations":[first["next_call"]["args"],{"argv":["collection","get"],"target_id":"Missing"},last["next_call"]["args"]]}})).await.unwrap_err();
+    let failure: Value = serde_json::from_str(&result).unwrap();
     assert_eq!(failure["unattempted"], 1);
     assert_eq!(failure["results"][0]["ok"], true);
     assert!(access
@@ -874,17 +859,11 @@ async fn malformed_schema_previews_return_executable_help_without_publication() 
         json!({"argv":["collection","preview","update"],"target_id":"Shape","options":{"patch":[{"op":"add","path":"/Shape/Fields/-"}]}}),
         json!({"argv":["unknown","create"]}),
     ] {
-        let error = tool
-            .call(args(value), &gents_loop::tool::ToolCallEnvelope::default())
+        let error = call_raw(&tool, value).await.unwrap_err();
+        let error: Value = serde_json::from_str(&error).unwrap();
+        call_raw(&tool, error["recovery"]["args"].clone())
             .await
-            .unwrap_err();
-        let error: Value = serde_json::from_str(&error.0).unwrap();
-        tool.call(
-            args(error["recovery"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+            .unwrap();
     }
     assert_eq!(
         before,
@@ -901,43 +880,22 @@ async fn config_shaped_schema_calls_preview_then_apply_without_rewriting_the_rec
     let node = db.node.clone();
     let tool = SchemaTool::new(node.clone());
     let access = ConfigAccess::local(node);
-    let help = tool
-        .call(
-            args(json!({"argv":["collection","create","--help"]})),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    let help = call_raw(&tool, json!({"argv":["collection","create","--help"]}))
         .await
         .unwrap();
     assert_eq!(
         help,
-        tool.call(
-            args(json!({"argv":["help","collection","create"]})),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
-        .await
-        .unwrap()
+        call_raw(&tool, json!({"argv":["help","collection","create"]}))
+            .await
+            .unwrap()
     );
     let request = json!({"argv":["collection","create"],"options":{"sdl":"type CallShape { value: String }"}});
-    let error: Value = serde_json::from_str(
-        &tool
-            .call(
-                args(request),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap_err()
-            .0,
-    )
-    .unwrap();
+    let error: Value = serde_json::from_str(&call_raw(&tool, request).await.unwrap_err()).unwrap();
     assert_eq!(
         error["recovery"]["args"]["argv"],
-        json!(["collection", "preview", "create"])
+        json!(["schema", "collection", "preview", "create"])
     );
-    let text = tool
-        .call(
-            args(error["recovery"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    let text = call_raw(&tool, error["recovery"]["args"].clone())
         .await
         .unwrap();
     assert!(text.find("\"effect\"").unwrap() < text.find("\"next_call\"").unwrap());
@@ -957,15 +915,13 @@ async fn config_shaped_schema_calls_preview_then_apply_without_rewriting_the_rec
     )
     .await;
     assert_eq!(positional, named);
-    assert!(tool
-        .call(
-            args(json!({"argv":["collection","get","CallShape"],"target_id":"Other"})),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
-        .await
-        .unwrap_err()
-        .0
-        .contains("conflicts"));
+    assert!(call_raw(
+        &tool,
+        json!({"argv":["collection","get","CallShape"],"target_id":"Other"}),
+    )
+    .await
+    .unwrap_err()
+    .contains("conflicts"));
 }
 
 #[tokio::test]
@@ -974,20 +930,10 @@ async fn misplaced_preview_returns_the_corrected_call_without_publishing() {
     let node = db.node.clone();
     let tool = SchemaTool::new(node.clone());
     let request = json!({"argv":["collection","create"],"options":{"preview":true,"sdl":"type RecoveryShape { value: String }"}});
-    let error: Value = serde_json::from_str(
-        &tool
-            .call(
-                args(request),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap_err()
-            .0,
-    )
-    .unwrap();
+    let error: Value = serde_json::from_str(&call_raw(&tool, request).await.unwrap_err()).unwrap();
     assert_eq!(
         error["recovery"]["args"]["argv"],
-        json!(["collection", "preview", "create"])
+        json!(["schema", "collection", "preview", "create"])
     );
     assert!(error["recovery"]["args"]["options"]
         .get("preview")
@@ -1016,16 +962,13 @@ async fn schema_argument_recovery_preserves_intent_without_publishing() {
         json!({"argv":["collection","create","SyntaxProbe"],"options":{"schema":sdl}}),
         json!({"argv":["collection","create"],"target_id":"SyntaxProbe","options":{"sdl":sdl,"digest":"old"}}),
     ] {
-        let error = tool
-            .call(
-                args(request),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap_err();
-        let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+        let error = call_raw(&tool, request).await.unwrap_err();
+        let error: Value = serde_json::from_str(&error).unwrap();
         let next = &error["recovery"]["args"];
-        assert_eq!(next["argv"], json!(["collection", "preview", "create"]));
+        assert_eq!(
+            next["argv"],
+            json!(["schema", "collection", "preview", "create"])
+        );
         assert!(next.get("target_id").is_none());
         assert_eq!(next["options"]["sdl"], sdl);
         assert!(next["options"].get("digest").is_none());
@@ -1044,26 +987,22 @@ async fn schema_help_with_command_context_does_not_mutate() {
     let db = node().await;
     let node = db.node.clone();
     let tool = SchemaTool::new(node.clone());
-    let help = tool.call(args(json!({"argv":["collection","update","--help"],"target_id":"Absent","options":{"patch":[{"op":"remove","path":"/Absent/Fields/0"}]}})), &gents_loop::tool::ToolCallEnvelope::default()).await.unwrap();
+    let help = call_raw(&tool, json!({"argv":["collection","update","--help"],"target_id":"Absent","options":{"patch":[{"op":"remove","path":"/Absent/Fields/0"}]}})).await.unwrap();
     assert!(help.starts_with("collection preview update"));
-    let error = tool
-        .call(
-            args(json!({"argv":["help","indexes","vector","imaginary"]})),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err();
-    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
-    assert_eq!(
-        error["recovery"]["args"]["argv"],
-        json!(["help", "indexes", "vector"])
-    );
-    tool.call(
-        args(error["recovery"]["args"].clone()),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+    let error = call_raw(
+        &tool,
+        json!({"argv":["help","indexes","vector","imaginary"]}),
     )
     .await
-    .unwrap();
+    .unwrap_err();
+    let error: Value = serde_json::from_str(&error).unwrap();
+    assert_eq!(
+        error["recovery"]["args"]["argv"],
+        json!(["help", "schema", "indexes", "vector"])
+    );
+    call_raw(&tool, error["recovery"]["args"].clone())
+        .await
+        .unwrap();
     assert!(ConfigAccess::local(node)
         .collection_version("Absent")
         .await
@@ -1079,27 +1018,22 @@ async fn invalid_sdl_points_to_its_concept_without_rewriting_it() {
     for (sdl, expected) in [
         (
             "type BadScalar { active: Bool }",
-            vec!["help", "fields", "types"],
+            vec!["help", "schema", "fields", "types"],
         ),
         (
             "type BadText { body: String } @fulltext(fields: [body]) type BadText",
-            vec!["help", "indexes", "fulltext"],
+            vec!["help", "schema", "indexes", "fulltext"],
         ),
     ] {
-        let error = tool
-            .call(
-                args(json!({"argv":["collection","preview","create"],"options":{"sdl":sdl}})),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap_err();
-        let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+        let error = call_raw(
+            &tool,
+            json!({"argv":["collection","preview","create"],"options":{"sdl":sdl}}),
+        )
+        .await
+        .unwrap_err();
+        let error: Value = serde_json::from_str(&error).unwrap();
         assert_eq!(error["recovery"]["args"]["argv"], json!(expected));
-        let page = tool
-            .call(
-                args(error["recovery"]["args"].clone()),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+        let page = call_raw(&tool, error["recovery"]["args"].clone())
             .await
             .unwrap();
         assert!(page.contains("```graphql"));
@@ -1114,14 +1048,7 @@ async fn invalid_sdl_points_to_its_concept_without_rewriting_it() {
 }
 
 async fn refusal(tool: &SchemaTool, value: Value) -> Value {
-    serde_json::from_str(
-        &tool
-            .call(args(value), &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-            .unwrap_err()
-            .0,
-    )
-    .unwrap()
+    serde_json::from_str(&call_raw(tool, value).await.unwrap_err()).unwrap()
 }
 
 async fn scratch_rows(node: &Arc<EmbeddedNode>) -> usize {
@@ -1171,7 +1098,7 @@ async fn collection_cleanup_empties_removes_and_frees_the_name() {
     );
     assert_eq!(
         full["recovery"]["args"]["argv"],
-        json!(["collection", "preview", "empty", "Scratch"])
+        json!(["schema", "collection", "preview", "empty", "Scratch"])
     );
 
     let preview = call(&tool, full["recovery"]["args"].clone()).await;
@@ -1181,14 +1108,9 @@ async fn collection_cleanup_empties_removes_and_frees_the_name() {
     assert_eq!(scratch_rows(&node).await, 2);
 
     seed_scratch(&node, "three").await;
-    assert!(tool
-        .call(
-            args(preview["next_call"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default()
-        )
+    assert!(call_raw(&tool, preview["next_call"]["args"].clone())
         .await
         .unwrap_err()
-        .to_string()
         .contains("stale digest"));
     assert_eq!(scratch_rows(&node).await, 3);
 
@@ -1359,7 +1281,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         assert!(users[0].contains(expected), "{refused}");
         assert_eq!(
             refused["recovery"]["then"]["args"]["argv"],
-            json!(["collection", "preview", "remove"])
+            json!(["schema", "collection", "preview", "remove"])
         );
         let preview = call(
             &tool,
@@ -1640,7 +1562,7 @@ async fn schema_preview_and_publication_expose_ignored_native_directives() {
     assert!(access.get("next_call").is_none(), "{result}");
     let how = access["how"].as_str().unwrap();
     assert!(
-        how.contains("write tool")
+        how.contains("db mutate")
             && how.contains("datastore.write_collections")
             && how.contains("WarningProbe")
             && how.contains("you do not hold the tools category"),
@@ -1710,7 +1632,7 @@ async fn collection_list_names_application_collections_unless_all_are_asked_for(
     );
     assert_eq!(
         apps["next_call"],
-        json!({"tool":"schema","args":{"argv":["collection","list"],"options":{"scope":"all"}}})
+        json!({"tool":"db","args":{"argv":["schema","collection","list"],"options":{"scope":"all"}}})
     );
 
     let all = call(&tool, apps["next_call"]["args"].clone()).await;
@@ -1726,17 +1648,10 @@ async fn collection_list_names_application_collections_unless_all_are_asked_for(
 #[tokio::test]
 async fn schema_definition_names_resources_and_verbs() {
     let db = node().await;
-    let tool = SchemaTool::new(db.node.clone());
+    let tool = DbTool::for_schema(SchemaTool::new(db.node.clone()));
     let def = Tool::definition(&tool, String::new()).await;
-    assert_eq!(def.name, SCHEMA_TOOL_NAME);
-    for expected in [
-        "collection",
-        "version",
-        "view",
-        "migration",
-        "batch",
-        "never first in argv",
-    ] {
+    assert_eq!(def.name, DB_TOOL_NAME);
+    for expected in ["schema", "query", "mutate", "p2p"] {
         assert!(
             def.description.contains(expected),
             "missing {expected:?} in description: {}",
@@ -1747,9 +1662,7 @@ async fn schema_definition_names_resources_and_verbs() {
         .as_str()
         .unwrap();
     assert!(
-        argv_desc.contains("singular resource")
-            && argv_desc.contains("collection")
-            && argv_desc.contains("never a collection name"),
+        argv_desc.contains("schema") && argv_desc.contains("help"),
         "{argv_desc}"
     );
     db.node.shutdown().await.unwrap();
@@ -1813,7 +1726,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
         let refused = refusal(&tool, bad.clone()).await;
         assert_eq!(
             refused["recovery"],
-            json!({"tool": "schema", "args": {"argv": ["collection", "get", expected_name]}}),
+            json!({"tool": "db", "args": {"argv": ["schema", "collection", "get", expected_name]}}),
             "{bad}: {refused}"
         );
         let recovered = call(&tool, refused["recovery"]["args"].clone()).await;
@@ -1836,7 +1749,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
         );
         assert_eq!(
             refused["recovery"],
-            json!({"tool": "schema", "args": {"argv": ["collection", "get", "IndexedDelivery"]}})
+            json!({"tool": "db", "args": {"argv": ["schema", "collection", "get", "IndexedDelivery"]}})
         );
         let recovered = call(&tool, refused["recovery"]["args"].clone()).await;
         assert_eq!(recovered["collection"]["Name"], "IndexedDelivery");
@@ -1853,7 +1766,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
         let refused = refusal(&tool, bad.clone()).await;
         assert_eq!(
             refused["recovery"],
-            json!({"tool": "schema", "args": {"argv": ["collection", "list"]}}),
+            json!({"tool": "db", "args": {"argv": ["schema", "collection", "list"]}}),
             "{bad}: {refused}"
         );
         let recovered = call(&tool, refused["recovery"]["args"].clone()).await;
@@ -1872,7 +1785,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
     .await;
     assert_eq!(
         refused["recovery"]["args"]["argv"],
-        json!(["collection", "preview", "create"])
+        json!(["schema", "collection", "preview", "create"])
     );
     let preview = call(&tool, refused["recovery"]["args"].clone()).await;
     assert_eq!(preview["metadata"]["committed"], false);
@@ -1889,14 +1802,10 @@ async fn schema_command_mistakes_return_executable_recovery() {
         let refused = refusal(&tool, bad.clone()).await;
         assert_eq!(
             refused["recovery"]["args"]["argv"],
-            json!(["help", "collection", "update"]),
+            json!(["help", "schema", "collection", "update"]),
             "{bad}: {refused}"
         );
-        let page = tool
-            .call(
-                args(refused["recovery"]["args"].clone()),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
+        let page = call_raw(&tool, refused["recovery"]["args"].clone())
             .await
             .unwrap();
         assert!(page.starts_with("collection preview update"));
@@ -1906,7 +1815,7 @@ async fn schema_command_mistakes_return_executable_recovery() {
     let refused = refusal(&tool, json!({"argv": ["IndexedDelivery", "versions"]})).await;
     assert_eq!(
         refused["recovery"]["args"],
-        json!({"argv": ["version", "list", "IndexedDelivery"]})
+        json!({"argv": ["schema", "version", "list", "IndexedDelivery"]})
     );
     let versions = call(&tool, refused["recovery"]["args"].clone()).await;
     assert_eq!(versions["versions"].as_array().unwrap().len(), 1);
@@ -1920,13 +1829,12 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
     let tool = SchemaTool::new(db.node.clone());
 
     // ["help", "collections", "update", "--help"] resolves directly instead of failing.
-    let update_help = tool
-        .call(
-            args(json!({"argv": ["help", "collections", "update", "--help"]})),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap();
+    let update_help = call_raw(
+        &tool,
+        json!({"argv": ["help", "collections", "update", "--help"]}),
+    )
+    .await
+    .unwrap();
     assert!(
         update_help.starts_with("collection preview update"),
         "{update_help}"
@@ -1937,13 +1845,7 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
         json!(["help", "collections", "evolve"]),
         json!(["help", "evolve"]),
     ] {
-        let page = tool
-            .call(
-                args(json!({"argv": argv})),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap();
+        let page = call_raw(&tool, json!({"argv": argv})).await.unwrap();
         assert!(page.contains("collection update"), "{argv}: {page}");
     }
 
@@ -1956,13 +1858,9 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
     );
     assert_eq!(
         refused["recovery"],
-        json!({"tool": "schema", "args": {"argv": ["help", "collection"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "schema", "collection"]}})
     );
-    let page = tool
-        .call(
-            args(refused["recovery"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    let page = call_raw(&tool, refused["recovery"]["args"].clone())
         .await
         .unwrap();
     assert!(page.contains("list and get inspect definitions"), "{page}");
@@ -1975,13 +1873,9 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
     );
     assert_eq!(
         refused["recovery"],
-        json!({"tool": "schema", "args": {"argv": ["help"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "schema"]}})
     );
-    assert!(tool
-        .call(
-            args(refused["recovery"]["args"].clone()),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
+    assert!(call_raw(&tool, refused["recovery"]["args"].clone())
         .await
         .is_ok());
 
@@ -1994,7 +1888,107 @@ async fn schema_help_topics_and_dash_help_recover_cleanly() {
     );
     assert_eq!(
         refused["recovery"],
-        json!({"tool": "schema", "args": {"argv": ["help"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "schema"]}})
+    );
+
+    db.node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn collection_create_constraint_mismatches_name_the_constraint_and_never_advise_update() {
+    let db = node().await;
+    let tool = SchemaTool::new(db.node.clone());
+    let create_base = call_raw(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create"],
+            "options": {"sdl": "type ConstraintNote { title: String }"}
+        }),
+    )
+    .await
+    .unwrap();
+    let preview: Value = serde_json::from_str(&create_base).unwrap();
+    call_raw(&tool, preview["next_call"]["args"].clone())
+        .await
+        .unwrap();
+
+    // Index mismatch: names indexes, never says "use collection update".
+    let index_refused = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create"],
+            "options": {"sdl": "type ConstraintNote { title: String @index }"}
+        }),
+    )
+    .await;
+    let index_msg = index_refused["error"].as_str().unwrap();
+    assert!(
+        index_msg.contains("indexes") && index_msg.contains("collection update cannot change"),
+        "{index_refused}"
+    );
+    assert!(
+        !index_msg.contains("use collection update"),
+        "{index_refused}"
+    );
+    assert_eq!(
+        index_refused["recovery"],
+        json!({"tool": "db", "args": {"argv": ["schema", "collection", "get", "ConstraintNote"]}})
+    );
+
+    // Branchable mismatch: names @branchable, never says "use collection update".
+    let branchable_refused = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create"],
+            "options": {"sdl": "type ConstraintNote @branchable { title: String }"}
+        }),
+    )
+    .await;
+    let branchable_msg = branchable_refused["error"].as_str().unwrap();
+    assert!(
+        branchable_msg.contains("@branchable")
+            && branchable_msg.contains("collection update cannot change"),
+        "{branchable_refused}"
+    );
+    assert!(
+        !branchable_msg.contains("use collection update"),
+        "{branchable_refused}"
+    );
+
+    // Policy mismatch: names @policy, never says "use collection update".
+    let policy_refused = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create"],
+            "options": {
+                "sdl": "type ConstraintNote @policy(id: \"deadbeef\", resource: \"notes\") { title: String }"
+            }
+        }),
+    )
+    .await;
+    let policy_msg = policy_refused["error"].as_str().unwrap();
+    assert!(
+        policy_msg.contains("@policy") && policy_msg.contains("collection update cannot change"),
+        "{policy_refused}"
+    );
+    assert!(
+        !policy_msg.contains("use collection update"),
+        "{policy_refused}"
+    );
+
+    // Additive missing field still advises collection update.
+    let pending_refused = refusal(
+        &tool,
+        json!({
+            "argv": ["collection", "preview", "create"],
+            "options": {"sdl": "type ConstraintNote { title: String body: String }"}
+        }),
+    )
+    .await;
+    let pending_msg = pending_refused["error"].as_str().unwrap();
+    assert!(
+        pending_msg.contains("use collection update"),
+        "{pending_refused}"
     );
 
     db.node.shutdown().await.unwrap();

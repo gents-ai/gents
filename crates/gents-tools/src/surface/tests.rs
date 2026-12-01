@@ -611,7 +611,7 @@ fn defra_query_tool_gated_by_selection() {
     )
     .unwrap()
     .resolve_with_agent_tools_for_mcp_presence(false, AgentToolConfig::default());
-    assert!(enabled.tool_names().contains(&"query".to_string()));
+    assert!(enabled.tool_names().contains(&"db".to_string()));
 
     let disabled = AgentToolSurfaceConfig::from_selection(
         "ops",
@@ -624,7 +624,7 @@ fn defra_query_tool_gated_by_selection() {
     )
     .unwrap()
     .resolve_with_agent_tools_for_mcp_presence(false, AgentToolConfig::default());
-    assert!(!disabled.tool_names().contains(&"query".to_string()));
+    assert!(!disabled.tool_names().contains(&"db".to_string()));
 }
 
 #[tokio::test]
@@ -1620,7 +1620,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget"],
-            absent_tool_names: vec!["call_tool", "query", "read_file", "process"],
+            absent_tool_names: vec!["call_tool", "db", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global"],
             host_ceiling_warning: true,
         },
@@ -1629,7 +1629,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             selection: preset_tools_document("introspection", "Off", "Off", false, true),
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
-            expected_tool_names: vec!["context_budget", "query"],
+            expected_tool_names: vec!["context_budget", "db"],
             absent_tool_names: vec!["call_tool", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
@@ -1639,7 +1639,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             selection: preset_tools_document("introspection", "Off", "Off", false, true),
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: true,
-            expected_tool_names: vec!["context_budget", "query"],
+            expected_tool_names: vec!["context_budget", "db"],
             absent_tool_names: vec![
                 "discover_tools",
                 "call_tool",
@@ -1669,7 +1669,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "write_file",
                 "bash_unrestricted",
                 "process",
-                "query",
+                "db",
             ],
             expected_warnings: vec![],
             host_ceiling_warning: false,
@@ -1690,7 +1690,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "query"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "db"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -1813,14 +1813,7 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
     );
     let explanation = ToolSurfaceExplanation::from_resolved(&config, &surface);
 
-    for name in [
-        "read_file",
-        "bash",
-        "call_tool",
-        "process",
-        "agent",
-        "query",
-    ] {
+    for name in ["read_file", "bash", "call_tool", "process", "agent", "db"] {
         assert!(
             explanation.tool_names.contains(&name.to_string()),
             "complex surface should expose {name}; got {:?}",
@@ -1868,7 +1861,7 @@ fn explain_default_surface_calls_out_builtin_reads_and_defra_query_scope() {
         .contains(&gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string()));
     assert!(!explanation
         .tool_names
-        .contains(&gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME.to_string()));
+        .contains(&gents_protocol::tool_names::DB_TOOL_NAME.to_string()));
     assert!(!explanation
         .warnings
         .iter()
@@ -1911,7 +1904,7 @@ fn category_complete_ceiling_clamps_builtin_reads() {
         .contains(&gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME.to_string()));
     assert!(!explanation
         .tool_names
-        .contains(&gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME.to_string()));
+        .contains(&gents_protocol::tool_names::DB_TOOL_NAME.to_string()));
     assert!(explanation
         .excluded
         .get("built_in_read")
@@ -1966,7 +1959,7 @@ fn agent_config_alias_expands_to_config_scope() {
     .unwrap()
     .resolve_with_agent_tools_for_mcp_presence(false, AgentToolConfig::default());
 
-    assert!(surface.tool_names().contains(&"query".to_string()));
+    assert!(surface.tool_names().contains(&"db".to_string()));
     for allowed in ["Agent", "Tools", "Schedule", "AgentContext"] {
         assert!(
             surface.defra_query_scope.ensure_allowed(allowed).is_ok(),

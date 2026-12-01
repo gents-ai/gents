@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 use gents_loop::tool::{Tool, ToolDefinition};
-use gents_protocol::plugin::WRITE_TOOL_NAME;
+use gents_protocol::tool_names::DB_TOOL_NAME;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_tools::builtin::defra_query::{CollectionScope, DefraQueryParams};
 
@@ -109,6 +109,48 @@ impl gents_store::config_client::TransactionFailure for WriteFailure {
     }
 }
 
+/// Encode `WriteParams` as arguments to the unified `db` tool (`argv: ["mutate", ...]`).
+pub fn db_mutate_args(args: &WriteParams) -> Value {
+    if args.argv.first().is_some_and(|word| word == "help") {
+        let mut argv = vec!["help".to_owned(), "mutate".to_owned()];
+        argv.extend(args.argv.iter().skip(1).cloned());
+        return json!({"argv": argv});
+    }
+    let mut argv = Vec::with_capacity(args.argv.len() + 1);
+    if args.argv.first().map(String::as_str) != Some("mutate") {
+        argv.push("mutate".to_owned());
+    }
+    argv.extend(args.argv.iter().cloned());
+    let mut options = args.options.clone();
+    if let Some(collection) = &args.collection {
+        options.insert("collection".to_owned(), Value::String(collection.clone()));
+    }
+    if options.is_empty() {
+        json!({"argv": argv})
+    } else {
+        json!({"argv": argv, "options": options})
+    }
+}
+
+fn normalize_write_params(raw: &WriteParams) -> std::result::Result<WriteParams, WriteFailure> {
+    let mut args = raw.clone();
+    if args.argv.first().is_some_and(|word| word == "mutate") {
+        args.argv.remove(0);
+    }
+    if args.collection.is_none() {
+        if let Some(value) = args.options.remove("collection") {
+            match value {
+                Value::Null => {}
+                Value::String(name) => args.collection = Some(name),
+                _ => {
+                    return Err(anyhow!("options.collection must be a string").into());
+                }
+            }
+        }
+    }
+    Ok(args)
+}
+
 fn recovery(message: impl Into<String>, tool: &str, args: Value) -> WriteFailure {
     WriteRecovery {
         message: message.into(),
@@ -139,10 +181,10 @@ fn parse_write_operation<'a>(
             corrected.collection = Some((*col).into());
             Err(recovery(
                 format!(
-                    "argv takes only [\"preview\", {op:?}]; pass {col:?} in the collection parameter instead"
+                    "argv takes only [\"mutate\", \"preview\", {op:?}]; pass {col:?} in options.collection instead"
                 ),
-                WRITE_TOOL_NAME,
-                serde_json::to_value(corrected).map_err(anyhow::Error::from)?,
+                DB_TOOL_NAME,
+                db_mutate_args(&corrected),
             ))
         }
         [op @ ("create" | "update" | "delete"), col] if args.collection.is_none() => {
@@ -156,13 +198,16 @@ fn parse_write_operation<'a>(
             };
             Err(recovery(
                 format!(
-                    "argv takes only [{op:?}] (or [\"preview\", {op:?}]); pass {col:?} in the collection parameter instead"
+                    "argv takes only [\"mutate\", {op:?}] (or [\"mutate\", \"preview\", {op:?}]); pass {col:?} in options.collection instead"
                 ),
-                WRITE_TOOL_NAME,
-                serde_json::to_value(next).map_err(anyhow::Error::from)?,
+                DB_TOOL_NAME,
+                db_mutate_args(&next),
             ))
         }
-        _ => Err(anyhow!("unknown write command; call write with {{\"argv\":[\"help\"]}}").into()),
+        _ => Err(anyhow!(
+            "unknown mutate command; call db with {{\"argv\":[\"help\",\"mutate\"]}}"
+        )
+        .into()),
     }
 }
 
@@ -184,15 +229,15 @@ fn unknown_write_option(
             } else {
                 preview_call(&corrected)
             };
-            serde_json::to_value(next).unwrap_or_else(|_| json!({"argv":["help",operation]}))
+            db_mutate_args(&next)
         } else {
-            json!({"argv":["help",operation]})
+            json!({"argv":["help","mutate",operation]})
         };
         return recovery(
             format!(
                 "unknown option \"fields\"; use options.input (not \"fields\") for document fields. Accepted options: {allowed:?}"
             ),
-            WRITE_TOOL_NAME,
+            DB_TOOL_NAME,
             next_args,
         );
     }
@@ -231,7 +276,9 @@ impl WriteTool {
         self.run(args).await.map_err(WriteFailure::erased)
     }
 
-    async fn run(&self, args: &WriteParams) -> std::result::Result<Value, WriteFailure> {
+    async fn run(&self, raw_args: &WriteParams) -> std::result::Result<Value, WriteFailure> {
+        let args = normalize_write_params(raw_args)?;
+        let args = &args;
         if args.argv.first().is_some_and(|v| v == "help")
             || args.argv.last().is_some_and(|v| v == "--help")
         {
@@ -239,34 +286,31 @@ impl WriteTool {
             if !dash_help && !args.options.is_empty() {
                 return Err(recovery(
                     "help accepts argv only (omit options)",
-                    WRITE_TOOL_NAME,
-                    json!({"argv": args.argv}),
+                    DB_TOOL_NAME,
+                    db_mutate_args(args),
                 ));
             }
             let words: Vec<_> = args.argv.iter().map(String::as_str).collect();
             let command = match words.as_slice() {
-                ["help"] => "help",
+                ["help"] => None,
                 ["help", command] | [command, "--help"] | ["preview", command, "--help"] => {
-                    *command
+                    Some(*command)
                 }
-                _ => return Err(anyhow!("help accepts [help] or [help, command]").into()),
+                _ => {
+                    return Err(
+                        anyhow!("help accepts [help,mutate] or [help,mutate,command]").into(),
+                    );
+                }
             };
-            let help = match command {
-                "help" => "Write application documents within exact configured collection grants. Commands: preview create, preview update, preview delete; apply the returned next_call after checking its effect. Call [help, create], [help, update], or [help, delete] for syntax. Configuration uses config; definitions use schema.",
-                "create" => "Preview with {argv:[preview,create],collection:Shipment,options:{input:{reference:S1,status:queued}}}. Inspect effect and apply next_call. Input fields must exist in the native schema. Empty nillable lists become null; JSON scalar arrays remain JSON.",
-                "update" => "Preview with {argv:[preview,update],collection:Shipment,options:{filter:{reference:{_eq:S1}},max_targets:1,input:{status:delivered}}}. A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call. Its digest binds input, schema and observed document versions; changed state requires a fresh preview.",
-                "delete" => "Preview with {argv:[preview,delete],collection:Shipment,options:{filter:{reference:{_eq:S1}},max_targets:1}}. A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call. Zero matches or too many matches are refused. Changed state requires a fresh preview.",
-                _ => return Err(anyhow!("unknown write help command; call [help]").into()),
-            };
+            let help = gents_tools::builtin::db::mutate_help(command)?;
             return Ok(json!({"help":help}));
         }
         let preview = args.argv.first().is_some_and(|v| v == "preview");
         let words: Vec<_> = args.argv.iter().map(String::as_str).collect();
         let operation = parse_write_operation(args, &words, preview)?;
-        let collection = args
-            .collection
-            .as_deref()
-            .context("collection is required; discover fields with query argv:[fields]")?;
+        let collection = args.collection.as_deref().context(
+            "collection is required; discover fields with db argv:[\"query\",\"fields\"]",
+        )?;
         gents_store::graphql::validate_collection_identifier(collection)
             .map_err(anyhow::Error::from)?;
         let managed = gents_store::schema::catalog::is_runtime_collection(collection);
@@ -381,8 +425,8 @@ impl WriteTool {
         let schema = txn.collection_version(collection).await?.ok_or_else(|| {
             recovery(
                 "collection not found",
-                "schema",
-                json!({"argv":["collection","list"]}),
+                DB_TOOL_NAME,
+                json!({"argv":["schema","collection","list"]}),
             )
         })?;
         let version: ::schema::CollectionVersion =
@@ -401,8 +445,8 @@ impl WriteTool {
                     .ok_or_else(|| {
                         recovery(
                             format!("unknown field {name:?}"),
-                            "query",
-                            json!({"argv":["fields"],"collection":collection}),
+                            DB_TOOL_NAME,
+                            json!({"argv":["query","fields"],"options":{"collection":collection}}),
                         )
                     })?;
                 if value.as_array().is_some_and(Vec::is_empty) && field.kind.is_array() {
@@ -470,20 +514,42 @@ impl WriteTool {
                 == Some(digest.as_str()),
         };
         if !observation.admitted() && (preview || observation.digest_matches) {
-            return Err(recovery(format!("selected {targets} targets; expected 1–{limit}. Narrow the filter before previewing"), WRITE_TOOL_NAME, serde_json::to_value(preview_call(args)).map_err(anyhow::Error::from)?));
+            if targets == 0 {
+                return Err(recovery(
+                    format!(
+                        "selected 0 targets in {collection}; no matching records found. Check options.filter or query existing rows in {collection} first before previewing"
+                    ),
+                    DB_TOOL_NAME,
+                    json!({
+                        "argv": ["query", "find"],
+                        "options": {
+                            "collection": collection,
+                            "fields": ["_docID"],
+                            "limit": 10
+                        }
+                    }),
+                ));
+            }
+            return Err(recovery(
+                format!(
+                    "selected {targets} targets; expected 1–{limit}. Narrow options.filter (or raise options.max_targets up to 100) before previewing"
+                ),
+                DB_TOOL_NAME,
+                db_mutate_args(&preview_call(args)),
+            ));
         }
         let mut next = intent.clone();
         next.options.insert("digest".into(), json!(digest));
         if preview {
             return Ok(
-                json!({"effect":{"operation":operation,"collection":collection,"target_count":targets,"input":input,"targets":if operation=="create"{Value::Null}else{before}},"next_call":{"tool":"write","args":next},"metadata":{"committed":false,"digest":digest}}),
+                json!({"effect":{"operation":operation,"collection":collection,"target_count":targets,"input":input,"targets":if operation=="create"{Value::Null}else{before}},"next_call":{"tool":DB_TOOL_NAME,"args":db_mutate_args(&next)},"metadata":{"committed":false,"digest":digest}}),
             );
         }
         if !observation.may_apply() {
             return Err(recovery(
                 "missing or stale digest; inspect a fresh preview before applying its next_call",
-                WRITE_TOOL_NAME,
-                serde_json::to_value(preview_call(args)).map_err(anyhow::Error::from)?,
+                DB_TOOL_NAME,
+                db_mutate_args(&preview_call(args)),
             ));
         }
         let target_filter = if operation == "create" {
@@ -539,52 +605,22 @@ impl WriteTool {
 }
 
 impl Tool for WriteTool {
-    const NAME: &'static str = WRITE_TOOL_NAME;
+    const NAME: &'static str = DB_TOOL_NAME;
     type Error = WriteError;
     type Args = WriteParams;
     type Output = String;
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.into(),
-            description: "Create, update or delete application documents within your exact collection grant. Always preview first with argv:[\"preview\",\"create\"|\"update\"|\"delete\"], then apply the returned next_call (which includes options.digest). Put document fields in options.input (not \"fields\"). Call argv:[\"help\"] or [\"help\",VERB] for syntax. Configuration uses config; schemas use schema.".into(),
+            description: "Create, update or delete application documents within your exact collection grant via db mutate.".into(),
             parameters: json!({
                 "type": "object",
                 "required": ["argv"],
                 "additionalProperties": false,
                 "properties": {
-                    "argv": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                        "description": "Command verb array: [\"preview\",\"create\"], [\"preview\",\"update\"], [\"preview\",\"delete\"], or [\"help\"] / [\"help\",VERB]. For apply, copy next_call.args from preview. Never put the collection name in argv."
-                    },
-                    "collection": {
-                        "type": "string",
-                        "description": "Exact granted application collection name (required for create/update/delete; omit for help)."
-                    },
-                    "options": {
-                        "type": "object",
-                        "additionalProperties": true,
-                        "description": "Mutation options. Use options.input (NOT \"fields\") for document field values.",
-                        "properties": {
-                            "input": {
-                                "type": "object",
-                                "description": "Required for create and update: nonempty object of document fields to write (use \"input\", not \"fields\"). Discover fields with query argv:[\"fields\"]."
-                            },
-                            "filter": {
-                                "type": "object",
-                                "description": "Required for update and delete: nonempty native DefraDB filter object selecting exact targets."
-                            },
-                            "max_targets": {
-                                "type": "integer",
-                                "description": "Required for update and delete: upper bound on matched documents (1–100)."
-                            },
-                            "digest": {
-                                "type": "string",
-                                "description": "Apply-only: sha256 digest copied from preview's next_call.args.options.digest. Omit during preview."
-                            }
-                        }
-                    }
+                    "argv": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                    "collection": {"type": "string"},
+                    "options": {"type": "object", "additionalProperties": true}
                 }
             }),
         }
@@ -605,7 +641,7 @@ impl Tool for WriteTool {
             Err(error) => {
                 let next = match &error {
                     WriteFailure::Recovery(v) => v.recovery.clone(),
-                    _ => json!({"tool":"write","args":{"argv":["help"]}}),
+                    _ => json!({"tool":DB_TOOL_NAME,"args":{"argv":["help","mutate"]}}),
                 };
                 let error = error.erased();
                 Err(WriteError(

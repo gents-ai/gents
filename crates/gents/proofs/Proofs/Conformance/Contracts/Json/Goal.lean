@@ -621,8 +621,8 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , fsWalk 9 3 "file a.rs"
           , fsWalk 23 4 "file a.rs\nfile b.rs" ] }
     , { name := "p2p_sync_and_lease_countdowns_pause"
-      , tool := "p2p"
-      , arguments := "{\"argv\":[\"status\"]}"
+      , tool := "db"
+      , arguments := "{\"argv\":[\"p2p\",\"status\"]}"
       , turns :=
           [ p2pStatus 1500 29 0
           , p2pStatus 1200 29 0

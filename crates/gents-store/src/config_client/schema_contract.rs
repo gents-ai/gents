@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use gents_protocol::operations::schema::{classify_constraint_mismatch, SchemaConstraintMismatch};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -12,10 +13,28 @@ pub enum SchemaContractError {
     IndexFieldNameMissing,
     #[error(transparent)]
     Serialize(#[from] serde_json::Error),
-    #[error("collection constraints do not match requested schema")]
-    ConstraintsMismatch,
+    #[error("collection @policy does not match requested schema")]
+    PolicyMismatch,
+    #[error("collection indexes do not match requested schema")]
+    IndexesMismatch,
+    #[error("collection @branchable setting does not match requested schema")]
+    BranchableMismatch,
+    #[error("collection embedded-only setting does not match requested schema")]
+    EmbeddedOnlyMismatch,
     #[error("field {name:?} does not match requested schema")]
     FieldMismatch { name: String },
+}
+
+impl SchemaContractError {
+    pub fn constraint_mismatch(&self) -> Option<SchemaConstraintMismatch> {
+        match self {
+            Self::PolicyMismatch => Some(SchemaConstraintMismatch::Policy),
+            Self::IndexesMismatch => Some(SchemaConstraintMismatch::Indexes),
+            Self::BranchableMismatch => Some(SchemaConstraintMismatch::Branchable),
+            Self::EmbeddedOnlyMismatch => Some(SchemaConstraintMismatch::EmbeddedOnly),
+            _ => None,
+        }
+    }
 }
 
 type Result<T, E = SchemaContractError> = std::result::Result<T, E>;
@@ -179,12 +198,18 @@ pub(crate) fn collection_schema_field_delta(
 ) -> Result<SchemaFieldDelta> {
     let expected = collection_schema_contract(expected)?;
     let live = collection_schema_contract(live)?;
-    if expected.indexes != live.indexes
-        || expected.branchable != live.branchable
-        || expected.embedded_only != live.embedded_only
-        || !policy_contract_matches(expected.policy.as_ref(), live.policy.as_ref())
-    {
-        return Err(SchemaContractError::ConstraintsMismatch);
+    if let Some(mismatch) = classify_constraint_mismatch(
+        policy_contract_matches(expected.policy.as_ref(), live.policy.as_ref()),
+        expected.indexes == live.indexes,
+        expected.branchable == live.branchable,
+        expected.embedded_only == live.embedded_only,
+    ) {
+        return Err(match mismatch {
+            SchemaConstraintMismatch::Policy => SchemaContractError::PolicyMismatch,
+            SchemaConstraintMismatch::Indexes => SchemaContractError::IndexesMismatch,
+            SchemaConstraintMismatch::Branchable => SchemaContractError::BranchableMismatch,
+            SchemaConstraintMismatch::EmbeddedOnly => SchemaContractError::EmbeddedOnlyMismatch,
+        });
     }
     for (name, field) in &expected.fields {
         if let Some(existing) = live.fields.get(name) {
@@ -240,22 +265,70 @@ mod tests {
                 "{key}"
             );
         }
-        for (key, changed) in [
-            ("IsBranchable", json!(true)),
-            ("IsEmbeddedOnly", json!(true)),
+        for (key, changed, expected_kind) in [
+            (
+                "IsBranchable",
+                json!(true),
+                SchemaConstraintMismatch::Branchable,
+            ),
+            (
+                "IsEmbeddedOnly",
+                json!(true),
+                SchemaConstraintMismatch::EmbeddedOnly,
+            ),
             (
                 "Indexes",
                 json!([{"Fields":[{"Name":"message"}], "Unique":true}]),
+                SchemaConstraintMismatch::Indexes,
             ),
-            ("Policy", json!({"ID": "policy-a", "ResourceName": "notes"})),
+            (
+                "Policy",
+                json!({"ID": "policy-a", "ResourceName": "notes"}),
+                SchemaConstraintMismatch::Policy,
+            ),
         ] {
             let mut live = expected.clone();
             live[key] = changed;
-            assert!(
-                collection_schema_field_delta(&expected, &live).is_err(),
-                "{key}"
-            );
+            let err = collection_schema_field_delta(&expected, &live).unwrap_err();
+            assert_eq!(err.constraint_mismatch(), Some(expected_kind), "{key}");
         }
+    }
+
+    #[test]
+    fn constraint_mismatch_classification_follows_lean_model() {
+        gents_lean_vocab::families::schema_install_classify_constraint_mismatch::replay::<
+            SchemaConstraintMismatch,
+        >(|i| {
+            let expected_json = serde_json::to_value(
+                &query::parse_sdl("type Widget { message: String }").unwrap()[0],
+            )
+            .unwrap();
+            let mut live_json = expected_json.clone();
+            if !i.policy_matches {
+                live_json["Policy"] = json!({"ID": "policy-a", "ResourceName": "notes"});
+            }
+            if !i.indexes_match {
+                live_json["Indexes"] = json!([{"Fields":[{"Name":"message"}], "Unique":true}]);
+            }
+            if !i.branchable_matches {
+                live_json["IsBranchable"] = json!(true);
+            }
+            if !i.embedded_only_matches {
+                live_json["IsEmbeddedOnly"] = json!(true);
+            }
+            let classified = classify_constraint_mismatch(
+                i.policy_matches,
+                i.indexes_match,
+                i.branchable_matches,
+                i.embedded_only_matches,
+            );
+            let delta = collection_schema_field_delta(&expected_json, &live_json);
+            assert_eq!(
+                delta.err().and_then(|e| e.constraint_mismatch()),
+                classified
+            );
+            classified
+        });
     }
 
     #[test]

@@ -19,9 +19,9 @@ private def automate : Entry :=
   ⟨"automate", [["config", "automation"], ["config", "event-source"], ["config", "schedule"],
     ["config", "task"], ["config", "trigger"]]⟩
 private def controlAccess : Entry :=
-  ⟨"control-access", [["config", "policy"], ["schema", "collections", "policy"]]⟩
+  ⟨"control-access", [["config", "policy"], ["db", "schema", "collections", "policy"]]⟩
 private def designData : Entry :=
-  ⟨"design-data", [["schema", "collection"], ["schema", "collections"], ["schema", "indexes"]]⟩
+  ⟨"design-data", [["db", "schema", "collection"], ["db", "schema", "collections"], ["db", "schema", "indexes"]]⟩
 private def troubleshoot : Entry := ⟨"troubleshoot", [["config", "trigger", "explain"]]⟩
 
 /-- What each help page and failure names, in order, from a fresh memory. -/
@@ -32,14 +32,14 @@ def named : Family Case (List (Option String)) where
         events :=
           [ help "r1" ["config", "trigger"]
           , help "r1" ["config", "trigger", "explain"]
-          , help "r1" ["schema", "collections", "policy"]
-          , help "r1" ["schema", "indexes", "vector"]
+          , help "r1" ["db", "schema", "collections", "policy"]
+          , help "r1" ["db", "schema", "indexes", "vector"]
           , help "r1" ["config", "agent"]
           , failure "r1" ["config", "trigger", "create"]
           , failure "r1" ["config", "trigger", "create"]
           , failure "r1" ["config", "task", "run"]
           , failure "r1" ["config", "policy", "check"]
-          , failure "r1" ["schema", "collection", "get"]
+          , failure "r1" ["db", "schema", "collection", "get"]
           , help "r1" ["config", "trigger"]
           , failure "r2" ["config", "trigger", "create"] ] }
     , { catalog := []

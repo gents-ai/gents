@@ -25,7 +25,7 @@ pub use build::measured_mcp_services_for_access;
 pub use build::resolve_effective_tool_root;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
 };
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
@@ -372,23 +372,18 @@ impl ToolSurface {
         if self.enable_context_budget_tool {
             names.push(CONTEXT_BUDGET_TOOL_NAME.to_string());
         }
-        if self.enable_schema_tool {
-            names.push(gents_protocol::tool_names::SCHEMA_TOOL_NAME.to_string());
-        }
-        if self.enable_p2p_tool {
-            names.push(crate::builtin::p2p::P2P_TOOL_NAME.to_string());
+        if self.enable_schema_tool
+            || self.enable_p2p_tool
+            || self.enable_defra_query
+            || !self.application_write_collections.is_empty()
+        {
+            names.push(DB_TOOL_NAME.to_string());
         }
         if self.enable_session_history_tool {
             names.push(SESSION_HISTORY_TOOL_NAME.to_string());
         }
         if self.enable_memory_tool {
             names.push(MEMORY_TOOL_NAME.to_string());
-        }
-        if self.enable_defra_query {
-            names.push(DEFRA_QUERY_TOOL_NAME.to_string());
-        }
-        if !self.application_write_collections.is_empty() {
-            names.push(gents_protocol::plugin::WRITE_TOOL_NAME.into());
         }
         if self.lsp.is_some() {
             names.push(gents_protocol::tool_names::LSP_TOOL_NAME.to_string());
@@ -524,7 +519,8 @@ impl ToolSurface {
                 runtime.node_did.clone(),
             ));
         }
-        if self.enable_schema_tool {
+        let holds_tools = self.self_config.enabled && self.self_config.categories.contains("tools");
+        let schema_delegate = if self.enable_schema_tool {
             let agent = runtime
                 .agent_identity
                 .as_ref()
@@ -533,20 +529,20 @@ impl ToolSurface {
                 agent.did() != runtime.node_did,
                 "schema tools cannot use the runtime node identity"
             );
-            tools.push(Box::new(
+            Some(
                 crate::builtin::schema_help::SchemaTool::for_managed_agent(
                     runtime.node.clone(),
                     &runtime.node_did,
                     runtime.plugin_home(),
                     agent.as_ref(),
                 )?
-                .with_tools_category(
-                    self.self_config.enabled && self.self_config.categories.contains("tools"),
-                )
+                .with_tools_category(holds_tools)
                 .with_skill_pointers(skill_pointers.clone()),
-            ));
-        }
-        if self.enable_p2p_tool {
+            )
+        } else {
+            None
+        };
+        let p2p_delegate = if self.enable_p2p_tool {
             let mut tool = crate::builtin::p2p::P2pTool::new(
                 runtime.node.clone(),
                 runtime.identity.clone(),
@@ -566,8 +562,10 @@ impl ToolSurface {
                     )?,
                 );
             }
-            tools.push(Box::new(tool));
-        }
+            Some(tool)
+        } else {
+            None
+        };
         if self.enable_session_history_tool {
             tools.push(build_session_history_tool(
                 runtime.node.clone(),
@@ -615,30 +613,57 @@ impl ToolSurface {
         } else {
             None
         };
-        if self.enable_defra_query {
-            tools.push(build_defra_query_tool(
+        let query_delegate = if self.enable_defra_query {
+            Some(build_defra_query_tool(
                 runtime.node.clone(),
                 self.defra_query_scope.clone(),
                 datastore_actor.clone().expect("query actor was validated"),
-                self.self_config.enabled && self.self_config.categories.contains("tools"),
-            ));
-        }
-        if !self.application_write_collections.is_empty() {
-            tools.push(
-                runtime.plugins.application_write_tool(
-                    gents_store::config_client::ConfigAccess::local_managed_agent(
-                        runtime.node.clone(),
-                        datastore_actor.clone().expect("write actor was validated"),
-                        runtime
-                            .agent_identity
-                            .as_ref()
-                            .context("write tool Agent identity missing")?
-                            .as_ref(),
+                holds_tools,
+            ))
+        } else {
+            None
+        };
+        let mutate_delegate: Option<std::sync::Arc<dyn ToolDyn>> =
+            if !self.application_write_collections.is_empty() {
+                Some(std::sync::Arc::from(
+                    runtime.plugins.application_write_tool(
+                        gents_store::config_client::ConfigAccess::local_managed_agent(
+                            runtime.node.clone(),
+                            datastore_actor.clone().expect("write actor was validated"),
+                            runtime
+                                .agent_identity
+                                .as_ref()
+                                .context("write tool Agent identity missing")?
+                                .as_ref(),
+                        )?,
+                        self.application_write_collections.iter().cloned().collect(),
+                        datastore_actor.clone(),
                     )?,
-                    self.application_write_collections.iter().cloned().collect(),
-                    datastore_actor.clone(),
-                )?,
-            );
+                ))
+            } else {
+                None
+            };
+        if schema_delegate.is_some()
+            || query_delegate.is_some()
+            || mutate_delegate.is_some()
+            || p2p_delegate.is_some()
+        {
+            let mut db = crate::builtin::db::DbTool::new()
+                .with_tools_category(holds_tools)
+                .with_skill_pointers(skill_pointers.clone());
+            if let Some(schema) = schema_delegate {
+                db = db.with_schema(schema);
+            }
+            if let Some(query) = query_delegate {
+                db = db.with_query(query);
+            }
+            if let Some(mutate) = mutate_delegate {
+                db = db.with_mutate(mutate);
+            }
+            if let Some(p2p) = p2p_delegate {
+                db = db.with_p2p(p2p);
+            }
+            tools.push(Box::new(db));
         }
         if let Some(lsp) = &self.lsp {
             tools.push(Box::new(

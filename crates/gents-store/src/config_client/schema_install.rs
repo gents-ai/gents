@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
 type Result<T, E = SchemaInstallError> = std::result::Result<T, E>;
-use gents_protocol::operations::schema::{LiveCollection, SchemaInstallDecision};
+use gents_protocol::operations::schema::{
+    mismatch_guidance, InstallRefusalGuidance, LiveCollection, SchemaConstraintMismatch,
+    SchemaInstallDecision, SchemaMismatchKind,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -16,6 +19,28 @@ pub struct SchemaInstallMismatch {
     pub collection: String,
     #[source]
     pub source: Option<SchemaContractError>,
+}
+
+impl SchemaInstallMismatch {
+    pub fn constraint_mismatch(&self) -> Option<SchemaConstraintMismatch> {
+        self.source
+            .as_ref()
+            .and_then(SchemaContractError::constraint_mismatch)
+    }
+
+    pub fn mismatch_kind(&self) -> SchemaMismatchKind {
+        match self.constraint_mismatch() {
+            Some(SchemaConstraintMismatch::Policy) => SchemaMismatchKind::Policy,
+            Some(SchemaConstraintMismatch::Indexes) => SchemaMismatchKind::Indexes,
+            Some(SchemaConstraintMismatch::Branchable) => SchemaMismatchKind::Branchable,
+            Some(SchemaConstraintMismatch::EmbeddedOnly) => SchemaMismatchKind::EmbeddedOnly,
+            None => SchemaMismatchKind::Field,
+        }
+    }
+
+    pub fn guidance(&self) -> InstallRefusalGuidance {
+        mismatch_guidance(self.mismatch_kind())
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -314,6 +339,32 @@ mod tests {
         families::schema_install_decide::replay(|i| schema_install_decision(i.live, i.patches));
         families::schema_install_request_admitted::replay(|i| {
             schema_request_admitted(i.any_missing, i.any_live)
+        });
+        families::schema_install_constraint_mismatch_patchable::replay::<SchemaConstraintMismatch>(
+            |i| {
+                gents_protocol::operations::schema::constraint_mismatch_patchable(
+                    i.constraint_mismatch,
+                )
+            },
+        );
+        families::schema_install_mismatch_guidance::replay::<
+            InstallRefusalGuidance,
+            SchemaMismatchKind,
+        >(|i| {
+            let source = match i.kind {
+                SchemaMismatchKind::Policy => Some(SchemaContractError::PolicyMismatch),
+                SchemaMismatchKind::Indexes => Some(SchemaContractError::IndexesMismatch),
+                SchemaMismatchKind::Branchable => Some(SchemaContractError::BranchableMismatch),
+                SchemaMismatchKind::EmbeddedOnly => Some(SchemaContractError::EmbeddedOnlyMismatch),
+                SchemaMismatchKind::Field => {
+                    Some(SchemaContractError::FieldMismatch { name: "x".into() })
+                }
+            };
+            let mismatch = SchemaInstallMismatch {
+                collection: "EvalPatch".into(),
+                source,
+            };
+            mismatch.guidance()
         });
     }
 

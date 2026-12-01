@@ -40,20 +40,21 @@ attribute [conformance_function] admissionDecision effectiveHidden configuration
 @[conformance_family]
 def gateways : Conformance.Family String Bool where
   inputs := ["script", "load_skill", "process", "agent", "config", "read_file",
-    "bash_unrestricted", "spawn_process", "schema", "workflow", "query",
+    "bash_unrestricted", "spawn_process", "db", "workflow",
     "Script", "process_extra", ""]
   model := isGateway
 
 @[conformance_family]
 def defaults : Conformance.Family String Bool where
   inputs := [ "config", "grep", "glob", "list_files",
-    "schema", "query", "write",
+    "db",
     "sessions", "goal", "mailbox", "memory",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
-    "charts", "data_tables", "p2p", "provider_limits",
-    "read_file", "write_file", "edit_file", "bash_unrestricted", "bash",
+    "charts", "data_tables", "provider_limits",
+    "read", "write", "edit", "bash",
+    "read_file", "write_file", "edit_file", "bash_unrestricted",
     "agent", "process", "script", "load_skill",
-    "workflow", "context_budget", "Charts", "P2P",
+    "workflow", "context_budget", "p2p", "Charts", "DB",
     "gents/charts", "chart", ""]
   model := defaultHidden
 
@@ -123,5 +124,75 @@ def processVerbs : Conformance.Family (List String) ProcessVerbOutput where
       maySpawnBackground := processMaySpawnBackground verb
       isWaitControl := processIsWaitControl verb
       isReadFootprint := processIsReadFootprint verb }
+
+structure DbVerbOutput where
+  verb : String
+  isReadFootprint : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def dbVerbs : Conformance.Family (List String) DbVerbOutput where
+  inputs :=
+    [ []
+    , ["help"]
+    , ["help", "query"]
+    , ["help", "mutate"]
+    , ["help", "schema"]
+    , ["help", "p2p"]
+    , ["schema", "help"]
+    , ["p2p", "help", "enrollment"]
+    , ["mutate", "create", "--help"]
+    , ["p2p", "status", "-h"]
+    , ["query"]
+    , ["query", "fields"]
+    , ["query", "find"]
+    , ["query", "count"]
+    , ["query", "search"]
+    , ["query", "explain"]
+    , ["mutate"]
+    , ["mutate", "preview", "create"]
+    , ["mutate", "create"]
+    , ["mutate", "update"]
+    , ["mutate", "delete"]
+    , ["schema", "collection", "list"]
+    , ["schema", "collection", "get", "Invoice"]
+    , ["schema", "collection", "preview", "create"]
+    , ["schema", "collection", "create"]
+    , ["schema", "collection", "update", "Invoice"]
+    , ["schema", "collection", "materialize", "Invoice"]
+    , ["schema", "collection", "empty", "Invoice"]
+    , ["schema", "collection", "remove", "Invoice"]
+    , ["schema", "version", "list"]
+    , ["schema", "version", "get", "v1"]
+    , ["schema", "version", "preview", "activate", "v1"]
+    , ["schema", "version", "activate", "v1"]
+    , ["schema", "view", "preview", "create"]
+    , ["schema", "view", "create"]
+    , ["schema", "migration", "preview", "set"]
+    , ["schema", "migration", "set"]
+    , ["schema", "batch"]
+    , ["schema", "unknown"]
+    , ["p2p", "status"]
+    , ["p2p", "network", "list"]
+    , ["p2p", "network", "get", "peer1"]
+    , ["p2p", "pairings", "list"]
+    , ["p2p", "pairings", "get", "peer1"]
+    , ["p2p", "pairings", "preview", "peer1"]
+    , ["p2p", "pairings", "apply", "peer1"]
+    , ["p2p", "pairings", "revoke", "peer1"]
+    , ["p2p", "enrollment", "pending"]
+    , ["p2p", "enrollment", "history"]
+    , ["p2p", "enrollment", "offer"]
+    , ["p2p", "enrollment", "request"]
+    , ["p2p", "enrollment", "approve", "req1"]
+    , ["p2p", "enrollment", "deny", "req1"]
+    , ["p2p", "enrollment", "revoke", "req1"]
+    , ["p2p", "enrollment", "renewal-policy"]
+    , ["p2p", "unknown"]
+    , ["unknown"] ]
+  model := fun argv =>
+    let verb := classifyDbArgv argv
+    { verb := verb.toWire
+      isReadFootprint := dbIsReadFootprint argv }
 
 end ToolPolicy.CommandVerbs

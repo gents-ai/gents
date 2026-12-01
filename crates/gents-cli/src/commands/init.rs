@@ -2752,7 +2752,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fresh_engineer_gets_agent_new_and_p2p_and_other_presets_do_not() {
-        let p2p = gents_tools::builtin::p2p::P2P_TOOL_NAME;
+        let db = gents_protocol::tool_names::DB_TOOL_NAME;
 
         let engineer = explain_initialized_default_agent(true).await;
         assert!(
@@ -2761,11 +2761,11 @@ mod tests {
             engineer.tool_names
         );
         assert!(
-            engineer.tool_names.iter().any(|name| name == p2p),
+            engineer.tool_names.iter().any(|name| name == db),
             "{:?}",
             engineer.tool_names
         );
-        let effective = &engineer.policy.effective[p2p];
+        let effective = &engineer.policy.effective["p2p"];
         assert!(
             effective.iter().any(|entry| entry == "mutate:true"),
             "{effective:?}"
@@ -2778,9 +2778,11 @@ mod tests {
             default.tool_names
         );
         assert!(
-            !default.tool_names.iter().any(|name| name == p2p),
+            !default.policy.effective["p2p"]
+                .iter()
+                .any(|entry| entry == "read:true"),
             "{:?}",
-            default.tool_names
+            default.policy.effective["p2p"]
         );
     }
 

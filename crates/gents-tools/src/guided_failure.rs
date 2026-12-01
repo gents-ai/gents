@@ -23,10 +23,14 @@ impl GuidedFailure {
     /// failure as its root or as a context value, otherwise its text followed
     /// by `tool`'s help call.
     pub(crate) fn or_help(tool: &'static str, error: anyhow::Error) -> anyhow::Error {
+        Self::or_call(tool, json!({"argv": ["help"]}), error)
+    }
+
+    pub(crate) fn or_call(tool: &'static str, call: Value, error: anyhow::Error) -> anyhow::Error {
         if error.downcast_ref::<Self>().is_some() {
             return error;
         }
-        Self::new(tool, format!("{error:#}"), json!({"argv": ["help"]})).into()
+        Self::new(tool, format!("{error:#}"), call).into()
     }
 }
 

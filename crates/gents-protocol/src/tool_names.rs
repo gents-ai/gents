@@ -1,7 +1,6 @@
 use serde_json::Value;
 
-pub const DEFRA_QUERY_TOOL_NAME: &str = "query";
-pub const SCHEMA_TOOL_NAME: &str = "schema";
+pub const DB_TOOL_NAME: &str = "db";
 pub const CONFIG_TOOL_NAME: &str = "config";
 
 pub const SELF_CONFIG_TOOL_NAMES: [&str; 1] = [CONFIG_TOOL_NAME];
@@ -167,6 +166,96 @@ impl ProcessVerb {
     pub fn is_read_footprint(self) -> bool {
         matches!(self, Self::Help | Self::List | Self::Read)
     }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.DbVerb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbVerb {
+    Help,
+    Schema,
+    Query,
+    Mutate,
+    P2p,
+    Unknown,
+}
+
+impl DbVerb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::Schema => "schema",
+            Self::Query => "query",
+            Self::Mutate => "mutate",
+            Self::P2p => "p2p",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.classifyDbArgv`.
+    pub fn classify_argv(argv: &[String]) -> Self {
+        if is_help_argv(argv) {
+            return Self::Help;
+        }
+        match argv.first().map(String::as_str) {
+            Some("schema") => Self::Schema,
+            Some("query") => Self::Query,
+            Some("mutate") => Self::Mutate,
+            Some("p2p") => Self::P2p,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.schemaSubcommandIsRead`.
+fn schema_subcommand_is_read(rest: &[String]) -> bool {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["collection", "list" | "get" | "preview", ..]
+            | ["version", "list" | "get" | "preview", ..]
+            | ["view", "preview", ..]
+            | ["migration", "preview", ..]
+    )
+}
+
+/// Lean `ToolPolicy.CommandVerbs.p2pSubcommandIsRead`.
+fn p2p_subcommand_is_read(rest: &[String]) -> bool {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["status"]
+            | ["network", "list"]
+            | ["network", "get", ..]
+            | ["pairings", "list"]
+            | ["pairings", "get" | "preview", ..]
+            | ["enrollment", "pending" | "history"]
+    )
+}
+
+/// Lean `ToolPolicy.CommandVerbs.dbIsReadFootprint`.
+pub fn db_is_read_footprint(argv: &[String]) -> bool {
+    if is_help_argv(argv) {
+        return true;
+    }
+    match argv.first().map(String::as_str) {
+        Some("query") => true,
+        Some("schema") => schema_subcommand_is_read(&argv[1..]),
+        Some("p2p") => p2p_subcommand_is_read(&argv[1..]),
+        Some("mutate") | _ => false,
+    }
+}
+
+pub fn db_verb_from_value(arguments: &Value) -> DbVerb {
+    extract_argv(arguments)
+        .as_deref()
+        .map(DbVerb::classify_argv)
+        .unwrap_or(DbVerb::Unknown)
+}
+
+pub fn db_verb_from_str(arguments: &str) -> DbVerb {
+    serde_json::from_str::<Value>(arguments)
+        .map(|value| db_verb_from_value(&value))
+        .unwrap_or(DbVerb::Unknown)
 }
 
 fn extract_argv(arguments: &Value) -> Option<Vec<String>> {

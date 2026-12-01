@@ -4,8 +4,8 @@ use serde_json::{json, Map, Value};
 
 use super::relation::{self, ResolveError, SelectionRefusal};
 use super::schema::discovery_payload;
-use super::{build_query, CollectionScope, DefraQueryParams};
-use gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME;
+use super::{build_query, db_query_args, CollectionScope, DefraQueryParams};
+use gents_protocol::tool_names::DB_TOOL_NAME;
 use gents_store::config_client::schema_introspection::validate_identifier;
 use gents_store::config_client::{ConfigClientError, ConfigRead, RerunNote, TransactionFailure};
 
@@ -116,15 +116,15 @@ const COMMANDS: [&str; 5] = ["fields", "find", "count", "search", "explain"];
 
 pub fn query_help(command: Option<&str>) -> Result<&'static str> {
     match command {
-        None => Ok("query reads documents. argv: [fields], [find], [count], [search], [explain], [help,COMMAND]. Supply collection. fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use schema."),
-        Some("fields") => Ok("{argv:[\"fields\"],collection:\"Shipment\"}. Returns available field names and types; no options."),
-        Some("find") => Ok("{argv:[\"find\"],collection:\"Shipment\",options:{fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: help field_page. Provenance: help signer."),
-        Some("field_page") => Ok("{argv:[\"find\"],collection:\"Shipment\",options:{fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer."),
+        None => Ok("db query reads documents. argv: [query,fields], [query,find], [query,count], [query,search], [query,explain], [help,query,COMMAND]. Supply options.collection. fields lists names/types; find returns a bounded page; count totals matching rows; search ranks by BM25 keywords or vector similarity; explain inspects a native plan without running it (or measures execution with mode:\"execute\"). Configuration uses config; definitions use db schema."),
+        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types."),
+        Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"]."),
+        Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer."),
         Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page."),
-        Some("search") => Ok("Ranks rows, highest _score first. Keywords: {argv:[\"search\"],collection:\"Reports\",options:{fields:[\"duty\"],search_fields:[\"duty\"],text:\"crew duty\",limit:5}} scores BM25 over String fields; zero-score rows may follow matches. Vectors: options:{fields:[\"sku\"],vector_field:\"coordinates\",vector:[0.1,0.2,0.3]} scores by the field's vector index metric. Default limit 10, maximum 1000. fields, filter and order work as in find. Indexes: schema help indexes fulltext | vector."),
-        Some("explain") => Ok("{argv:[\"explain\"],collection:\"Shipment\",options:{fields:[\"reference\"],filter:{status:{_eq:\"queued\"}},limit:20,mode:\"simple\"}}. Uses the same fields/filter/order/offset/limit and scope as find. Default simple inspects the native plan without executing the query. Set mode:execute only when the user requests measured execution; this runs the bounded read and returns native execution metrics. Execution metrics describe native work, not a matching-row total; use count for that. No mutations. Index observations are native plan facts; recommendations for other workloads are inferences."),
-        Some("count") => Ok("{argv:[\"count\"],collection:\"Shipment\",options:{filter:{status:{_eq:\"queued\"}}}}. Returns total_count from DefraDB COUNT over every matching row; no fields/limit/offset/order."),
-        _ => bail!("unknown query command; call query with {{\"argv\":[\"help\"]}}"),
+        Some("search") => Ok("Ranks rows, highest _score first. Keywords: {argv:[\"query\",\"search\"],options:{collection:\"Reports\",fields:[\"duty\"],search_fields:[\"duty\"],text:\"crew duty\",limit:5}} scores BM25 over String fields; zero-score rows may follow matches. Vectors: options:{collection:\"Items\",fields:[\"sku\"],vector_field:\"coordinates\",vector:[0.1,0.2,0.3]} scores by the field's vector index metric. Default limit 10, maximum 1000. fields, filter and order work as in find. Indexes: [\"help\",\"schema\",\"indexes\",\"fulltext\"] | [\"help\",\"schema\",\"indexes\",\"vector\"]."),
+        Some("explain") => Ok("{argv:[\"query\",\"explain\"],options:{collection:\"Shipment\",fields:[\"reference\"],filter:{status:{_eq:\"queued\"}},limit:20,mode:\"simple\"}}. Uses the same fields/filter/order/offset/limit and scope as find. Default simple inspects the native plan without executing the query. Set mode:execute only when the user requests measured execution; this runs the bounded read and returns native execution metrics. Execution metrics describe native work, not a matching-row total; use count for that. No mutations. Index observations are native plan facts; recommendations for other workloads are inferences."),
+        Some("count") => Ok("{argv:[\"query\",\"count\"],options:{collection:\"Shipment\",filter:{status:{_eq:\"queued\"}}}}. Returns total_count from DefraDB COUNT over every matching row; no fields/limit/offset/order."),
+        _ => bail!("unknown query command; call db with {{\"argv\":[\"help\",\"query\"]}}"),
     }
 }
 
@@ -242,7 +242,7 @@ fn positional_collection_refusal(args: &QueryParams, verb: &str, extra: &str) ->
     };
     SelectionRefusal {
         message,
-        next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+        next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
     }
 }
 
@@ -297,8 +297,8 @@ fn unknown_option_error(
             let mut corrected = args.clone();
             corrected.options.remove("explain");
             return SelectionRefusal {
-                message: "unknown option \"explain\"; find does not take an explain option. Omit it for find, or use argv:[\"explain\"] to inspect a native query plan".into(),
-                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+                message: "unknown option \"explain\"; find does not take an explain option. Omit it for find, or use argv:[\"query\",\"explain\"] to inspect a native query plan".into(),
+                next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
             }
             .into();
         }
@@ -306,13 +306,13 @@ fn unknown_option_error(
         let fields_note = if corrected.options.contains_key("fields") {
             ""
         } else {
-            " (and pass options.fields, or discover fields with argv:[\"fields\"])"
+            " (and pass options.fields, or discover fields with argv:[\"query\",\"fields\"])"
         };
         return SelectionRefusal {
             message: format!(
-                "unknown option \"explain\"; find does not accept an explain option. Use the dedicated argv:[\"explain\"] command (with optional options.mode:\"simple\" or \"execute\") instead{fields_note}"
+                "unknown option \"explain\"; find does not accept an explain option. Use the dedicated argv:[\"query\",\"explain\"] command (with optional options.mode:\"simple\" or \"execute\") instead{fields_note}"
             ),
-            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
         }
         .into();
     }
@@ -326,8 +326,8 @@ fn unknown_option_error(
     {
         let corrected = rewrite_to_explain(args, "mode");
         return SelectionRefusal {
-            message: "unknown option \"mode\"; options.mode belongs to the dedicated argv:[\"explain\"] command (\"simple\" or \"execute\"), not find".into(),
-            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+            message: "unknown option \"mode\"; options.mode belongs to the dedicated argv:[\"query\",\"explain\"] command (\"simple\" or \"execute\"), not find".into(),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
         }
         .into();
     }
@@ -337,7 +337,7 @@ fn unknown_option_error(
             message: format!(
                 "unknown option {key:?}; explain selects its mode with options.mode (\"simple\" or \"execute\"), not options.{key}"
             ),
-            next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected}),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)}),
         }
         .into();
     }
@@ -348,9 +348,9 @@ fn unknown_option_error(
                 if let Some(val) = corrected.options.remove(key) {
                     corrected.options.insert("text".into(), val);
                 }
-                json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": corrected})
+                json!({"tool": DB_TOOL_NAME, "args": db_query_args(&corrected)})
             } else {
-                json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["help", "search"]}})
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", "search"]}})
             };
         return SelectionRefusal {
             message: format!(
@@ -377,9 +377,11 @@ pub(super) async fn execute_typed_command(
     }
     if argv.first() == Some(&"help") {
         if !dash_help && !args.options.is_empty() {
+            let mut help_argv = vec!["help".to_owned(), "query".to_owned()];
+            help_argv.extend(args.argv.iter().skip(1).cloned());
             return Err(SelectionRefusal {
                 message: "help accepts argv only (omit options)".into(),
-                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": args.argv}}),
+                next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
             }
             .into());
         }
@@ -452,9 +454,9 @@ pub(super) async fn execute_typed_command(
     } else {
         let Some(raw_fields) = args.options.get("fields").cloned() else {
             return Err(SelectionRefusal {
-                message: "options.fields is required; call query with argv:[\"fields\"] to discover names"
+                message: "options.fields is required; call db with argv:[\"query\",\"fields\"] to discover names"
                     .into(),
-                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["fields"], "collection": collection}}),
+                next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"], "options": {"collection": collection}}}),
             }
             .into());
         };
@@ -462,20 +464,42 @@ pub(super) async fn execute_typed_command(
             .context("options.fields must be an array of field names")?;
         if fields.iter().any(|field| field == "*") {
             return Err(SelectionRefusal {
-                message: "wildcard field \"*\" must be the only entry (and cannot be mixed with other fields or selected in find/search/explain; legacy fields: [\"*\"] maps to argv:[\"fields\"]). Call query with argv:[\"fields\"] to discover the collection's queryable fields, then select explicit field names".into(),
-                next_call: json!({"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["fields"], "collection": collection}}),
+                message: "wildcard field \"*\" must be the only entry (and cannot be mixed with other fields or selected in find/search/explain; legacy fields: [\"*\"] maps to argv:[\"query\",\"fields\"]). Call db with argv:[\"query\",\"fields\"] to discover the collection's queryable fields, then select explicit field names".into(),
+                next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"], "options": {"collection": collection}}}),
             }
             .into());
         }
         fields
     };
     let (fields, relations) = relation::resolve(access, &observed, &requested, scope).await?;
-    let limit = args
+    let limit: Option<u32> = args
         .options
         .get("limit")
         .map(|v| serde_json::from_value(v.clone()))
         .transpose()
         .context("limit must be an unsigned integer")?;
+    if command == "search" {
+        let search_limit = limit.unwrap_or(10);
+        if !(1..=super::MAX_LIMIT).contains(&search_limit) {
+            return Err(anyhow!(
+                "search limit must be 1–{}; call db with {{\"argv\":[\"help\",\"query\",\"search\"]}}",
+                super::MAX_LIMIT
+            )
+            .into());
+        }
+    }
+    let (limit_decision, effective_limit) = super::resolve_page_limit(limit);
+    if command != "search"
+        && command != "count"
+        && matches!(limit_decision, super::PageLimitDecision::RefusedZero)
+    {
+        return Err(anyhow!(
+            "limit must be at least 1 (default {}, max {}); omit limit to use the default",
+            super::DEFAULT_LIMIT,
+            super::MAX_LIMIT
+        )
+        .into());
+    }
     let mut params = DefraQueryParams {
         collection: collection.into(),
         fields,
@@ -534,6 +558,7 @@ pub(super) async fn execute_typed_command(
     {
         params.fields.push("_docID".into());
     }
+    let mut page_offset: u32 = 0;
     let query = if command == "count" {
         let filter = params
             .filter
@@ -546,14 +571,14 @@ pub(super) async fn execute_typed_command(
     } else if command == "search" {
         super::search::build_search_query(&params, scope, &observed, &args.options)?
     } else {
-        let offset = args
+        page_offset = args
             .options
             .get("offset")
             .map(|v| serde_json::from_value(v.clone()))
             .transpose()
             .context("offset must be an unsigned integer")?
             .unwrap_or(0);
-        build_paged_query(&params, scope, args.options.get("order"), offset)?
+        build_paged_query(&params, scope, args.options.get("order"), page_offset)?
     };
     let query = if relations.is_empty() {
         query
@@ -593,7 +618,7 @@ pub(super) async fn execute_typed_command(
             super::diagnose_failed_query(&params, Some(&observed.schema), &format!("{error:#}"));
         error.context(format!(
             "{diagnostic}; recovery: {}",
-            json!({"tool":"query","args":{"argv":["help",command]}})
+            json!({"tool":DB_TOOL_NAME,"args":{"argv":["help","query",command]}})
         ))
     })?;
     if let Some(mode) = mode {
@@ -624,9 +649,14 @@ pub(super) async fn execute_typed_command(
         let next_call = if mode == "simple" {
             let mut measured = args.clone();
             measured.options.insert("mode".into(), json!("execute"));
-            json!({"when":"Only when the user requests measured execution", "tool":"query","args":measured})
+            json!({"when":"Only when the user requests measured execution", "tool":DB_TOOL_NAME,"args":db_query_args(&measured)})
         } else {
-            json!({"tool":"query","args":{"argv":["count"],"collection":collection,"options":{"filter":params.filter}}})
+            let mut opts = Map::new();
+            opts.insert("collection".into(), json!(collection));
+            if let Some(filter) = &params.filter {
+                opts.insert("filter".into(), filter.clone());
+            }
+            json!({"tool":DB_TOOL_NAME,"args":{"argv":["query","count"],"options":opts}})
         };
         return Ok(
             json!({"findings":findings,"plan":plan,"next_call":next_call,"mode":mode,"collection":collection}),
@@ -709,6 +739,61 @@ pub(super) async fn execute_typed_command(
     }
     if command == "search" {
         result["ranking"] = json!(super::search::ranking_name(&args.options));
+        let search_limit = limit.unwrap_or(10);
+        if super::page_hit_cap(search_limit, scanned_count) {
+            result["limit"] = json!(search_limit);
+            result["limit_note"] = json!(format!(
+                "search hit its limit of {search_limit} rows; raise options.limit up to {} to inspect more ranked matches",
+                super::MAX_LIMIT
+            ));
+        }
+    } else if command == "find" {
+        let hit_cap = super::page_hit_cap(effective_limit, scanned_count);
+        let next_offset = super::next_page_offset(page_offset, effective_limit, scanned_count);
+        let clamped = matches!(limit_decision, super::PageLimitDecision::Clamped);
+        if clamped || hit_cap {
+            result["limit"] = json!(effective_limit);
+        }
+        if let Some(next) = next_offset {
+            result["next_offset"] = json!(next);
+        }
+        match (clamped, hit_cap, next_offset) {
+            (true, true, Some(next)) => {
+                result["limit_note"] = json!(format!(
+                    "requested limit {} exceeded the maximum of {} and was clamped to {effective_limit}; page hit its cap, pass options.offset: {next} for the next page",
+                    limit.unwrap(),
+                    super::MAX_LIMIT
+                ));
+            }
+            (true, true, None) => {
+                result["limit_note"] = json!(format!(
+                    "requested limit {} exceeded the maximum of {} and was clamped to {effective_limit}; page hit its cap at the maximum offset ({}), narrow options.filter to read remaining rows",
+                    limit.unwrap(),
+                    super::MAX_LIMIT,
+                    super::MAX_OFFSET
+                ));
+            }
+            (true, false, _) => {
+                result["limit_note"] = json!(format!(
+                    "requested limit {} exceeded the maximum of {} and was clamped to {effective_limit}",
+                    limit.unwrap(),
+                    super::MAX_LIMIT
+                ));
+            }
+            (false, true, Some(next)) => {
+                result["limit_note"] = json!(format!(
+                    "page hit its limit of {effective_limit} rows; pass options.offset: {next} for the next page or raise options.limit up to {}",
+                    super::MAX_LIMIT
+                ));
+            }
+            (false, true, None) => {
+                result["limit_note"] = json!(format!(
+                    "page hit its limit of {effective_limit} rows at the maximum offset ({}); narrow options.filter to read remaining rows",
+                    super::MAX_OFFSET
+                ));
+            }
+            (false, false, _) => {}
+        }
     }
     if signed_by.is_some() {
         result["scanned_count"] = json!(scanned_count);
@@ -780,6 +865,9 @@ pub fn render_result(value: Value) -> Result<String> {
                 "next_call",
                 "mode",
                 "returned_count",
+                "next_offset",
+                "limit",
+                "limit_note",
                 "collection",
                 "ranking",
                 "truncated",

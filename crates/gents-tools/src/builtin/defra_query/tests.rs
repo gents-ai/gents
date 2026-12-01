@@ -5,6 +5,7 @@ use gents_loop::tool::Tool;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::builtin::db::DbTool;
 
 #[tokio::test]
 async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
@@ -35,7 +36,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     );
     let base = json!({"argv":["search"],"collection":"Reports","options":{"fields":["duty"],"search_fields":["duty"],"text":"crew duty","limit":3,"order":[{"rank":"ASC"}]}});
     let result: Value = serde_json::from_str(
-        &Tool::call(
+        &DefraQueryTool::call_query(
             &tool,
             serde_json::from_value(base.clone()).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -55,7 +56,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     let mut filtered = base.clone();
     filtered["options"]["filter"] = json!({"rank":{"_eq":"Commander"}});
     let result: Value = serde_json::from_str(
-        &Tool::call(
+        &DefraQueryTool::call_query(
             &tool,
             serde_json::from_value(filtered).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -92,7 +93,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     ] {
         let mut args = base.clone();
         args["options"][key] = value;
-        let error = Tool::call(
+        let error = DefraQueryTool::call_query(
             &tool,
             serde_json::from_value(args).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -107,7 +108,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     escaped["options"]["text"] = json!("crew\" ) { rank } #");
     escaped["options"]["filter"] = json!({"duty":{"_neq":") { order: ["}});
     let result: Value = serde_json::from_str(
-        &Tool::call(
+        &DefraQueryTool::call_query(
             &tool,
             serde_json::from_value(escaped).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -120,7 +121,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     for collection in ["OtherReports", "OAuthCredential"] {
         let mut args = base.clone();
         args["collection"] = json!(collection);
-        let error = Tool::call(
+        let error = DefraQueryTool::call_query(
             &tool,
             serde_json::from_value(args).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
@@ -198,7 +199,7 @@ async fn oversized_field_is_truncated_json_stays_valid() {
     assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
 
     let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all());
-    let raw_output = Tool::call(
+    let raw_output = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -244,7 +245,7 @@ async fn returns_only_rows_matching_the_filter() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let output = Tool::call(
+    let output = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -281,7 +282,7 @@ async fn rejects_query_against_collection_outside_scope() {
         CollectionScope::restricted(vec!["AgentSession".to_string()]),
     );
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -313,7 +314,7 @@ async fn protected_collections_are_refused_by_reads_and_discovery() {
                 message.contains("protected") && message.contains(collection.as_str())
             })
         };
-        let read = Tool::call(
+        let read = DefraQueryTool::call_query(
             &tool,
             DefraQueryParams {
                 collection: collection.clone(),
@@ -327,7 +328,7 @@ async fn protected_collections_are_refused_by_reads_and_discovery() {
         .await
         .err()
         .map(|error| format!("{error:#}"));
-        let discovery = Tool::call(
+        let discovery = DefraQueryTool::call_query(
             &tool,
             DefraQueryParams {
                 collection: collection.clone(),
@@ -355,7 +356,7 @@ async fn invalid_tool_call_created_at_suggests_started_and_completed_at() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentToolCall".to_string(),
@@ -382,7 +383,7 @@ async fn invalid_agent_request_fields_get_suggestions() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -400,7 +401,7 @@ async fn invalid_agent_request_fields_get_suggestions() {
     assert!(msg.contains("node_did"), "suggestion missing: {msg}");
     assert!(msg.contains("request_id"), "inventory missing: {msg}");
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -423,7 +424,7 @@ async fn invalid_filter_key_gets_diagnostics() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentToolCall".to_string(),
@@ -446,7 +447,7 @@ async fn wildcard_fields_returns_field_inventory() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let output = Tool::call(
+    let output = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -480,7 +481,7 @@ async fn discovery_lists_exactly_the_fields_the_model_leaves_visible() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
     for case in gents_lean_vocab::families::discovery_field_visibility_listing::cases() {
-        let output = Tool::call(
+        let output = DefraQueryTool::call_query(
             &tool,
             DefraQueryParams {
                 collection: case.input.collection.clone(),
@@ -513,7 +514,7 @@ async fn discovery_respects_collection_scope() {
         CollectionScope::restricted(vec!["AgentSession".to_string()]),
     );
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "AgentRequest".to_string(),
@@ -538,7 +539,7 @@ async fn unknown_collection_reports_does_not_exist() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let err = Tool::call(
+    let err = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
             collection: "NoSuchCollection".to_string(),
@@ -555,7 +556,7 @@ async fn unknown_collection_reports_does_not_exist() {
     assert!(msg.contains("NoSuchCollection"), "{msg}");
     assert!(msg.contains("does not exist"), "{msg}");
     for collection in ["NoSuchCollection", "surface-name"] {
-        let error = Tool::call(
+        let error = DefraQueryTool::call_query(
             &tool,
             QueryParams {
                 argv: vec!["fields".into()],
@@ -569,7 +570,7 @@ async fn unknown_collection_reports_does_not_exist() {
         let result: Value = serde_json::from_str(&error.to_string()).unwrap();
         assert_eq!(
             result["recovery"],
-            json!({"tool":"schema","args":{"argv":["collection","list"]}})
+            json!({"tool":"db","args":{"argv":["schema","collection","list"]}})
         );
         assert!(result["error"]
             .as_str()
@@ -585,7 +586,7 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
 
     let find_help = query_help(Some("find")).expect("find help");
     assert!(
-        find_help.contains("\"*\"") && find_help.contains("argv:[\"fields\"]"),
+        find_help.contains("\"*\"") && find_help.contains("argv:[\"query\",\"fields\"]"),
         "{find_help}"
     );
 
@@ -593,7 +594,7 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
         vec!["request_id".to_string(), "*".to_string()],
         vec!["*".to_string()],
     ] {
-        let err = Tool::call(
+        let err = DefraQueryTool::call_query(
             &tool,
             QueryParams {
                 argv: vec!["find".to_string()],
@@ -612,11 +613,11 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
         );
         assert_eq!(
             parsed["recovery"],
-            json!({"tool": "query", "args": {"argv": ["fields"], "collection": "AgentRequest"}}),
+            json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "AgentRequest"}}}),
             "{parsed}"
         );
         let replayed = Tool::call(
-            &tool,
+            &DbTool::for_query(tool.clone()),
             serde_json::from_value(parsed["recovery"]["args"].clone()).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
@@ -646,7 +647,7 @@ async fn count_is_filtered_total_and_find_is_a_stable_page() {
     );
     let count:QueryParams=serde_json::from_value(json!({"argv":["count"],"collection":"Ticket","options":{"filter":{"status":{"_eq":"open"}}}})).unwrap();
     let result: serde_json::Value = serde_json::from_str(
-        &Tool::call(&tool, count, &gents_loop::tool::ToolCallEnvelope::default())
+        &DefraQueryTool::call_query(&tool, count, &gents_loop::tool::ToolCallEnvelope::default())
             .await
             .unwrap(),
     )
@@ -654,7 +655,7 @@ async fn count_is_filtered_total_and_find_is_a_stable_page() {
     assert_eq!(result["total_count"], 73);
     let find:QueryParams=serde_json::from_value(json!({"argv":["find"],"collection":"Ticket","options":{"fields":["name","priority"],"order":[{"priority":"ASC"}],"offset":5,"limit":5}})).unwrap();
     let result: serde_json::Value = serde_json::from_str(
-        &Tool::call(&tool, find, &gents_loop::tool::ToolCallEnvelope::default())
+        &DefraQueryTool::call_query(&tool, find, &gents_loop::tool::ToolCallEnvelope::default())
             .await
             .unwrap(),
     )
@@ -757,16 +758,20 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
         )
         .unwrap();
         let result: Value = serde_json::from_str(
-            &Tool::call(&tool, find, &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .unwrap(),
+            &DefraQueryTool::call_query(
+                &tool,
+                find,
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(result["returned_count"], 1);
         assert_eq!(result["results"][0]["label"], label);
         for (target, permitted) in [(label, true), (hidden, false)] {
             let request: QueryParams=serde_json::from_value(json!({"argv":["find"],"collection":"PrivateRecord","options":{"fields":["label"],"filter":{"_or":[{"label":{"_eq":label}},{"label":{"_eq":hidden}}]},"field_page":{"doc_id":ids[target],"field":"label"}}})).unwrap();
-            let read = Tool::call(
+            let read = DefraQueryTool::call_query(
                 &tool,
                 request,
                 &gents_loop::tool::ToolCallEnvelope::default(),
@@ -780,7 +785,7 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
         }
         let search: QueryParams = serde_json::from_value(json!({"argv":["search"],"collection":"PrivateRecord","options":{"fields":["label"],"search_fields":["label"],"text":label,"limit":10}})).unwrap();
         let result: Value = serde_json::from_str(
-            &Tool::call(
+            &DefraQueryTool::call_query(
                 &tool,
                 search,
                 &gents_loop::tool::ToolCallEnvelope::default(),
@@ -820,9 +825,13 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
 
         let count: QueryParams = serde_json::from_value(json!({"argv":["count"],"collection":"PrivateRecord","options":{"filter":{"label":{"_eq":hidden}}}})).unwrap();
         let result: Value = serde_json::from_str(
-            &Tool::call(&tool, count, &gents_loop::tool::ToolCallEnvelope::default())
-                .await
-                .unwrap(),
+            &DefraQueryTool::call_query(
+                &tool,
+                count,
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(result["total_count"], 0);
@@ -928,7 +937,7 @@ async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
                 json!({"argv":[verb],"collection":"Board","options":{"input":{"title":"x"}}}),
             )
             .unwrap();
-            let error = Tool::call(
+            let error = DefraQueryTool::call_query(
                 &tool,
                 params,
                 &gents_loop::tool::ToolCallEnvelope::default(),
@@ -941,7 +950,7 @@ async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
                 error["error"]
                     .as_str()
                     .unwrap()
-                    .contains("Writes go through the write tool"),
+                    .contains("Writes go through db mutate"),
                 "{verb}: {error}"
             );
             let recovery = &error["recovery"];
@@ -1045,7 +1054,7 @@ async fn find_signer_names_who_wrote_a_document_not_who_it_claims() {
     )
     .unwrap();
     let result: Value = serde_json::from_str(
-        &Tool::call(&tool, find, &gents_loop::tool::ToolCallEnvelope::default())
+        &DefraQueryTool::call_query(&tool, find, &gents_loop::tool::ToolCallEnvelope::default())
             .await
             .unwrap(),
     )
@@ -1086,16 +1095,18 @@ async fn find_signer_names_who_wrote_a_document_not_who_it_claims() {
         json!({"argv":["find"],"collection":"Order","options":{"fields":["login"],"signer":"yes"}}),
     )
     .unwrap();
-    let error = Tool::call(&tool, bad, &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap_err();
+    let error =
+        DefraQueryTool::call_query(&tool, bad, &gents_loop::tool::ToolCallEnvelope::default())
+            .await
+            .unwrap_err();
     assert!(format!("{error:#}").contains("signer must be true or false"));
 
     let paged: QueryParams = serde_json::from_value(json!({"argv":["find"],"collection":"Order","options":{"fields":["login"],"signer":true,"field_page":{"doc_id":own_id,"field":"login","offset_bytes":0}}}))
     .unwrap();
-    let error = Tool::call(&tool, paged, &gents_loop::tool::ToolCallEnvelope::default())
-        .await
-        .unwrap_err();
+    let error =
+        DefraQueryTool::call_query(&tool, paged, &gents_loop::tool::ToolCallEnvelope::default())
+            .await
+            .unwrap_err();
     assert!(
         format!("{error:#}").contains("field_page cannot combine with signer"),
         "a field page never silently drops the requested _signer: {error:#}"
@@ -1103,15 +1114,34 @@ async fn find_signer_names_who_wrote_a_document_not_who_it_claims() {
 }
 
 async fn run_query(tool: &DefraQueryTool, args: Value) -> std::result::Result<Value, Value> {
-    match Tool::call(
-        tool,
-        serde_json::from_value(args).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    {
+    let is_db = args
+        .get("argv")
+        .and_then(Value::as_array)
+        .is_some_and(|argv| {
+            argv.first().and_then(Value::as_str) == Some("query")
+                || (argv.first().and_then(Value::as_str) == Some("help")
+                    && argv.get(1).and_then(Value::as_str) == Some("query"))
+        });
+    let outcome = if is_db {
+        Tool::call(
+            &DbTool::for_query(tool.clone()),
+            serde_json::from_value(args).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+    } else {
+        DefraQueryTool::call_query(
+            tool,
+            serde_json::from_value(args).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+    };
+    match outcome {
         Ok(text) => Ok(serde_json::from_str(&text).unwrap()),
-        Err(error) => Err(serde_json::from_str(&error.to_string()).unwrap()),
+        Err(error) => Err(serde_json::from_str(&error).unwrap()),
     }
 }
 
@@ -1222,22 +1252,22 @@ async fn relationship_selections_follow_grants_and_acp() {
         (
             json!(["record"]),
             "select its fields as record.FIELD",
-            json!({"argv":["fields"],"collection":"LinkedRecord"}),
+            json!({"argv":["query","fields"],"options":{"collection":"LinkedRecord"}}),
         ),
         (
             json!(["text.size"]),
             "is a value, not a relationship",
-            json!({"argv":["fields"],"collection":"RecordNote"}),
+            json!({"argv":["query","fields"],"options":{"collection":"RecordNote"}}),
         ),
         (
             json!(["record.notes.text"]),
             "crosses more than one relationship",
-            json!({"argv":["fields"],"collection":"RecordNote"}),
+            json!({"argv":["query","fields"],"options":{"collection":"RecordNote"}}),
         ),
         (
             json!(["record.lable"]),
             "did you mean \"label\"",
-            json!({"argv":["fields"],"collection":"LinkedRecord"}),
+            json!({"argv":["query","fields"],"options":{"collection":"LinkedRecord"}}),
         ),
     ] {
         let refused = run_query(
@@ -1332,19 +1362,19 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
 #[tokio::test]
 async fn definition_documents_verb_only_argv_and_option_properties() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
-    let tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let tool = DbTool::for_query(DefraQueryTool::new(node.clone(), CollectionScope::all()));
     let def = Tool::definition(&tool, String::new()).await;
 
-    assert_eq!(def.name, "query");
+    assert_eq!(def.name, "db");
     assert!(
-        def.description.contains("never in argv") && def.description.contains("help"),
+        def.description.contains("query") && def.description.contains("help"),
         "{}",
         def.description
     );
     let props = &def.parameters["properties"];
     let argv_desc = props["argv"]["description"].as_str().unwrap();
-    assert!(argv_desc.contains("collection"), "{argv_desc}");
-    assert!(argv_desc.contains("Never put collection in argv"));
+    assert!(argv_desc.contains("query"), "{argv_desc}");
+    assert!(argv_desc.contains("help"), "{argv_desc}");
 
     assert_eq!(props["options"]["type"], "object");
     assert_eq!(props["options"]["additionalProperties"], true);
@@ -1424,17 +1454,17 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
         err["error"]
             .as_str()
             .unwrap()
-            .contains("argv:[\"explain\"]"),
+            .contains("argv:[\"query\",\"explain\"]"),
         "{err}"
     );
     assert_eq!(
         err["recovery"],
         json!({
-            "tool": "query",
+            "tool": "db",
             "args": {
-                "argv": ["explain"],
-                "collection": "DeliveryAudit",
+                "argv": ["query", "explain"],
                 "options": {
+                    "collection": "DeliveryAudit",
                     "fields": ["reference", "status"],
                     "filter": {"status": {"_eq": "delivered"}},
                     "limit": 5,
@@ -1466,7 +1496,7 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
     )
     .await
     .unwrap_err();
-    assert_eq!(err["recovery"]["args"]["argv"], json!(["explain"]));
+    assert_eq!(err["recovery"]["args"]["argv"], json!(["query", "explain"]));
     assert!(err["recovery"]["args"]["options"].get("explain").is_none());
     assert!(err["recovery"]["args"]["options"].get("signer").is_none());
     assert!(err["recovery"]["args"]["options"].get("mode").is_none());
@@ -1488,7 +1518,7 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
         )
         .await
         .unwrap_err();
-        assert_eq!(err["recovery"]["args"]["argv"], json!(["explain"]));
+        assert_eq!(err["recovery"]["args"]["argv"], json!(["query", "explain"]));
         assert_eq!(err["recovery"]["args"]["options"]["mode"], "execute");
         let recovered = run_query(&tool, err["recovery"]["args"].clone())
             .await
@@ -1507,7 +1537,7 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
     )
     .await
     .unwrap_err();
-    assert_eq!(err["recovery"]["args"]["argv"], json!(["find"]));
+    assert_eq!(err["recovery"]["args"]["argv"], json!(["query", "find"]));
     assert!(err["recovery"]["args"]["options"].get("explain").is_none());
     let recovered = run_query(&tool, err["recovery"]["args"].clone())
         .await
@@ -1566,7 +1596,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     );
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["fields"], "collection": "Reports"}})
+        json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "Reports"}}})
     );
     let recovered = run_query(&tool, err["recovery"]["args"].clone())
         .await
@@ -1581,7 +1611,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     .unwrap_err();
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["find"], "collection": "Reports", "options": {"fields": ["duty"]}}})
+        json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "Reports", "fields": ["duty"]}}})
     );
     let recovered = run_query(&tool, err["recovery"]["args"].clone())
         .await
@@ -1597,7 +1627,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     );
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["find"], "collection": "Reports"}})
+        json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "Reports"}}})
     );
 
     let err = run_query(&tool, json!({"argv": ["find"], "collection": "Reports"}))
@@ -1612,7 +1642,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     );
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["fields"], "collection": "Reports"}})
+        json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "Reports"}}})
     );
     assert_eq!(
         run_query(&tool, err["recovery"]["args"].clone())
@@ -1640,7 +1670,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     .unwrap_err();
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["help"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "query"]}})
     );
 
     let err = run_query(
@@ -1676,7 +1706,85 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     );
     assert_eq!(
         err["recovery"],
-        json!({"tool": "query", "args": {"argv": ["help", "search"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "query", "search"]}})
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refuses_zero_limit() {
+    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    node.add_collection("type PageItem { label: String }")
+        .await
+        .expect("add PageItem");
+    for idx in 0..5 {
+        gents_store::config_client::ConfigAccess::write_local(
+            &node,
+            "seed_page_item",
+            &format!(
+                "mutation {{ add_PageItem(input: {{ label: \"item-{idx}\" }}) {{ _docID }} }}"
+            ),
+        )
+        .await
+        .expect("seed PageItem");
+    }
+    let tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+
+    // Zero limit is cleanly refused instead of silently clamped to 1.
+    let zero_err = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "limit": 0}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        zero_err["error"].as_str().unwrap().contains("at least 1"),
+        "{zero_err}"
+    );
+
+    // Page hitting cap emits next_offset, effective limit, and limit_note.
+    let page1 = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "limit": 2, "offset": 0}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page1["returned_count"], 2);
+    assert_eq!(page1["limit"], 2);
+    assert_eq!(page1["next_offset"], 2);
+    assert!(
+        page1["limit_note"].as_str().unwrap().contains("offset: 2"),
+        "{page1}"
+    );
+
+    // Final partial page below cap omits next_offset and limit_note.
+    let page3 = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "limit": 2, "offset": 4}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page3["returned_count"], 1);
+    assert!(page3.get("next_offset").is_none(), "{page3}");
+    assert!(page3.get("limit_note").is_none(), "{page3}");
+
+    // Over-max limit clamps to 1000 and emits effective limit + limit_note.
+    let clamped = run_query(
+        &tool,
+        json!({"argv": ["find"], "collection": "PageItem", "options": {"fields": ["label"], "limit": 5000}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(clamped["returned_count"], 5);
+    assert_eq!(clamped["limit"], 1000);
+    assert!(clamped.get("next_offset").is_none(), "{clamped}");
+    assert!(
+        clamped["limit_note"]
+            .as_str()
+            .unwrap()
+            .contains("clamped to 1000"),
+        "{clamped}"
     );
 
     node.shutdown().await.expect("shut down test node");

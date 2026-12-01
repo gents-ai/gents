@@ -317,10 +317,10 @@ fn validate_rejects_write_tool_name_colliding_with_builtin() {
 }
 
 #[test]
-fn validate_rejects_write_tool_name_colliding_with_defra_query() {
+fn validate_rejects_write_tool_name_colliding_with_db() {
     let decls = vec![WriteToolDecl {
         notification: None,
-        tool_name: "query".to_string(),
+        tool_name: "db".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
         fields: Vec::new(),
@@ -329,7 +329,7 @@ fn validate_rejects_write_tool_name_colliding_with_defra_query() {
     }];
     assert!(
         validate_write_tools(&decls).is_err(),
-        "collision with the built-in defra_query tool must be rejected"
+        "collision with the built-in db tool must be rejected"
     );
 }
 

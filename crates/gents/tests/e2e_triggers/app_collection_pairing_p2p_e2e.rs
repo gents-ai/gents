@@ -4,7 +4,6 @@ use tokio::time::Instant;
 
 use gents::defra_node::Node as EmbeddedNode;
 use gents::{DocumentRuntimeOptions, Gents};
-use gents_loop::tool::Tool;
 use gents_p2p::p2p_reconcile::{
     EmbeddedRemoteP2pAdmin, GraphqlEnrollmentStore, PairingFilters, RemoteP2pAdmin,
     RemoteP2pAdminError,
@@ -657,8 +656,7 @@ async fn wait_for_carry(node: &Arc<EmbeddedNode>, peer: &str, collection: &str, 
 }
 
 async fn p2p_call(tool: &P2pTool, value: Value) -> Result<Value, String> {
-    Tool::call(
-        tool,
+    tool.call_p2p(
         serde_json::from_value(value).expect("valid p2p parameters"),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )

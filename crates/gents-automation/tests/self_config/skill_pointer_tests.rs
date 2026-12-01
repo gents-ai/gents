@@ -53,7 +53,9 @@ async fn help_pages_and_first_failures_name_the_callers_covering_skill() {
             fixture.agent.as_ref(),
         )
         .unwrap()
-        .with_skill_pointers(pointers);
+        .with_skill_pointers(pointers.clone());
+        let db_tool =
+            gents_tools::builtin::db::DbTool::for_schema(schema).with_skill_pointers(pointers);
         let mut observed = Vec::new();
         for event in &case.input.events {
             let (tool, words) = event.path.split_first().unwrap();
@@ -78,7 +80,7 @@ async fn help_pages_and_first_failures_name_the_callers_covering_skill() {
                     .call(args, &envelope)
                     .await
                     .map_err(|error| error.to_string()),
-                "schema" => ToolDyn::call(&schema, args, &envelope)
+                "db" => ToolDyn::call(&db_tool, args, &envelope)
                     .await
                     .map_err(|error| error.to_string()),
                 other => panic!("no tool {other}"),
@@ -126,7 +128,9 @@ async fn every_engineer_help_page_names_its_covering_skill() {
         fixture.agent.as_ref(),
     )
     .unwrap()
-    .with_skill_pointers(pointers);
+    .with_skill_pointers(pointers.clone());
+    let db_tool =
+        gents_tools::builtin::db::DbTool::for_schema(schema).with_skill_pointers(pointers);
     let envelope = ToolScopeEntry::new(None, tokio_util::sync::CancellationToken::new()).call();
 
     let index = config_tool
@@ -177,21 +181,25 @@ async fn every_engineer_help_page_names_its_covering_skill() {
         );
     }
 
-    let schema_index = ToolDyn::call(&schema, json!({"argv": ["help"]}).to_string(), &envelope)
-        .await
-        .unwrap();
+    let schema_index = ToolDyn::call(
+        &db_tool,
+        json!({"argv": ["help", "schema"]}).to_string(),
+        &envelope,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         named(&schema_index),
         None,
-        "schema help index names no skill"
+        "db schema help index names no skill"
     );
 
     for path in gents_tools::builtin::schema_help::help_paths() {
-        let mut argv = vec!["help"];
+        let mut argv = vec!["help", "schema"];
         argv.extend(path.split(' '));
-        let page = ToolDyn::call(&schema, json!({"argv": argv}).to_string(), &envelope)
+        let page = ToolDyn::call(&db_tool, json!({"argv": argv}).to_string(), &envelope)
             .await
-            .unwrap_or_else(|error| panic!("schema help {path}: {error}"));
+            .unwrap_or_else(|error| panic!("db help schema {path}: {error}"));
         let expected = if *path == "collections policy" {
             Some("control-access")
         } else {
@@ -200,7 +208,7 @@ async fn every_engineer_help_page_names_its_covering_skill() {
         assert_eq!(
             named(&page).as_deref(),
             expected,
-            "schema help {path} pointer mismatch"
+            "db help schema {path} pointer mismatch"
         );
     }
 }

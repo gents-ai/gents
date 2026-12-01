@@ -96,8 +96,8 @@ impl ConfigCommandTool {
                         "tool_name":tool_name, "schema_collection":collection,
                         "error":format!("{error:#}"),
                         "inspect_with":{"argv":["datastore","get"],"target_id":surface.surface_id},
-                        "inspect_schema_with":{"tool":"schema","args":{"argv":["collection","get"],"target_id":collection}},
-                        "next":"Use datastore update to correct this entry or schema collection update to correct the existing collection. Preserve unrelated fields and entries, then run config validate again."
+                        "inspect_schema_with":{"tool":"db","args":{"argv":["schema","collection","get",collection]}},
+                        "next":"Use datastore update to correct this entry or db schema collection update to correct the existing collection. Preserve unrelated fields and entries, then run config validate again."
                     }));
                 }
             }

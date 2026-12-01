@@ -3,7 +3,6 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::Notify;
 
 use gents_inference::backends::registry::lookup_backend_observation;
-use gents_loop::tool::Tool;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::builtin::defra_query::{CollectionScope, DefraQueryTool, QueryParams};
 
@@ -62,7 +61,7 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
             gents_session::session::load_session_current_hop(&node, &actor, &owner, "missing"),
             crate::background::status::load_caused_request_terminals(&access, &missing_docs),
             gents_documents::load_inference_profile(&node, &owner, "missing"),
-            Tool::call(&query, query_args, &envelope),
+            query.call_query(query_args, &envelope),
         )
     })
     .await;

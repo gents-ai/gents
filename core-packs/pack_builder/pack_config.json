@@ -12,18 +12,18 @@
     {
       "covers": [
         "config datastore",
-        "schema batch",
-        "schema collection",
-        "schema collections",
-        "schema fields",
-        "schema relationships",
-        "schema indexes",
-        "schema embeddings",
-        "schema views",
-        "schema view",
-        "schema evolution",
-        "schema migration",
-        "schema version"
+        "db schema batch",
+        "db schema collection",
+        "db schema collections",
+        "db schema fields",
+        "db schema relationships",
+        "db schema indexes",
+        "db schema embeddings",
+        "db schema views",
+        "db schema view",
+        "db schema evolution",
+        "db schema migration",
+        "db schema version"
       ],
       "description": "Load before creating or changing a collection: keys, duplicates, history, links, search.",
       "instructions": "./skills/design_data/SKILL.md",
@@ -64,7 +64,7 @@
     {
       "covers": [
         "config policy",
-        "schema collections policy"
+        "db schema collections policy"
       ],
       "description": "Load when some people must not see or change data, or before sharing it. What the node enforces.",
       "instructions": "./skills/control_access/SKILL.md",

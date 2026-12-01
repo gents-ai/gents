@@ -64,18 +64,18 @@ def configurationValid (hidesOthers scriptSelected hidesGateway : Bool) : Bool :
 
 Decision (owner): hide platform, datastore, search, messaging, and pack tools
 by default once `script` is wired, leaving only the 8 core direct Turn-0 tools
-(`read_file`, `write_file`, `edit_file`, `bash_unrestricted`/`bash`, `agent`,
-`process`, `script`, `load_skill`) on the provider's direct tool list. Hidden
-tools remain on the granted surface and are discovered and composed through
-`script`; an operator can hoist any of them directly by removing it from
-`hidden_tool_names` (`wiring_keeps_the_operator_choice`), and without `script`
-every granted tool is shown directly (`nothing_hidden_without_script`). -/
+(`read`, `write`, `edit`, `bash`, `agent`, `process`, `script`, `load_skill`)
+on the provider's direct tool list. Hidden tools remain on the granted surface
+and are discovered and composed through `script`; an operator can hoist any of
+them directly by removing it from `hidden_tool_names`
+(`wiring_keeps_the_operator_choice`), and without `script` every granted tool
+is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
   [ "config", "grep", "glob", "list_files",
-    "schema", "query", "write",
+    "db",
     "sessions", "goal", "mailbox", "memory",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
-    "charts", "data_tables", "p2p", "provider_limits" ].contains name
+    "charts", "data_tables", "provider_limits" ].contains name
 
 /-- Whether a wiring that changes a Tools document leaves one tool listed in
 `hidden_tool_names`. `selected` is whether the document selects the tool and
@@ -96,10 +96,10 @@ def listedAfterWiring
 
 theorem defaults_are_not_gateways :
     ([ "config", "grep", "glob", "list_files",
-       "schema", "query", "write",
+       "db",
        "sessions", "goal", "mailbox", "memory",
        "web_search", "web_fetch", "web_crawl", "browser_exec",
-       "charts", "data_tables", "p2p", "provider_limits" ].all fun name =>
+       "charts", "data_tables", "provider_limits" ].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
 

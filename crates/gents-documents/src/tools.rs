@@ -713,18 +713,15 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 12] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
         "config",
         "grep",
         "glob",
         "list_files",
-        "schema",
-        "query",
-        "write",
+        gents_protocol::tool_names::DB_TOOL_NAME,
         "sessions",
         "goal",
         "memory",
-        "p2p",
         "provider_limits",
     ];
 
@@ -742,21 +739,26 @@ impl Tools {
                 .as_ref()
                 .and_then(|host| host.files.as_ref())
                 .is_some_and(|files| files.mode != FileToolMode::Off),
-            "schema" => self
-                .built_ins
-                .as_ref()
-                .and_then(|built_ins| built_ins.enable_schema_tool)
-                .unwrap_or(false),
-            "query" => self
-                .datastore
-                .as_ref()
-                .and_then(|datastore| datastore.enable_defra_query)
-                .unwrap_or(false),
-            "write" => self
-                .datastore
-                .as_ref()
-                .and_then(|datastore| datastore.write_collections.as_ref())
-                .is_some_and(|collections| !collections.is_empty()),
+            gents_protocol::tool_names::DB_TOOL_NAME => {
+                let built_ins = self.built_ins.as_ref();
+                let enable_schema = built_ins
+                    .and_then(|built_ins| built_ins.enable_schema_tool)
+                    .unwrap_or(false);
+                let enable_p2p = built_ins
+                    .and_then(|built_ins| built_ins.enable_p2p_tool)
+                    .unwrap_or(false);
+                let enable_query = self
+                    .datastore
+                    .as_ref()
+                    .and_then(|datastore| datastore.enable_defra_query)
+                    .unwrap_or(false);
+                let has_writes = self
+                    .datastore
+                    .as_ref()
+                    .and_then(|datastore| datastore.write_collections.as_ref())
+                    .is_some_and(|collections| !collections.is_empty());
+                enable_schema || enable_p2p || enable_query || has_writes
+            }
             "sessions" => self
                 .built_ins
                 .as_ref()
@@ -771,11 +773,6 @@ impl Tools {
                 .built_ins
                 .as_ref()
                 .and_then(|built_ins| built_ins.enable_memory_tool)
-                .unwrap_or(false),
-            "p2p" => self
-                .built_ins
-                .as_ref()
-                .and_then(|built_ins| built_ins.enable_p2p_tool)
                 .unwrap_or(false),
             _ => false,
         }

@@ -1,4 +1,4 @@
-use gents_protocol::tool_names::DEFRA_QUERY_TOOL_NAME;
+use gents_protocol::tool_names::DB_TOOL_NAME;
 use serde_json::{json, Value};
 
 use super::query::{collect_filter_field_keys, is_restricted_field, DefraQueryParams};
@@ -125,7 +125,7 @@ pub(crate) fn discovery_payload(observed: &Observed) -> Value {
         "count": fields.len(),
         "fields": fields,
         "note": "Restricted fields excluded. Read rows with next_call; read a relation's fields as relation.field.",
-        "next_call": {"tool": DEFRA_QUERY_TOOL_NAME, "args": {"argv": ["find"], "collection": collection, "options": {"fields": names}}},
+        "next_call": {"tool": DB_TOOL_NAME, "args": {"argv": ["query", "find"], "options": {"collection": collection, "fields": names}}},
     })
 }
 
@@ -168,7 +168,7 @@ mod tests {
         let payload = discovery_payload(&observed);
         assert_eq!(
             payload["next_call"],
-            json!({"tool": "query", "args": {"argv": ["find"], "collection": "InferenceBackend", "options": {"fields": ["backend_id", "weights"]}}})
+            json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "InferenceBackend", "fields": ["backend_id", "weights"]}}})
         );
         assert_eq!(
             payload["fields"],
