@@ -20,9 +20,10 @@
     "input_schema": {
       "type": "object",
       "properties": {
-        "script": {"type": "string", "description": "JS body; use return. Required unless help is set."},
+        "script": {"type": "string", "description": "JS body; use return. Required unless help or discover is set."},
         "input": {"description": "Optional JSON bound to input."},
         "with_tools": {"type": "boolean", "description": "False for compute-only."},
+        "discover": {"type": "string", "description": "Inspect tools without JS: \"list\", \"list <filter>\", \"search <query>\", or \"describe <name>\"."},
         "help": {"type": "string", "enum": ["topics", "tools", "files", "runs", "background"], "description": "Return help topic instead of running."}
       }
     }

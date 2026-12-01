@@ -187,19 +187,20 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
     let active_hidden = active_surface.effective_hidden_tool_names();
     assert_eq!(active_hidden, vec!["provider_limits", "p2p"]);
     assert!(
-        active_preamble.contains(&format!(
-            "Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters`, then call `await tools.NAME({{...}})`.",
-            active_hidden.join(", ")
-        )),
-        "preamble should name hidden tools and how to invoke them in script: {active_preamble}"
+        active_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
+        "preamble should carry static script discovery guidance: {active_preamble}"
+    );
+    assert!(
+        !active_preamble.contains("p2p") && !active_preamble.contains("provider_limits"),
+        "preamble must stay cache-invariant and omit dynamic hidden tool names: {active_preamble}"
     );
     let direct_line = active_preamble
         .lines()
         .find(|line| line.starts_with("You have access to these tools: "))
         .expect("direct tool guidance line");
     let (direct_part, _) = direct_line
-        .split_once(" Additional granted tools are hidden inside `script`:")
-        .expect("direct and hidden sentences");
+        .split_once(" Additional granted tools are available inside `script`;")
+        .expect("direct and static script discovery sentences");
     assert!(direct_part.contains("script"), "{direct_part}");
     assert!(!direct_part.contains("p2p"), "{direct_part}");
     assert!(!direct_part.contains("provider_limits"), "{direct_part}");
@@ -249,8 +250,8 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .preamble()
         .to_owned();
     assert!(
-        !none_hidden_preamble.contains("hidden inside `script`"),
-        "preamble should omit hidden guidance when nothing is hidden: {none_hidden_preamble}"
+        none_hidden_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
+        "preamble should keep the static script discovery pointer whenever script is present: {none_hidden_preamble}"
     );
     let built_unhidden = none_hidden_surface.build_tools(&runtime).await.unwrap();
     let unhidden_script_desc = built_unhidden
@@ -286,8 +287,8 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
         .preamble()
         .to_owned();
     assert!(
-        !no_script_preamble.contains("hidden inside `script`"),
-        "preamble should omit hidden guidance without script: {no_script_preamble}"
+        !no_script_preamble.contains(SCRIPT_TOOL_DISCOVERY_POINTER),
+        "preamble should omit script discovery guidance without script: {no_script_preamble}"
     );
     assert!(no_script_preamble.contains("p2p"), "{no_script_preamble}");
     assert!(
@@ -296,4 +297,46 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
     );
 
     store.node.shutdown().await.unwrap();
+}
+
+#[test]
+fn turn_zero_preamble_is_byte_identical_when_hidden_tools_change() {
+    let direct = &["config", "read_file", "script"];
+    let empty = LayeredPromptBuilder::for_agent_with_hidden_tools(
+        "You are an engineer.",
+        "engineer",
+        direct,
+        &[],
+        false,
+        &[],
+    )
+    .preamble()
+    .to_owned();
+    let one = LayeredPromptBuilder::for_agent_with_hidden_tools(
+        "You are an engineer.",
+        "engineer",
+        direct,
+        &["p2p"],
+        false,
+        &[],
+    )
+    .preamble()
+    .to_owned();
+    let many = LayeredPromptBuilder::for_agent_with_hidden_tools(
+        "You are an engineer.",
+        "engineer",
+        direct,
+        &["p2p", "provider_limits", "charts", "web_crawl"],
+        false,
+        &[],
+    )
+    .preamble()
+    .to_owned();
+
+    assert_eq!(empty, one);
+    assert_eq!(one, many);
+    assert!(empty.contains(SCRIPT_TOOL_DISCOVERY_POINTER));
+    for hidden in ["p2p", "provider_limits", "charts", "web_crawl"] {
+        assert!(!empty.contains(hidden), "leaked hidden tool {hidden}");
+    }
 }

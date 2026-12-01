@@ -1,0 +1,51 @@
+{
+  "input": {
+    "discover": "search transcript"
+  },
+  "tools": {
+    "definitions": [
+      {
+        "name": "sessions",
+        "description": "Inspect session transcripts.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "argv"
+          ]
+        }
+      },
+      {
+        "name": "read_file",
+        "description": "Read a UTF-8 file.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    ],
+    "calls": []
+  },
+  "expect": [
+    {
+      "name": "sessions",
+      "score": 3,
+      "signature": "sessions(args: { argv: string[] }) /* also tools.sessions.<cmd>(...args, options?) */",
+      "summary": "Inspect session transcripts."
+    }
+  ]
+}
