@@ -116,6 +116,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
             })
             .with_embedded_vera(EmbeddedVeraConfig {
                 data_dir: directory.path().join("vera"),
+                device: Default::default(),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
                     threshold: 1,

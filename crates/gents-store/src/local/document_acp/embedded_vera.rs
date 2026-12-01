@@ -255,6 +255,7 @@ pub(super) fn configure(
 ) -> defra_node::NodeBuilder {
     builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
+        device: Default::default(),
         deployment: deployment(node.did(), account),
         listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         start_deadline: START_DEADLINE,
