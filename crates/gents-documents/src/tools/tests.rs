@@ -124,7 +124,7 @@ fn hiding_configuration_conforms_to_lean() {
             hidden.push("schema");
         }
         if case.hides_gateway {
-            hidden.push("config");
+            hidden.push("agent");
         }
         hiding(&hidden, case.script_selected)
             .validation_violations()
@@ -149,7 +149,7 @@ fn wiring_lists_hidden_tools_as_lean_says() {
         let tool = if case.default_hidden {
             "charts"
         } else {
-            "query"
+            "workflow"
         };
         let before = wired(tool, case.selected_before, case.script_before);
         let mut after = wired(tool, case.selected_after, case.script_after);
@@ -176,21 +176,33 @@ fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_
             {"plugin": "gents/script", "tool_calls": true}
         ]}
     }));
-    after.list_hidden_after_wiring(&before);
+    let surface_tools = vec!["mailbox".to_owned()];
+    after.list_hidden_after_wiring_with_surface_tools(&before, &surface_tools, &surface_tools);
     assert_eq!(
         after.hidden_tool_names,
-        vec!["web_crawl", "p2p", "provider_limits"]
+        vec![
+            "web_crawl",
+            "config",
+            "sessions",
+            "p2p",
+            "provider_limits",
+            "mailbox"
+        ]
     );
 
-    let mut operator_showed_p2p = after.clone();
-    operator_showed_p2p
+    let mut operator_showed_p2p_and_config = after.clone();
+    operator_showed_p2p_and_config
         .hidden_tool_names
-        .retain(|name| name != "p2p");
-    let mut after_rewire = operator_showed_p2p.clone();
-    after_rewire.list_hidden_after_wiring(&operator_showed_p2p);
+        .retain(|name| name != "p2p" && name != "config" && name != "mailbox");
+    let mut after_rewire = operator_showed_p2p_and_config.clone();
+    after_rewire.list_hidden_after_wiring_with_surface_tools(
+        &operator_showed_p2p_and_config,
+        &surface_tools,
+        &surface_tools,
+    );
     assert_eq!(
         after_rewire.hidden_tool_names,
-        vec!["web_crawl", "provider_limits"]
+        vec!["web_crawl", "sessions", "provider_limits"]
     );
 }
 

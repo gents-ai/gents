@@ -39,14 +39,21 @@ attribute [conformance_function] admissionDecision effectiveHidden configuration
 
 @[conformance_family]
 def gateways : Conformance.Family String Bool where
-  inputs := ["script", "config", "load_skill", "process", "spawn_process", "schema", "workflow",
-    "query", "Script", "process_extra", ""]
+  inputs := ["script", "load_skill", "process", "agent", "config", "read_file",
+    "bash_unrestricted", "spawn_process", "schema", "workflow", "query",
+    "Script", "process_extra", ""]
   model := isGateway
 
 @[conformance_family]
 def defaults : Conformance.Family String Bool where
-  inputs := ["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits",
-    "script", "web_search", "web_fetch", "context_budget", "query", "Charts", "P2P",
+  inputs := [ "config", "grep", "glob", "list_files",
+    "schema", "query", "write",
+    "sessions", "goal", "mailbox", "memory",
+    "web_search", "web_fetch", "web_crawl", "browser_exec",
+    "charts", "data_tables", "p2p", "provider_limits",
+    "read_file", "write_file", "edit_file", "bash_unrestricted", "bash",
+    "agent", "process", "script", "load_skill",
+    "workflow", "context_budget", "Charts", "P2P",
     "gents/charts", "chart", ""]
   model := defaultHidden
 

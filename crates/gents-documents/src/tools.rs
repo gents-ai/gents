@@ -713,33 +713,94 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 2] = ["p2p", "provider_limits"];
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 12] = [
+        "config",
+        "grep",
+        "glob",
+        "list_files",
+        "schema",
+        "query",
+        "write",
+        "sessions",
+        "goal",
+        "memory",
+        "p2p",
+        "provider_limits",
+    ];
 
     fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
         match name {
-            "p2p" => self
-                .built_ins
-                .as_ref()
-                .and_then(|built_ins| built_ins.enable_p2p_tool)
-                .unwrap_or(false),
-            "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
+            "config" | "provider_limits" => self.self_config.as_ref().is_some_and(|self_config| {
                 self_config.enable_self_config.unwrap_or(false)
                     && self_config
                         .self_config_categories
                         .as_ref()
                         .is_none_or(|categories| !categories.is_empty())
             }),
+            "grep" | "glob" | "list_files" => self
+                .host
+                .as_ref()
+                .and_then(|host| host.files.as_ref())
+                .is_some_and(|files| files.mode != FileToolMode::Off),
+            "schema" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_schema_tool)
+                .unwrap_or(false),
+            "query" => self
+                .datastore
+                .as_ref()
+                .and_then(|datastore| datastore.enable_defra_query)
+                .unwrap_or(false),
+            "write" => self
+                .datastore
+                .as_ref()
+                .and_then(|datastore| datastore.write_collections.as_ref())
+                .is_some_and(|collections| !collections.is_empty()),
+            "sessions" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_session_history_tool)
+                .unwrap_or(true),
+            "goal" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_goal_tools)
+                .unwrap_or(false),
+            "memory" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_memory_tool)
+                .unwrap_or(false),
+            "p2p" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_p2p_tool)
+                .unwrap_or(false),
             _ => false,
         }
     }
 
-    fn selects_hideable_tool(&self, name: &str) -> bool {
-        self.selects_plugin_tool(name) || self.selects_non_plugin_default_hidden_tool(name)
+    fn selects_hideable_tool(&self, name: &str, surface_tools: &[String]) -> bool {
+        self.selects_plugin_tool(name)
+            || self.selects_non_plugin_default_hidden_tool(name)
+            || surface_tools.iter().any(|tool| tool == name)
     }
 
     /// `hidden_tool_names` as a wiring from `before` to this document leaves
     /// it (Lean `ToolPresentation.listedAfterWiring`).
     pub fn list_hidden_after_wiring(&mut self, before: &Tools) {
+        self.list_hidden_after_wiring_with_surface_tools(before, &[], &[]);
+    }
+
+    /// [`Self::list_hidden_after_wiring`] including tools declared by enabled
+    /// `DatastoreToolSurface` documents referenced by `before` and `self`.
+    pub fn list_hidden_after_wiring_with_surface_tools(
+        &mut self,
+        before: &Tools,
+        before_surface_tools: &[String],
+        after_surface_tools: &[String],
+    ) {
         use gents_loop::tool_policy::presentation::{default_hidden, listed_after_wiring};
         let script_before = before.selects_script_with_tool_calls();
         let script_after = self.selects_script_with_tool_calls();
@@ -758,13 +819,18 @@ impl Tools {
                 names.push(name.to_owned());
             }
         }
+        for name in after_surface_tools {
+            if default_hidden(name) && !names.iter().any(|listed| listed == name) {
+                names.push(name.clone());
+            }
+        }
         names.retain(|name| {
             listed_after_wiring(
                 default_hidden(name),
                 self.hidden_tool_names.contains(name),
-                before.selects_hideable_tool(name),
+                before.selects_hideable_tool(name, before_surface_tools),
                 script_before,
-                self.selects_hideable_tool(name),
+                self.selects_hideable_tool(name, after_surface_tools),
                 script_after,
             )
         });
@@ -795,7 +861,7 @@ impl Tools {
         }
         if !gateways.is_empty() {
             errors.push(format!(
-                "hidden_tool_names cannot hide {gateways:?}; script, config, load_skill and process stay shown"
+                "hidden_tool_names cannot hide {gateways:?}; script, load_skill, process and agent stay shown"
             ));
         }
         errors

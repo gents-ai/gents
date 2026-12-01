@@ -110,7 +110,7 @@ impl ToolSurfaceExplanation {
         if !inert.is_empty() {
             builder.warn(
                 "hidden_tool_names_inactive",
-                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, config, load_skill, process), or script is not on this surface"),
+                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, load_skill, process, agent), or script is not on this surface"),
             );
         }
         builder.finish(
