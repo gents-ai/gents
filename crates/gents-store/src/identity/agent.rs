@@ -263,16 +263,17 @@ pub struct ObservedDocumentPermissions {
 }
 
 /// Observes, as the runtime, whether `actor` natively holds each named
-/// permission of the Household policy on one document: the evaluation
-/// [`observe_agent_admission`] reads the catalog with, so an actor asking what
-/// it holds gets the answer admission gets. `document` is a collection and
-/// document ID, or `None` for this node's Node document; the answer is `None`
-/// when that Node document is not found. It decides nothing, and a permission
-/// counts as held only when DefraDB answers `Allowed`. This is document ACP's
-/// answer (Lean `Identity.Household.allowed`), gated as admission gates it:
-/// `read` by the node's document read and every other permission by its
-/// document update. The node permission an operation itself needs, such as
-/// `delete-document` for a delete, is node access control and is not read here.
+/// permission of the document's access policy (Household or application policy)
+/// on one document: the evaluation [`observe_agent_admission`] reads the catalog
+/// with, so an actor asking what it holds gets the answer admission gets.
+/// `document` is a collection and document ID, or `None` for this node's Node
+/// document; the answer is `None` when that Node document is not found. It
+/// decides nothing, and a permission counts as held only when DefraDB answers
+/// `Allowed`. This is document ACP's answer (Lean `Identity.Household.allowed`
+/// / `Identity.ApplicationPolicy`), gated as admission gates it: `read` by the
+/// node's document read and every other permission by its document update. The
+/// node permission an operation itself needs, such as `delete-document` for a
+/// delete, is node access control and is not read here.
 pub async fn observe_document_permissions(
     node: &Arc<defra_node::Node>,
     node_did: &str,

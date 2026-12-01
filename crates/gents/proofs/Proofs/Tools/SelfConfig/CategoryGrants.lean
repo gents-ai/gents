@@ -1,5 +1,6 @@
 import Proofs.Store.Identity.Household
 import Proofs.Store.Identity.GrantSets
+import Proofs.Store.Identity.ApplicationPolicy
 import Proofs.Tools.SelfConfig.Scope
 
 /-!
@@ -218,6 +219,87 @@ def resolvePolicyName (word : String) : List PolicyName :=
   | [name] => policyNames.filter (·.name == name)
   | [resource, name] => policyNames.filter fun n => n.resource == resource && n.name == name
   | _ => []
+
+/-- Which policy context `--permission WORD` targets:
+* `household resource`: the Node (`"nodes"`, when no document is named) or a
+  Household-bound collection's policy resource.
+* `application`: a named document whose collection has no Household binding. -/
+inductive PermissionScope where
+  | household (resource : String)
+  | application
+  deriving DecidableEq, Repr
+
+/-- How the policy tool classifies `--permission WORD` once a node (NAC)
+permission has been ruled out:
+* `householdPermission resource name`: a permission of `Identity.Household.policy`
+  on `resource`, answered natively by document ACP.
+* `householdRelation resource name`: a relation of `Identity.Household.policy`
+  on `resource`, checked or changed as a direct relationship.
+* `householdMisplaced`: a word of `Identity.Household.policy` declared only on
+  other Household resources than the target's.
+* `householdUnknown`: a word not declared by `Identity.Household.policy`.
+* `applicationPermission name`: a standard application document permission
+  (`Identity.ApplicationPolicy.documentPermissions`: `read`, `update`, `delete`),
+  answered natively by document ACP without consulting the Household policy table.
+* `applicationUseRelation`: any other word on an application collection; steered
+  to `--relation` or `policy get --collection <C> --doc <D>`, never resolved
+  against Household resource names. -/
+inductive PermissionClassification where
+  | householdPermission (resource name : String)
+  | householdRelation (resource name : String)
+  | householdMisplaced
+  | householdUnknown
+  | applicationPermission (name : String)
+  | applicationUseRelation
+  deriving DecidableEq, Repr
+
+def classifyPermissionWord (scope : PermissionScope) (word : String) : PermissionClassification :=
+  match scope with
+  | .household resource =>
+      match resolvePolicyName word with
+      | [] => .householdUnknown
+      | names =>
+          match names.find? (·.resource == resource) with
+          | some n =>
+              if n.isPermission then .householdPermission n.resource n.name
+              else .householdRelation n.resource n.name
+          | none => .householdMisplaced
+  | .application =>
+      if Identity.ApplicationPolicy.documentPermissions.contains word then
+        .applicationPermission word
+      else
+        .applicationUseRelation
+
+def PermissionClassification.wire : PermissionClassification → String
+  | .householdPermission resource name => "household_permission:" ++ resource ++ "#" ++ name
+  | .householdRelation resource name => "household_relation:" ++ resource ++ "#" ++ name
+  | .householdMisplaced => "household_misplaced"
+  | .householdUnknown => "household_unknown"
+  | .applicationPermission name => "application_permission:" ++ name
+  | .applicationUseRelation => "application_use_relation"
+
+/-- Every standard document permission DefraDB requires of an application
+policy (`Identity.ApplicationPolicy.documentPermissions`) is classified for
+native ACP observation on an application collection. -/
+theorem application_document_permissions_classified :
+    Identity.ApplicationPolicy.documentPermissions.all (fun p =>
+      classifyPermissionWord .application p == .applicationPermission p) = true := by
+  native_decide
+
+/-- A `--permission` word on an application collection is classified for
+native ACP observation if and only if it is one of
+`Identity.ApplicationPolicy.documentPermissions`; every other word (including
+Household-only relation and permission names) is steered to `--relation` or
+`policy get`, never resolved against the Household policy name table. -/
+theorem application_classification_never_consults_household (word : String) :
+    (classifyPermissionWord .application word = .applicationPermission word ∧
+      Identity.ApplicationPolicy.documentPermissions.contains word = true) ∨
+    (classifyPermissionWord .application word = .applicationUseRelation ∧
+      Identity.ApplicationPolicy.documentPermissions.contains word = false) := by
+  unfold classifyPermissionWord
+  cases h : Identity.ApplicationPolicy.documentPermissions.contains word with
+  | true => exact Or.inl ⟨by simp [h], rfl⟩
+  | false => exact Or.inr ⟨by simp [h], rfl⟩
 
 /-- The words the catalog refusal (`AgentRefusal.catalogNotHeld`) gives the
 actor: the permission the `node` grouping names and the relations that confer

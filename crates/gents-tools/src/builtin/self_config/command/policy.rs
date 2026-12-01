@@ -1,4 +1,4 @@
-use super::policy_names::{self, HouseholdName};
+use super::policy_names::{self, HouseholdName, PermissionClassification, PermissionScope};
 use super::*;
 use gents_session::session::output_render::ordered;
 
@@ -9,7 +9,7 @@ use gents_store::identity::{ApplicationPolicy, GrantSet};
 const VERBS: [&str; 6] = ["get", "check", "explain", "grant", "revoke", "create"];
 
 /// What `--permission`, `--collection`, `--doc` and `--relation` name, before
-/// a Household name is placed on its document.
+/// a Node-scoped Household word is placed on this Node's document.
 #[derive(Debug)]
 enum NamedTarget {
     Node(NodePermission),
@@ -18,13 +18,10 @@ enum NamedTarget {
         doc_id: String,
         relation: String,
     },
-    /// Lean `SelfConfig.resolvePolicyName`: a word of the Household policy,
-    /// on the named document or, without one, on this Node.
-    Household {
-        word: String,
-        names: Vec<HouseholdName>,
-        document: Option<(String, String)>,
-    },
+    Permission(DocumentPermission),
+    /// Lean `SelfConfig.classifyPermissionWord` on `.household "nodes"` when
+    /// no document was named.
+    HouseholdNode(HouseholdName),
 }
 
 #[derive(Debug)]
@@ -37,36 +34,141 @@ enum PolicyTarget {
     },
 }
 
-/// A permission of the Household policy on one document. The policy derives it
-/// from relations and ownership, so it is checked, never granted.
+/// A document permission checked via native ACP. Derived from relations and
+/// ownership, so it is checked or explained, never granted or revoked directly.
 #[derive(Debug)]
-struct DocumentPermission {
-    collection: String,
-    doc_id: String,
-    name: HouseholdName,
+enum DocumentPermission {
+    Household {
+        collection: String,
+        doc_id: String,
+        name: HouseholdName,
+    },
+    Application {
+        collection: String,
+        doc_id: String,
+        permission: String,
+    },
 }
 
 impl DocumentPermission {
+    fn collection(&self) -> &str {
+        match self {
+            Self::Household { collection, .. } | Self::Application { collection, .. } => collection,
+        }
+    }
+
+    fn doc_id(&self) -> &str {
+        match self {
+            Self::Household { doc_id, .. } | Self::Application { doc_id, .. } => doc_id,
+        }
+    }
+
+    fn permission_name(&self) -> &str {
+        match self {
+            Self::Household { name, .. } => &name.name,
+            Self::Application { permission, .. } => permission,
+        }
+    }
+
     fn words(&self) -> String {
         format!(
             "permission {} on {} document {}",
-            self.name.name, self.collection, self.doc_id
+            self.permission_name(),
+            self.collection(),
+            self.doc_id()
         )
     }
 
-    /// How the document policy gives it, in the policy's own words.
-    fn sources(&self) -> String {
-        if self.name.expr.is_empty() {
+    fn household_sources(name: &HouseholdName) -> String {
+        if name.expr.is_empty() {
             "to the document's owner only".to_owned()
         } else {
-            format!("through {}, and to the document's owner", self.name.expr)
+            format!("through {}, and to the document's owner", name.expr)
+        }
+    }
+
+    fn held_how(&self) -> String {
+        match self {
+            Self::Household { name, .. } => {
+                format!(
+                    "The document policy gives it {}.",
+                    Self::household_sources(name)
+                )
+            }
+            Self::Application {
+                collection,
+                permission,
+                ..
+            } => format!(
+                "Native ACP on {collection} grants you {permission} on this document (as its owner or through a relation in its attached policy)."
+            ),
+        }
+    }
+
+    fn lacking_how(&self, subject: &::identity::Did) -> String {
+        match self {
+            Self::Household {
+                collection,
+                doc_id,
+                name,
+            } => {
+                let relations = name.granting_relations();
+                let given = format!(
+                    "The document policy gives {} on {} documents {}.",
+                    name.name,
+                    name.resource,
+                    Self::household_sources(name)
+                );
+                if relations.is_empty() {
+                    return format!("{given} No relationship on this document grants it.");
+                }
+                format!(
+                    "{given} An actor cannot add a relationship for itself unless it already manages that relation: the document's owner or a manager of the relation grants one with policy grant --subject {} --collection {collection} --doc {doc_id} --relation RELATION, where RELATION is {}.",
+                    subject.as_str(),
+                    relations.join(" or ")
+                )
+            }
+            Self::Application {
+                collection,
+                doc_id,
+                permission,
+            } => format!(
+                "Native ACP on {collection} does not grant you {permission} on this document. The document's owner or a manager of a relation that confers {permission} in {collection}'s policy grants one with policy grant --subject {} --collection {collection} --doc {doc_id} --relation RELATION; list direct relationships with policy get --collection {collection} --doc {doc_id}.",
+                subject.as_str()
+            ),
+        }
+    }
+
+    fn target_json(&self) -> Value {
+        match self {
+            Self::Household {
+                collection,
+                doc_id,
+                name,
+            } => json!({
+                "kind": "document_permission",
+                "collection": collection,
+                "doc_id": doc_id,
+                "resource": name.resource,
+                "permission": name.name,
+            }),
+            Self::Application {
+                collection,
+                doc_id,
+                permission,
+            } => json!({
+                "kind": "document_permission",
+                "collection": collection,
+                "doc_id": doc_id,
+                "permission": permission,
+            }),
         }
     }
 
     fn check_argv(&self, verb: &str) -> Value {
         json!({"argv": [
-            "policy", verb, "--collection", self.collection, "--doc", self.doc_id,
-            "--permission", self.name.name,
+            "policy", verb, "--collection", self.collection(), "--doc", self.doc_id(),
+            "--permission", self.permission_name(),
         ]})
     }
 }
@@ -124,9 +226,30 @@ fn ensure_options(parsed: &ParsedArgs, verb: &str) -> Result<()> {
     Ok(())
 }
 
-/// A node permission or a word of the Household policy (`--permission`, the
-/// latter with or without `--collection` and `--doc`), or one document
-/// relationship (`--collection`, `--doc`, `--relation`).
+fn unknown_permission(word: &str) -> anyhow::Error {
+    guidance(
+        format!("unknown permission {word:?}; --permission takes a node permission (policy get lists the ones held, e.g. read-document) or a relation or permission of the document policy, bare or as resource#name (e.g. manage_agents, nodes#administrator)"),
+        json!({"argv": ["policy", "get"]}),
+    )
+}
+
+fn application_use_relation(collection: &str, doc_id: &str, word: &str) -> anyhow::Error {
+    let relation_hint = if word.contains('#') {
+        format!("pass --collection {collection} --doc {doc_id} --relation RELATION")
+    } else {
+        format!("pass --collection {collection} --doc {doc_id} --relation {word}")
+    };
+    guidance(
+        format!(
+            "{collection} uses an application policy, not the Household policy: --permission checks read, update or delete on {collection} documents, not {word:?}. To check or change a relation on {collection} document {doc_id}, {relation_hint}, or list relationships with policy get --collection {collection} --doc {doc_id}."
+        ),
+        json!({"argv": ["policy", "get", "--collection", collection, "--doc", doc_id]}),
+    )
+}
+
+/// A node permission, a document permission or relation (`--permission`, with
+/// or without `--collection` and `--doc`), or one document relationship
+/// (`--collection`, `--doc`, `--relation`).
 fn parse_target(parsed: &ParsedArgs) -> Result<Option<NamedTarget>> {
     let permission = parsed.one("permission")?;
     let collection = parsed.one("collection")?;
@@ -137,21 +260,55 @@ fn parse_target(parsed: &ParsedArgs) -> Result<Option<NamedTarget>> {
         (Some(name), None, None, None) if NodePermission::parse(name).is_some() => {
             Ok(NodePermission::parse(name).map(NamedTarget::Node))
         }
-        (Some(word), collection, doc_id, None) if collection.is_some() == doc_id.is_some() => {
-            let names = policy_names::resolve(word)?;
-            if names.is_empty() {
-                return Err(guidance(
-                    format!("unknown permission {word:?}; --permission takes a node permission (policy get lists the ones held, e.g. read-document) or a relation or permission of the document policy, bare or as resource#name (e.g. manage_agents, nodes#administrator)"),
-                    json!({"argv": ["policy", "get"]}),
-                ));
+        (Some(word), None, None, None) => {
+            match policy_names::classify(PermissionScope::Household("nodes"), word)? {
+                PermissionClassification::HouseholdPermission(name)
+                | PermissionClassification::HouseholdRelation(name) => {
+                    Ok(Some(NamedTarget::HouseholdNode(name)))
+                }
+                PermissionClassification::HouseholdMisplaced(names) => {
+                    Err(misplaced_name(word, &names, None))
+                }
+                PermissionClassification::HouseholdUnknown => Err(unknown_permission(word)),
+                PermissionClassification::ApplicationPermission(_)
+                | PermissionClassification::ApplicationUseRelation => unreachable!(),
             }
-            Ok(Some(NamedTarget::Household {
-                word: word.to_owned(),
-                names,
-                document: collection
-                    .zip(doc_id)
-                    .map(|(collection, doc_id)| (collection.to_owned(), doc_id.to_owned())),
-            }))
+        }
+        (Some(word), Some(collection), Some(doc_id), None) => {
+            let scope = match gents_protocol::schemas::identity_policy_resource(collection) {
+                Some(resource) => PermissionScope::Household(resource),
+                None => PermissionScope::Application,
+            };
+            match policy_names::classify(scope, word)? {
+                PermissionClassification::HouseholdPermission(name) => {
+                    Ok(Some(NamedTarget::Permission(DocumentPermission::Household {
+                        collection: collection.to_owned(),
+                        doc_id: doc_id.to_owned(),
+                        name,
+                    })))
+                }
+                PermissionClassification::HouseholdRelation(name) => {
+                    Ok(Some(NamedTarget::Relation {
+                        collection: collection.to_owned(),
+                        doc_id: doc_id.to_owned(),
+                        relation: name.name,
+                    }))
+                }
+                PermissionClassification::HouseholdMisplaced(names) => {
+                    Err(misplaced_name(word, &names, Some(collection)))
+                }
+                PermissionClassification::HouseholdUnknown => Err(unknown_permission(word)),
+                PermissionClassification::ApplicationPermission(permission) => Ok(Some(
+                    NamedTarget::Permission(DocumentPermission::Application {
+                        collection: collection.to_owned(),
+                        doc_id: doc_id.to_owned(),
+                        permission,
+                    }),
+                )),
+                PermissionClassification::ApplicationUseRelation => {
+                    Err(application_use_relation(collection, doc_id, word))
+                }
+            }
         }
         (None, Some(collection), Some(doc_id), Some(relation)) => Ok(Some(NamedTarget::Relation {
             collection: collection.to_owned(),
@@ -316,7 +473,8 @@ fn relationships_unreadable(
     relation: &str,
     error: &ConfigClientError,
 ) -> anyhow::Error {
-    let given = gents_protocol::schemas::identity_policy_resource(collection)
+    let household_resource = gents_protocol::schemas::identity_policy_resource(collection);
+    let given = household_resource
         .and_then(|resource| policy_names::permissions_given_by(resource, relation).ok())
         .unwrap_or_default();
     let unreadable = format!("cannot read the relationships of {collection} {doc_id}: {error}");
@@ -329,6 +487,15 @@ fn relationships_unreadable(
             json!({"argv": [
                 "policy", "check", "--collection", collection, "--doc", doc_id,
                 "--permission", permission,
+            ]}),
+        ),
+        None if household_resource.is_none() => guidance(
+            format!(
+                "{unreadable}. Only the document's owner or a manager of its relations lists them. To check whether you hold read, update or delete on {collection} document {doc_id}, run policy check --collection {collection} --doc {doc_id} --permission read"
+            ),
+            json!({"argv": [
+                "policy", "check", "--collection", collection, "--doc", doc_id,
+                "--permission", "read",
             ]}),
         ),
         None => guidance(unreadable, json!({"argv": ["policy", "get"]})),
@@ -359,60 +526,36 @@ fn misplaced_name(word: &str, names: &[HouseholdName], collection: Option<&str>)
 }
 
 impl ConfigCommandTool {
-    /// Lean `SelfConfig.resolvePolicyName`, placed: a word of the Household
-    /// policy stands on the named document, or on this Node when none is
-    /// named. A relation is the direct relationship; a permission is checked
-    /// as native ACP answers it.
     async fn place_target(&self, named: NamedTarget) -> Result<Placed> {
-        let (word, names, document) = match named {
-            NamedTarget::Node(permission) => {
-                return Ok(Placed::Target(PolicyTarget::Node(permission)))
-            }
+        match named {
+            NamedTarget::Node(permission) => Ok(Placed::Target(PolicyTarget::Node(permission))),
             NamedTarget::Relation {
                 collection,
                 doc_id,
                 relation,
-            } => {
-                return Ok(Placed::Target(PolicyTarget::Relation {
-                    collection,
-                    doc_id,
-                    relation,
-                }))
-            }
-            NamedTarget::Household {
-                word,
-                names,
-                document,
-            } => (word, names, document),
-        };
-        let (collection, doc_id) = match document {
-            Some(document) => document,
-            None if names.iter().any(|name| name.resource == "nodes") => {
-                ("Node".to_owned(), self.node_document().await?)
-            }
-            None => return Err(misplaced_name(&word, &names, None)),
-        };
-        let resource = gents_protocol::schemas::identity_policy_resource(&collection);
-        let Some(name) = names
-            .iter()
-            .find(|name| Some(name.resource.as_str()) == resource)
-            .cloned()
-        else {
-            return Err(misplaced_name(&word, &names, Some(collection.as_str())));
-        };
-        Ok(if name.is_permission {
-            Placed::Permission(DocumentPermission {
+            } => Ok(Placed::Target(PolicyTarget::Relation {
                 collection,
                 doc_id,
-                name,
-            })
-        } else {
-            Placed::Target(PolicyTarget::Relation {
-                collection,
-                doc_id,
-                relation: name.name,
-            })
-        })
+                relation,
+            })),
+            NamedTarget::Permission(permission) => Ok(Placed::Permission(permission)),
+            NamedTarget::HouseholdNode(name) => {
+                let doc_id = self.node_document().await?;
+                Ok(if name.is_permission {
+                    Placed::Permission(DocumentPermission::Household {
+                        collection: "Node".to_owned(),
+                        doc_id,
+                        name,
+                    })
+                } else {
+                    Placed::Target(PolicyTarget::Relation {
+                        collection: "Node".to_owned(),
+                        doc_id,
+                        relation: name.name,
+                    })
+                })
+            }
+        }
     }
 
     /// What this agent natively holds of `permissions` on one document, or on
@@ -454,27 +597,6 @@ impl ConfigCommandTool {
         Ok(names.into_iter().zip(observed.held).collect())
     }
 
-    /// Who can give a permission this agent lacks, and with which call.
-    fn permission_grant_path(call: &PolicyCall, permission: &DocumentPermission) -> String {
-        let relations = permission.name.granting_relations();
-        let given = format!(
-            "The document policy gives {} on {} documents {}.",
-            permission.name.name,
-            permission.name.resource,
-            permission.sources()
-        );
-        if relations.is_empty() {
-            return format!("{given} No relationship on this document grants it.");
-        }
-        format!(
-            "{given} An actor cannot add a relationship for itself unless it already manages that relation: the document's owner or a manager of the relation grants one with policy grant --subject {} --collection {} --doc {} --relation RELATION, where RELATION is {}.",
-            call.subject.as_str(),
-            permission.collection,
-            permission.doc_id,
-            relations.join(" or ")
-        )
-    }
-
     async fn permission_answer(
         &self,
         call: &PolicyCall,
@@ -483,18 +605,22 @@ impl ConfigCommandTool {
         if !call.is_self {
             return Err(guidance(
                 format!(
-                    "a document permission is answered for this agent only; for another subject list the direct relationships of {} document {}",
-                    permission.collection, permission.doc_id
+                    "a document permission is answered for this agent only; for another subject check a direct relation with --collection {} --doc {} --relation RELATION or list the direct relationships of {} document {}",
+                    permission.collection(),
+                    permission.doc_id(),
+                    permission.collection(),
+                    permission.doc_id(),
                 ),
                 json!({"argv": [
-                    "policy", "get", "--collection", permission.collection, "--doc", permission.doc_id,
+                    "policy", "get", "--collection", permission.collection(), "--doc", permission.doc_id(),
                 ]}),
             ));
         }
+        let permission_name = permission.permission_name().to_owned();
         let held = self
             .own_document_permissions(
-                Some((permission.collection.as_str(), permission.doc_id.as_str())),
-                std::slice::from_ref(&permission.name.name),
+                Some((permission.collection(), permission.doc_id())),
+                std::slice::from_ref(&permission_name),
             )
             .await?
             .held
@@ -502,12 +628,12 @@ impl ConfigCommandTool {
         let (answer, how) = if held {
             (
                 format!("yes: you hold {}.", permission.words()),
-                format!("The document policy gives it {}.", permission.sources()),
+                permission.held_how(),
             )
         } else {
             (
                 format!("no: you do not hold {}.", permission.words()),
-                Self::permission_grant_path(call, permission),
+                permission.lacking_how(&call.subject),
             )
         };
         ordered! {
@@ -515,13 +641,7 @@ impl ConfigCommandTool {
             "how_to_proceed": how,
             "metadata": json!({
                 "subject_did": call.subject.as_str(),
-                "target": {
-                    "kind": "document_permission",
-                    "collection": permission.collection,
-                    "doc_id": permission.doc_id,
-                    "resource": permission.name.resource,
-                    "permission": permission.name.name,
-                },
+                "target": permission.target_json(),
             }),
         }
         .pretty()
@@ -530,23 +650,31 @@ impl ConfigCommandTool {
     /// A permission is derived, so a grant or revoke of it names the
     /// relations that give it and the call that explains who grants them.
     fn derived_permission(verb: &str, permission: &DocumentPermission) -> anyhow::Error {
-        let relations = permission.name.granting_relations();
-        let instead = if relations.is_empty() {
-            "no relationship on the document gives it".to_owned()
-        } else {
-            format!(
-                "policy {verb} a relation that gives it instead: {}",
-                relations.join(" or ")
-            )
-        };
-        guidance(
-            format!(
-                "{} is derived by the document policy ({}) and is never granted or revoked itself; {instead}",
-                permission.words(),
-                permission.sources()
+        let message = match permission {
+            DocumentPermission::Household { name, .. } => {
+                let relations = name.granting_relations();
+                let instead = if relations.is_empty() {
+                    "no relationship on the document gives it".to_owned()
+                } else {
+                    format!(
+                        "policy {verb} a relation that gives it instead: {}",
+                        relations.join(" or ")
+                    )
+                };
+                format!(
+                    "{} is derived by the document policy ({}) and is never granted or revoked itself; {instead}",
+                    permission.words(),
+                    DocumentPermission::household_sources(name)
+                )
+            }
+            DocumentPermission::Application {
+                collection, doc_id, ..
+            } => format!(
+                "{} is derived by {collection}'s access policy and is never granted or revoked itself; policy {verb} a relation of that policy instead with --collection {collection} --doc {doc_id} --relation RELATION",
+                permission.words()
             ),
-            permission.check_argv("explain"),
-        )
+        };
+        guidance(message, permission.check_argv("explain"))
     }
 
     pub(super) async fn policy(&self, argv: &[String]) -> Result<String> {
@@ -1206,10 +1334,63 @@ mod tests {
     #[test]
     fn contracts_policy_tool_words_matches_lean() {
         use gents_lean_vocab::families::contracts_policy_tool_words as family;
+        let wire = |classification: PermissionClassification| match classification {
+            PermissionClassification::HouseholdPermission(name) => {
+                format!("household_permission:{}#{}", name.resource, name.name)
+            }
+            PermissionClassification::HouseholdRelation(name) => {
+                format!("household_relation:{}#{}", name.resource, name.name)
+            }
+            PermissionClassification::HouseholdMisplaced(_) => "household_misplaced".to_owned(),
+            PermissionClassification::HouseholdUnknown => "household_unknown".to_owned(),
+            PermissionClassification::ApplicationPermission(name) => {
+                format!("application_permission:{name}")
+            }
+            PermissionClassification::ApplicationUseRelation => {
+                "application_use_relation".to_owned()
+            }
+        };
         family::replay(|i| {
-            let names = match parse_target(&parsed(&["--permission", &i.word])) {
-                Ok(Some(NamedTarget::Household { names, .. })) => names,
-                _ => Vec::new(),
+            let names = policy_names::resolve(&i.word).expect("household names parse");
+            let on_node = wire(
+                policy_names::classify(PermissionScope::Household("nodes"), &i.word)
+                    .expect("classify node"),
+            );
+            let on_agent = wire(
+                policy_names::classify(PermissionScope::Household("agents"), &i.word)
+                    .expect("classify agent"),
+            );
+            let on_application = match parse_target(&parsed(&[
+                "--collection",
+                "ShopOrder",
+                "--doc",
+                "bae-1",
+                "--permission",
+                &i.word,
+            ])) {
+                Ok(Some(NamedTarget::Permission(DocumentPermission::Application {
+                    permission,
+                    ..
+                }))) => format!("application_permission:{permission}"),
+                Err(error) => {
+                    let guide = error
+                        .downcast_ref::<CommandGuidance>()
+                        .expect("application guidance");
+                    assert_eq!(
+                        guide.next_call,
+                        json!({"argv": ["policy", "get", "--collection", "ShopOrder", "--doc", "bae-1"]}),
+                        "word={}",
+                        i.word
+                    );
+                    assert!(
+                        !guide.message.contains("belongs to"),
+                        "application collection must not claim Household ownership for {}: {}",
+                        i.word,
+                        guide.message
+                    );
+                    "application_use_relation".to_owned()
+                }
+                other => panic!("unexpected parse_target outcome for {}: {other:?}", i.word),
             };
             family::PolicyWordOutput {
                 names: names
@@ -1221,8 +1402,288 @@ mod tests {
                     .collect(),
                 catalog_refusal: gents_protocol::operations::agent::CATALOG_REFUSAL_WORDS
                     .contains(&i.word.as_str()),
+                on_node,
+                on_agent,
+                on_application,
             }
         });
+    }
+
+    #[tokio::test]
+    async fn policy_check_and_explain_answer_application_permissions_via_native_acp() {
+        let home =
+            gents_session::test_support::AgentHome::start("policy-check-app-permissions").await;
+        let engineer_did = ::identity::Did::new(home.agent_did().to_owned()).unwrap();
+        for permission in GrantSet::PolicyDelegate.permissions() {
+            home.node_access()
+                .grant_node_permission(&engineer_did, *permission)
+                .await
+                .unwrap();
+        }
+        let analyst_binding = home.provision_agent().await;
+        gents_inference::test_support::install_test_agent_binding_with_access(
+            home.node_did(),
+            "Analyst",
+            &analyst_binding,
+            &home.user_access,
+        )
+        .await;
+        let analyst_identity = home.resolve_agent(&analyst_binding);
+        let analyst_did = analyst_binding.agent_did.clone();
+
+        let make_tool =
+            |agent_identity: std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
+             agent_did: String| {
+                let node = home.node.clone();
+                let node_identity = home.node_identity.clone();
+                async move {
+                    let cfg = crate::surface::SelfConfigToolConfig {
+                        enabled: true,
+                        agent_did,
+                        memory_enabled: false,
+                        categories: BTreeSet::from(["policy".to_owned()]),
+                        no_lockout: false,
+                        preview: false,
+                        enable_pack_install: false,
+                        enable_pack_authority: false,
+                        process_ceiling: Default::default(),
+                        selected_plugins: Vec::new(),
+                        ceiling_plugins: None,
+                        registry_url: None,
+                        plugin_builder: None,
+                        ux_preview_assets: None,
+                    };
+                    let mut tools = crate::builtin::self_config::build_runtime_self_config_tools(
+                        std::sync::Arc::default(),
+                        node,
+                        agent_identity,
+                        node_identity,
+                        &cfg,
+                        std::sync::Arc::new(crate::plugin_host::NoPluginHost),
+                        std::sync::Arc::new(crate::task_run::NoTaskRunService),
+                    )
+                    .await
+                    .expect("build runtime self-config tool");
+                    tools.remove(0)
+                }
+            };
+        let engineer_tool =
+            make_tool(home.agent_identity.clone(), home.agent_did().to_owned()).await;
+        let analyst_tool = make_tool(analyst_identity, analyst_did.clone()).await;
+
+        async fn call(
+            tool: &dyn gents_loop::tool::ToolDyn,
+            payload: Value,
+        ) -> std::result::Result<Value, Value> {
+            match tool
+                .call(
+                    payload.to_string(),
+                    &gents_loop::tool::ToolCallEnvelope::default(),
+                )
+                .await
+            {
+                Ok(raw) => Ok(serde_json::from_str::<Value>(&raw).expect("valid json output")),
+                Err(gents_loop::tool::ToolError::ToolCallError(error)) => {
+                    Err(serde_json::from_str::<Value>(&error.to_string())
+                        .expect("valid json error"))
+                }
+                Err(other) => panic!("unexpected tool error: {other}"),
+            }
+        }
+
+        let receipt = call(
+            engineer_tool.as_ref(),
+            json!({"argv": ["policy", "create"], "options": {"definition": {
+                "name": "Orders access",
+                "resources": [{
+                    "name": "orders",
+                    "relations": [
+                        {"name": "reader", "types": ["actor"]},
+                        {"name": "writer", "types": ["actor"]},
+                        {"name": "deleter", "types": ["actor"]},
+                    ],
+                    "permissions": [
+                        {"name": "read", "relations": ["reader", "writer", "deleter"]},
+                        {"name": "update", "relations": ["writer"]},
+                        {"name": "delete", "relations": ["deleter"]},
+                    ],
+                }],
+            }}}),
+        )
+        .await
+        .expect("engineer creates application policy");
+        let directive = receipt["attach"][0].as_str().expect("attach directive");
+        home.node_access()
+            .add_collection(&format!("type ShopOrder {directive} {{ item: String }}"))
+            .await
+            .unwrap();
+        let created = home
+            .agent_access
+            .write(
+                "test.policy.create_order",
+                r#"mutation { create_ShopOrder(input: {item: "lamp"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        let order = gents_store::graphql::created_doc_id(&created, "ShopOrder").unwrap();
+
+        let check_perm = |verb: &str, perm: &str| {
+            json!({"argv": [
+                "policy", verb, "--collection", "ShopOrder", "--doc", order.as_str(),
+                "--permission", perm,
+            ]})
+        };
+        let relation_op = |verb: &str, rel: &str| {
+            json!({"argv": [
+                "policy", verb, "--subject", analyst_did.as_str(),
+                "--collection", "ShopOrder", "--doc", order.as_str(), "--relation", rel,
+            ]})
+        };
+
+        for verb in ["check", "explain"] {
+            for perm in ["read", "update", "delete"] {
+                let owner_out = call(engineer_tool.as_ref(), check_perm(verb, perm))
+                    .await
+                    .unwrap_or_else(|err| panic!("owner {verb} {perm} failed: {err}"));
+                assert_eq!(
+                    owner_out["answer"].as_str().unwrap(),
+                    format!("yes: you hold permission {perm} on ShopOrder document {order}."),
+                    "{owner_out}"
+                );
+                assert_eq!(
+                    owner_out["metadata"]["target"]["kind"],
+                    "document_permission"
+                );
+                assert_eq!(owner_out["metadata"]["target"]["collection"], "ShopOrder");
+                assert_eq!(owner_out["metadata"]["target"]["permission"], perm);
+                assert!(owner_out["metadata"]["target"].get("resource").is_none());
+
+                let analyst_out = call(analyst_tool.as_ref(), check_perm(verb, perm))
+                    .await
+                    .unwrap_or_else(|err| panic!("analyst {verb} {perm} failed: {err}"));
+                assert_eq!(
+                    analyst_out["answer"].as_str().unwrap(),
+                    format!("no: you do not hold permission {perm} on ShopOrder document {order}."),
+                    "{analyst_out}"
+                );
+                assert!(
+                    analyst_out["how_to_proceed"]
+                        .as_str()
+                        .unwrap()
+                        .contains("--relation"),
+                    "{analyst_out}"
+                );
+            }
+        }
+
+        call(engineer_tool.as_ref(), relation_op("grant", "reader"))
+            .await
+            .expect("owner grants reader");
+        for verb in ["check", "explain"] {
+            let read_out = call(analyst_tool.as_ref(), check_perm(verb, "read"))
+                .await
+                .unwrap();
+            assert!(
+                read_out["answer"].as_str().unwrap().starts_with("yes:"),
+                "{read_out}"
+            );
+            for denied in ["update", "delete"] {
+                let out = call(analyst_tool.as_ref(), check_perm(verb, denied))
+                    .await
+                    .unwrap();
+                assert!(
+                    out["answer"].as_str().unwrap().starts_with("no:"),
+                    "{denied}: {out}"
+                );
+            }
+        }
+
+        call(engineer_tool.as_ref(), relation_op("grant", "writer"))
+            .await
+            .expect("owner grants writer");
+        assert!(call(analyst_tool.as_ref(), check_perm("check", "update"))
+            .await
+            .unwrap()["answer"]
+            .as_str()
+            .unwrap()
+            .starts_with("yes:"));
+        assert!(call(analyst_tool.as_ref(), check_perm("check", "delete"))
+            .await
+            .unwrap()["answer"]
+            .as_str()
+            .unwrap()
+            .starts_with("no:"));
+
+        call(engineer_tool.as_ref(), relation_op("grant", "deleter"))
+            .await
+            .expect("owner grants deleter");
+        assert!(call(analyst_tool.as_ref(), check_perm("check", "delete"))
+            .await
+            .unwrap()["answer"]
+            .as_str()
+            .unwrap()
+            .starts_with("yes:"));
+
+        for rel in ["reader", "writer", "deleter"] {
+            call(engineer_tool.as_ref(), relation_op("revoke", rel))
+                .await
+                .expect("owner revokes relation");
+        }
+        for perm in ["read", "update", "delete"] {
+            assert!(call(analyst_tool.as_ref(), check_perm("check", perm))
+                .await
+                .unwrap()["answer"]
+                .as_str()
+                .unwrap()
+                .starts_with("no:"));
+        }
+
+        let other_subject = call(
+            engineer_tool.as_ref(),
+            json!({"argv": [
+                "policy", "check", "--subject", analyst_did.as_str(),
+                "--collection", "ShopOrder", "--doc", order.as_str(), "--permission", "read",
+            ]}),
+        )
+        .await
+        .expect_err("document permission check for another subject is refused");
+        let other_msg = other_subject["error"].as_str().unwrap();
+        assert!(
+            other_msg.contains("answered for this agent only") && other_msg.contains("--relation"),
+            "{other_subject}"
+        );
+        assert_eq!(
+            other_subject["recovery"]["next_call"],
+            json!({"argv": ["policy", "get", "--collection", "ShopOrder", "--doc", order.as_str()]})
+        );
+
+        for non_standard in ["reader", "reviewer", "manage_agents", "nodes#read"] {
+            let err = call(engineer_tool.as_ref(), check_perm("check", non_standard))
+                .await
+                .expect_err("non-standard application permission steers to --relation");
+            let msg = err["error"].as_str().unwrap();
+            assert!(
+                msg.contains("--relation") && !msg.contains("belongs to"),
+                "{non_standard}: {err}"
+            );
+            assert_eq!(
+                err["recovery"]["next_call"],
+                json!({"argv": ["policy", "get", "--collection", "ShopOrder", "--doc", order.as_str()]}),
+                "{non_standard}: {err}"
+            );
+        }
+
+        let derived = call(engineer_tool.as_ref(), check_perm("grant", "read"))
+            .await
+            .expect_err("granting derived application permission is refused");
+        assert!(
+            derived["error"].as_str().unwrap().contains("--relation"),
+            "{derived}"
+        );
+        assert_eq!(
+            derived["recovery"]["next_call"],
+            check_perm("explain", "read")
+        );
     }
 
     #[test]
