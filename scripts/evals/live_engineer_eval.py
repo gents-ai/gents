@@ -264,7 +264,9 @@ def trial_row(slot, trials):
 
 
 def trial_timings(latest):
-    usage = latest.get("subject_usage") or {}
+    usage = (latest or {}).get("subject_usage")
+    if not isinstance(usage, dict):
+        usage = {}
     return {field: usage.get(field) for field in TRIAL_TIMING_FIELDS}
 
 
@@ -753,9 +755,9 @@ def render_summary(result):
         labeled_trials.extend((key, row) for row in case.get("trials", []))
     measured = []
     for name, row in labeled_trials:
-        timings = row.get("timings") or {}
-        values = [timings.get(field) for field in TRIAL_TIMING_FIELDS]
-        if any(value is not None for value in values):
+        timings = row.get("timings")
+        if isinstance(timings, dict):
+            values = [timings.get(field) for field in TRIAL_TIMING_FIELDS]
             cells = " | ".join(str(value) if value is not None else "-" for value in values)
             measured.append(f"| {name} | {row['trial_index']} | {cells} |")
     if measured:
