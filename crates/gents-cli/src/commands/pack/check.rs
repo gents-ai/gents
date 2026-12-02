@@ -15,6 +15,8 @@ pub(crate) struct CheckReport {
     pub(crate) digest: Option<String>,
     pub(crate) problems: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) undeclared: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) warnings: Vec<String>,
 }
 
@@ -48,6 +50,7 @@ pub(crate) async fn check_dir(dir: &Path) -> CheckReport {
         pack: shared.pack,
         digest: shared.digest,
         problems: shared.problems,
+        undeclared: shared.undeclared,
         warnings: Vec::new(),
     };
     if !report.problems.is_empty() || report.digest.is_none() {
@@ -78,7 +81,7 @@ pub(crate) async fn check_dir(dir: &Path) -> CheckReport {
                 report.warnings =
                     gents_pack::pack::authoring::self_write_warnings(&config.documents);
                 if let Err(error) =
-                    check_filters(dir, &config.documents, &mut report.problems).await
+                    check_filters(&archive, &config.documents, &mut report.problems).await
                 {
                     report.problems.push(format!("{error:#}"));
                 }
@@ -86,16 +89,23 @@ pub(crate) async fn check_dir(dir: &Path) -> CheckReport {
             Err(error) => report.problems.push(format!("{error:#}")),
         }
     }
-    if dir.join("experiment.json").is_file() {
-        if let Err(error) = super::scenario::validate_scenario_defaults(dir) {
+    if archive.asset("experiment.json").is_ok() {
+        if let Err(error) = validate_archive_scenario(&archive) {
             report.problems.push(format!("{error:#}"));
         }
     }
     report
 }
 
+fn validate_archive_scenario(archive: &PackArchive) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let staged = directory.path().join("pack");
+    gents_pack::pack::materialize::materialize(archive, &staged)?;
+    super::scenario::validate_scenario_defaults(&staged)
+}
+
 async fn check_filters(
-    dir: &Path,
+    archive: &PackArchive,
     config: &gents_documents::PackConfig,
     problems: &mut Vec<String>,
 ) -> Result<()> {
@@ -107,6 +117,8 @@ async fn check_filters(
         return Ok(());
     }
     let directory = tempfile::tempdir()?;
+    let staged = directory.path().join("pack");
+    gents_pack::pack::materialize::materialize(archive, &staged)?;
     let identity = gents_store::identity::KeyIdentity::load_or_create(
         directory.path().join("node.key"),
         None,
@@ -119,7 +131,7 @@ async fn check_filters(
     );
     gents_store::schema::ensure_runtime_schemas(node.as_ref()).await?;
     let access = gents_store::config_client::ConfigAccess::local(node.clone());
-    gents_pack::pack::schema_apply::apply_pack_schemas_if_present(&access, dir).await?;
+    gents_pack::pack::schema_apply::apply_pack_schemas_if_present(&access, &staged).await?;
     for source in &config.event_sources {
         let Some(filter) = source.filter.as_deref() else {
             continue;
@@ -151,7 +163,7 @@ mod tests {
         let archive = PackArchive::from_bytes(&bytes).unwrap();
         let config = gents_pack::pack::authoring::load_config(&archive).unwrap();
         let mut problems = Vec::new();
-        check_filters(&directory, &config.documents, &mut problems)
+        check_filters(&archive, &config.documents, &mut problems)
             .await
             .unwrap();
         assert!(problems.is_empty(), "{problems:#?}");
@@ -202,9 +214,15 @@ mod tests {
             report.problems
         );
         assert!(
-            report
+            report.undeclared.contains(&"notes.md".to_owned()),
+            "{:#?}",
+            report.undeclared
+        );
+        assert!(
+            !report
                 .problems
-                .contains(&"notes.md is present but not declared in assets".to_owned()),
+                .iter()
+                .any(|problem| problem.contains("notes.md")),
             "{:#?}",
             report.problems
         );
@@ -212,9 +230,11 @@ mod tests {
             !report
                 .problems
                 .iter()
-                .any(|problem| problem.contains("runs/")),
-            "{:#?}",
-            report.problems
+                .any(|problem| problem.contains("runs/"))
+                && !report.undeclared.iter().any(|path| path.contains("runs/")),
+            "problems={:#?}, undeclared={:#?}",
+            report.problems,
+            report.undeclared
         );
     }
 
@@ -286,6 +306,89 @@ mod tests {
                 .any(|problem| problem.contains("allowed_folders needs init.tool_root")),
             "{:#?}",
             report.problems
+        );
+    }
+
+    #[tokio::test]
+    async fn an_undeclared_experiment_json_does_not_run_scenario_validation() {
+        let dir = copy_pack(&super::super::test_support::fixture_dir(
+            "documents_fixture",
+        ));
+        let manifest_path = dir.path().join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|asset| asset.as_str() != Some("experiment.json"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("experiment.json"), "{ invalid json").unwrap();
+
+        let report = check_dir(dir.path()).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(report.undeclared, vec!["experiment.json"]);
+    }
+
+    #[tokio::test]
+    async fn undeclared_schema_files_do_not_affect_filter_checks() {
+        let dir = copy_pack(&super::super::test_support::fixture_dir(
+            "documents_fixture",
+        ));
+        std::fs::write(dir.path().join("schemas/stray.graphql"), "not valid {{{").unwrap();
+        std::fs::write(dir.path().join("schemas/notes.md"), "stray notes").unwrap();
+
+        let report = check_dir(dir.path()).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(
+            report.undeclared,
+            vec!["schemas/notes.md", "schemas/stray.graphql"]
+        );
+
+        let dir = copy_pack(&super::super::test_support::fixture_dir(
+            "documents_fixture",
+        ));
+        let manifest_path = dir.path().join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|asset| asset.as_str() != Some("experiment.json"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("schemas/order.graphql"),
+            "type UndeclaredOrder { status: String }\n",
+        )
+        .unwrap();
+        let config_path = dir.path().join("pack_config.json");
+        let text = std::fs::read_to_string(&config_path).unwrap();
+        std::fs::write(
+            &config_path,
+            text.replacen("FixtureJob", "UndeclaredOrder", 1),
+        )
+        .unwrap();
+
+        let report = check_dir(dir.path()).await;
+        assert!(
+            report.problems.iter().any(|problem| problem
+                .starts_with("event source fixture-worker filter is not valid on UndeclaredOrder")),
+            "{:#?}",
+            report.problems
+        );
+        assert!(
+            report
+                .undeclared
+                .contains(&"schemas/order.graphql".to_owned()),
+            "{:#?}",
+            report.undeclared
         );
     }
 }

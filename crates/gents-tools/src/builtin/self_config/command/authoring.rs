@@ -5,8 +5,8 @@ use gents_fs_runner::beneath::{Intent, Located};
 use gents_pack::pack::authoring::{
     built_pack_name, check_dir, export::collection_sdl, export_pack, pack_built, pack_name,
     plugins_with_source, read_manifest, scaffold, selectable_kind, source as source_pack,
-    verify_located_pack, CheckReport, ExportSelection, Kind, PackAddition, PackEdit, ScaffoldInput,
-    Template, SELECTABLE_KINDS,
+    verify_located_pack, CheckReport, ExportReport, ExportSelection, Kind, PackAddition, PackEdit,
+    ScaffoldInput, Template, SELECTABLE_KINDS,
 };
 use gents_session::session::output_render::ordered;
 
@@ -15,6 +15,8 @@ mod plugin_source;
 pub use plugin_source::{RebuildTestPause, REBUILD_TEST_PAUSE};
 
 const PACK_PARTS: &str = "agent, task, trigger, schema, skill, plugin, page";
+const UNDECLARED_NOTE: &str =
+    "present in directory but not declared in manifest.json assets; pack build ignores them unless you add them to assets";
 
 enum AuthoringCall {
     Scaffold {
@@ -289,6 +291,53 @@ fn check_outcome_fields(report: &CheckReport) -> (bool, String) {
     (validated, note.to_owned())
 }
 
+fn render_export_response(report: &ExportReport, relative: &str) -> Result<String> {
+    let (validated, note) = check_outcome_fields(&report.check);
+    ordered! {
+        "completed": true,
+        "pack": report.pack,
+        "version": report.version,
+        "dir": relative,
+        "selected": report.selected,
+        "by_reference": report.by_reference,
+        "agents": report.agents,
+        "bind_agents": (!report.agents.is_empty()).then(|| json!({
+            "var": report.agents.iter().map(|(slot, agent)| format!("{}={agent}", node_packs::agent_binding_variable(slot))).collect::<Vec<_>>(),
+            "cli": report.agents.iter().map(|(slot, agent)| format!("--bind-agent {slot}={agent}")).collect::<Vec<_>>(),
+            "note": "Installing this pack makes a new agent for each slot. To install it on this node onto the agents it was exported from, pass var as options.var to pack preview install and pack install, or cli to gents config pack install. A binding is read only from the install it is given to: never from the environment, and not by a dependency's slot of the same name.",
+        })),
+        "inference_slots": report.inference_slots,
+        "schemas": report.schemas,
+        "plugins": (!report.plugins.is_empty()).then_some(&report.plugins),
+        "files": report.files,
+        "problems": report.check.problems,
+        "undeclared": (!report.check.undeclared.is_empty()).then_some(&report.check.undeclared),
+        "undeclared_note": (!report.check.undeclared.is_empty()).then_some(UNDECLARED_NOTE),
+        "unverified": report.check.unverified,
+        "validated": validated,
+        "next_call": json!({"argv":["pack","build",relative]}),
+        "note": format!("Exported from the live documents; the node is unchanged and the pack is not installed. {note}"),
+    }
+    .pretty()
+}
+
+fn render_check_response(report: &CheckReport, relative: &str) -> Result<String> {
+    let (validated, note) = check_outcome_fields(report);
+    ordered! {
+        "pack": report.pack,
+        "dir": relative,
+        "digest": report.digest,
+        "problems": report.problems,
+        "undeclared": (!report.undeclared.is_empty()).then_some(&report.undeclared),
+        "undeclared_note": (!report.undeclared.is_empty()).then_some(UNDECLARED_NOTE),
+        "unverified": report.unverified,
+        "validated": validated,
+        "next_call": (!report.unbuilt.is_empty()).then(|| json!({"argv":["pack","build",relative]})),
+        "note": note,
+    }
+    .pretty()
+}
+
 impl ConfigCommandTool {
     pub(super) async fn authoring(&self, verb: &str, argv: &[String]) -> Result<String> {
         match parse_authoring_args(verb, argv)? {
@@ -433,50 +482,15 @@ impl ConfigCommandTool {
         )
         .await?;
         let relative = context.display_path(&report.dir);
-        let (validated, note) = check_outcome_fields(&report.check);
-        ordered! {
-            "completed": true,
-            "pack": report.pack,
-            "version": report.version,
-            "dir": relative,
-            "selected": report.selected,
-            "by_reference": report.by_reference,
-            "agents": report.agents,
-            "bind_agents": (!report.agents.is_empty()).then(|| json!({
-                "var": report.agents.iter().map(|(slot, agent)| format!("{}={agent}", node_packs::agent_binding_variable(slot))).collect::<Vec<_>>(),
-                "cli": report.agents.iter().map(|(slot, agent)| format!("--bind-agent {slot}={agent}")).collect::<Vec<_>>(),
-                "note": "Installing this pack makes a new agent for each slot. To install it on this node onto the agents it was exported from, pass var as options.var to pack preview install and pack install, or cli to gents config pack install. A binding is read only from the install it is given to: never from the environment, and not by a dependency's slot of the same name.",
-            })),
-            "inference_slots": report.inference_slots,
-            "schemas": report.schemas,
-            "plugins": (!report.plugins.is_empty()).then_some(&report.plugins),
-            "files": report.files,
-            "problems": report.check.problems,
-            "unverified": report.check.unverified,
-            "validated": validated,
-            "next_call": json!({"argv":["pack","build",relative]}),
-            "note": format!("Exported from the live documents; the node is unchanged and the pack is not installed. {note}"),
-        }
-        .pretty()
+        render_export_response(&report, &relative)
     }
 
     async fn check(&self, dir: Option<&str>) -> Result<String> {
         let context = self.authoring_paths("check", false).await?;
         let dir = context.locate_existing_dir(dir)?.subroot()?;
         let report = check_dir(&dir).await;
-        let (validated, note) = check_outcome_fields(&report);
         let relative = context.display_path(&report.dir);
-        ordered! {
-            "pack": report.pack,
-            "dir": relative,
-            "digest": report.digest,
-            "problems": report.problems,
-            "unverified": report.unverified,
-            "validated": validated,
-            "next_call": (!report.unbuilt.is_empty()).then(|| json!({"argv":["pack","build",relative]})),
-            "note": note,
-        }
-        .pretty()
+        render_check_response(&report, &relative)
     }
 
     async fn add_part(
@@ -873,6 +887,7 @@ mod tests {
             pack: Some("review_toolkit".into()),
             digest: Some("sha256:x".into()),
             problems,
+            undeclared: Vec::new(),
             unverified,
             unbuilt: Vec::new(),
         };
@@ -892,5 +907,68 @@ mod tests {
         ));
         assert!(!validated);
         assert!(note.contains("Fix each named problem"), "{note}");
+    }
+
+    #[test]
+    fn check_and_export_responses_omit_undeclared_when_empty_and_include_when_non_empty() {
+        let check_report = |undeclared: Vec<String>| CheckReport {
+            dir: std::path::PathBuf::from("review_toolkit"),
+            pack: Some("review_toolkit".into()),
+            digest: Some("sha256:x".into()),
+            problems: Vec::new(),
+            undeclared,
+            unverified: Vec::new(),
+            unbuilt: Vec::new(),
+        };
+        let export_report = |undeclared: Vec<String>| ExportReport {
+            pack: "review_toolkit".into(),
+            namespace: "acme".into(),
+            version: "0.1.0".into(),
+            dir: std::path::PathBuf::from("review_toolkit"),
+            selected: Vec::new(),
+            by_reference: Vec::new(),
+            agents: std::collections::BTreeMap::new(),
+            inference_slots: Vec::new(),
+            schemas: Vec::new(),
+            plugins: Vec::new(),
+            files: Vec::new(),
+            check: check_report(undeclared),
+        };
+
+        let clean_check: Value = serde_json::from_str(
+            &render_check_response(&check_report(Vec::new()), "review_toolkit").unwrap(),
+        )
+        .unwrap();
+        assert!(clean_check.get("undeclared").is_none(), "{clean_check}");
+        assert!(
+            clean_check.get("undeclared_note").is_none(),
+            "{clean_check}"
+        );
+
+        let dirty_check: Value = serde_json::from_str(
+            &render_check_response(&check_report(vec!["notes.md".into()]), "review_toolkit")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(dirty_check["undeclared"], json!(["notes.md"]));
+        assert_eq!(dirty_check["undeclared_note"], json!(UNDECLARED_NOTE));
+
+        let clean_export: Value = serde_json::from_str(
+            &render_export_response(&export_report(Vec::new()), "review_toolkit").unwrap(),
+        )
+        .unwrap();
+        assert!(clean_export.get("undeclared").is_none(), "{clean_export}");
+        assert!(
+            clean_export.get("undeclared_note").is_none(),
+            "{clean_export}"
+        );
+
+        let dirty_export: Value = serde_json::from_str(
+            &render_export_response(&export_report(vec!["notes.md".into()]), "review_toolkit")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(dirty_export["undeclared"], json!(["notes.md"]));
+        assert_eq!(dirty_export["undeclared_note"], json!(UNDECLARED_NOTE));
     }
 }

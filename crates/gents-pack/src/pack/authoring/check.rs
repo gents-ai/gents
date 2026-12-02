@@ -15,6 +15,8 @@ pub struct CheckReport {
     pub pack: Option<String>,
     pub digest: Option<String>,
     pub problems: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub undeclared: Vec<String>,
     pub unverified: Vec<&'static str>,
     /// Plugins whose source has no built artifact yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -27,6 +29,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         pack: None,
         digest: None,
         problems: Vec::new(),
+        undeclared: Vec::new(),
         unverified: Vec::new(),
         unbuilt: Vec::new(),
     };
@@ -50,7 +53,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         }
     };
     report.pack = Some(manifest.name.clone());
-    let unbuilt = check_files(dir, &manifest, &mut report.problems);
+    let unbuilt = check_files(dir, &manifest, &mut report.problems, &mut report.undeclared);
     if !report.problems.is_empty() {
         return report;
     }
@@ -67,7 +70,14 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
                 unbuilt.join(", ")
             ));
         }
-        check_readme(dir, &mut report.problems);
+        if manifest
+            .metadata
+            .assets
+            .iter()
+            .any(|asset| asset == "README.md")
+        {
+            check_readme(dir, &mut report.problems);
+        }
         report.unbuilt = unbuilt;
         return report;
     }
@@ -100,7 +110,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
             Err(error) => report.problems.push(format!("{error:#}")),
         }
     }
-    if dir.is_file("experiment.json") {
+    if archive.asset("experiment.json").is_ok() {
         report.unverified.push("experiment_scenario");
     }
     check_readme(dir, &mut report.problems);
@@ -122,6 +132,7 @@ pub fn check_files(
     dir: &RootDir,
     manifest: &PackManifest,
     problems: &mut Vec<String>,
+    undeclared: &mut Vec<String>,
 ) -> Vec<String> {
     let declared = declared_paths(manifest);
     let mut unbuilt = Vec::new();
@@ -156,9 +167,10 @@ pub fn check_files(
                 .iter()
                 .any(|source| path.starts_with(source.as_str()))
         {
-            problems.push(format!("{path} is present but not declared in assets"));
+            undeclared.push(path);
         }
     }
+    undeclared.sort();
     unbuilt
 }
 
@@ -432,9 +444,15 @@ mod tests {
             report.problems
         );
         assert!(
-            report
+            report.undeclared.contains(&"notes.md".to_owned()),
+            "{:#?}",
+            report.undeclared
+        );
+        assert!(
+            !report
                 .problems
-                .contains(&"notes.md is present but not declared in assets".to_owned()),
+                .iter()
+                .any(|problem| problem.contains("notes.md")),
             "{:#?}",
             report.problems
         );
@@ -442,8 +460,131 @@ mod tests {
             !report
                 .problems
                 .iter()
-                .any(|problem| problem.contains("runs/")),
+                .any(|problem| problem.contains("runs/"))
+                && !report.undeclared.iter().any(|path| path.contains("runs/")),
+            "problems={:#?}, undeclared={:#?}",
+            report.problems,
+            report.undeclared
+        );
+    }
+
+    #[tokio::test]
+    async fn undeclared_files_do_not_block_check_and_still_validate_readme_and_config() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_minimal(&dir, "review_toolkit");
+        let clean = check_dir(&dir).await;
+        assert!(serde_json::to_value(&clean)
+            .unwrap()
+            .get("undeclared")
+            .is_none());
+
+        std::fs::create_dir_all(dir.join("exports")).unwrap();
+        std::fs::write(dir.join("exports/hirers-2026.csv"), "name,phone\n").unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(report.undeclared, vec!["exports/hirers-2026.csv"]);
+        assert!(report.digest.is_some());
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["undeclared"],
+            serde_json::json!(["exports/hirers-2026.csv"])
+        );
+
+        let original_readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+        std::fs::write(dir.join("README.md"), "No sections here.\n").unwrap();
+        let report = check_dir(&dir).await;
+        assert_eq!(report.undeclared, vec!["exports/hirers-2026.csv"]);
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("README.md")),
             "{:#?}",
+            report.problems
+        );
+
+        std::fs::write(dir.join("README.md"), original_readme).unwrap();
+        std::fs::write(dir.join("pack_config.json"), "{ invalid json").unwrap();
+        let report = check_dir(&dir).await;
+        assert_eq!(report.undeclared, vec!["exports/hirers-2026.csv"]);
+        assert!(
+            !report.problems.is_empty(),
+            "a broken pack_config.json must still fail check"
+        );
+    }
+
+    #[tokio::test]
+    async fn undeclared_readme_is_a_blocking_problem() {
+        let root = tempfile::tempdir().unwrap();
+        let built_dir = root.path().join("review_toolkit");
+        scaffold_minimal(&built_dir, "review_toolkit");
+        let manifest_path = built_dir.join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|asset| asset.as_str() != Some("README.md"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let report = check_dir(&built_dir).await;
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("README.md")),
+            "{:#?}",
+            report.problems
+        );
+        assert!(report.digest.is_none());
+
+        let unbuilt_dir = root.path().join("plugin_pack");
+        super::super::scaffold::scaffold(
+            &unbuilt_dir,
+            "plugin_pack",
+            &super::super::scaffold::ScaffoldInput {
+                kind: None,
+                namespace: "acme".into(),
+                template: Some(super::super::template::Template::PluginTool),
+                language: None,
+                ux: false,
+            },
+        )
+        .unwrap();
+        let manifest_path = unbuilt_dir.join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|asset| asset.as_str() != Some("README.md"));
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(unbuilt_dir.join("README.md"), "No sections here.\n").unwrap();
+
+        let report = check_dir(&unbuilt_dir).await;
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("pack must declare README.md")),
+            "{:#?}",
+            report.problems
+        );
+        assert!(
+            !report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("README.md needs sections")),
+            "undeclared README.md should not be read as a declared asset: {:#?}",
             report.problems
         );
     }
@@ -461,6 +602,23 @@ mod tests {
         let report = check_dir(&dir).await;
         assert!(
             report.unverified.contains(&"experiment_scenario"),
+            "{:#?}",
+            report.unverified
+        );
+    }
+
+    #[tokio::test]
+    async fn an_undeclared_experiment_json_is_not_reported_unverified() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_minimal(&dir, "review_toolkit");
+        std::fs::write(dir.join("experiment.json"), b"{}").unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(report.undeclared, vec!["experiment.json"]);
+        assert!(
+            !report.unverified.contains(&"experiment_scenario"),
             "{:#?}",
             report.unverified
         );
