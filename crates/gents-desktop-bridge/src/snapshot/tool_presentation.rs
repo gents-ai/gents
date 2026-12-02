@@ -188,6 +188,7 @@ fn diff_line(kind: ToolDiffLineKind, text: &str) -> ToolDiffLineView {
         kind,
         text: text.trim_end_matches('\r').to_string(),
         line_number: None,
+        hunk_start: None,
     }
 }
 
@@ -200,9 +201,14 @@ fn text_lines(value: &str) -> Vec<&str> {
 }
 
 fn applied_diff(body: &str) -> Vec<ToolDiffLineView> {
+    let mut hunk_start = false;
     let mut lines: Vec<ToolDiffLineView> = body
         .lines()
         .filter_map(|line| {
+            if line.starts_with("@@ line ") {
+                hunk_start = true;
+                return None;
+            }
             let kind = match line.as_bytes().first()? {
                 b'+' => ToolDiffLineKind::Added,
                 b'-' => ToolDiffLineKind::Removed,
@@ -216,6 +222,7 @@ fn applied_diff(body: &str) -> Vec<ToolDiffLineView> {
             }
             let mut line = diff_line(kind, text.strip_prefix(' ').unwrap_or(text));
             line.line_number = number.parse().ok();
+            line.hunk_start = std::mem::take(&mut hunk_start).then_some(true);
             Some(line)
         })
         .collect();
@@ -228,48 +235,33 @@ fn applied_diff(body: &str) -> Vec<ToolDiffLineView> {
     lines
 }
 
-fn requested_diff(old: &str, new: &str, operation: Option<&str>) -> Vec<ToolDiffLineView> {
+fn requested_diff(old: &str, new: &str) -> Vec<ToolDiffLineView> {
     let old = text_lines(old);
     let new = text_lines(new);
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
     let lines = |kind, lines: &[&str]| {
         lines
             .iter()
             .map(|line| diff_line(kind, line))
             .collect::<Vec<_>>()
     };
-    match operation {
-        Some("insert_after") => [
-            lines(ToolDiffLineKind::Context, &old),
-            lines(ToolDiffLineKind::Added, &new),
-        ]
-        .concat(),
-        Some("insert_before") => [
-            lines(ToolDiffLineKind::Added, &new),
-            lines(ToolDiffLineKind::Context, &old),
-        ]
-        .concat(),
-        Some("delete") => lines(ToolDiffLineKind::Removed, &old),
-        _ => {
-            let prefix = old
-                .iter()
-                .zip(&new)
-                .take_while(|(old, new)| old == new)
-                .count();
-            let suffix = old[prefix..]
-                .iter()
-                .rev()
-                .zip(new[prefix..].iter().rev())
-                .take_while(|(old, new)| old == new)
-                .count();
-            [
-                lines(ToolDiffLineKind::Context, &old[..prefix]),
-                lines(ToolDiffLineKind::Removed, &old[prefix..old.len() - suffix]),
-                lines(ToolDiffLineKind::Added, &new[prefix..new.len() - suffix]),
-                lines(ToolDiffLineKind::Context, &old[old.len() - suffix..]),
-            ]
-            .concat()
-        }
+    let mut diff = [
+        lines(ToolDiffLineKind::Context, &old[..prefix]),
+        lines(ToolDiffLineKind::Removed, &old[prefix..old.len() - suffix]),
+        lines(ToolDiffLineKind::Added, &new[prefix..new.len() - suffix]),
+        lines(ToolDiffLineKind::Context, &old[old.len() - suffix..]),
+    ]
+    .concat();
+    if let Some(first) = diff.first_mut() {
+        first.hunk_start = Some(true);
     }
+    diff
 }
 
 fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationView {
@@ -294,11 +286,18 @@ fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationVi
     } else if !applied.is_empty() {
         applied
     } else {
-        requested_diff(
-            &string_field(args.as_ref(), "old_text").unwrap_or_default(),
-            &string_field(args.as_ref(), "new_text").unwrap_or_default(),
-            string_field(args.as_ref(), "operation").as_deref(),
-        )
+        args.as_ref()
+            .and_then(|args| args.get("edits"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|edit| {
+                let old = edit.get("old_text")?.as_str()?;
+                let new = edit.get("new_text")?.as_str()?;
+                Some(requested_diff(old, new))
+            })
+            .flatten()
+            .collect()
     };
     ToolPresentationView::FileEdit {
         operation: operation.to_string(),
@@ -598,7 +597,7 @@ write: wrote 4 bytes to file.txt"#,
             let ToolPresentationView::FileEdit { applied, .. } = project_file_edit(
                 &tool(
                     "edit",
-                    r#"{"path":"file.txt","old_text":"old","new_text":"new"}"#,
+                    r#"{"path":"file.txt","edits":[{"old_text":"old","new_text":"new"}]}"#,
                     result,
                     state,
                 ),
@@ -622,9 +621,31 @@ write: wrote 4 bytes to file.txt"#,
         );
         assert_eq!(lines[1].kind, ToolDiffLineKind::Removed);
         assert_eq!(lines[2].text, "new");
-        assert!(requested_diff("old", "new", None)
+        assert!(requested_diff("old", "new")
             .iter()
             .all(|line| line.line_number.is_none()));
+    }
+
+    #[test]
+    fn file_edit_preview_retains_every_requested_and_applied_hunk() {
+        let args = r#"{"path":"file.txt","edits":[{"old_text":"old","new_text":"new"},{"old_text":"late","new_text":"later"}]}"#;
+        let result = r#"{"ok":true,"status":"success","tool":"edit","diff":"@@ line 1 1\n-    1 | old\n+    1 | new\n@@ line 10 12\n-   10 | late\n+   12 | later\n"}"#;
+        for (state, output, line_number) in [("running", "", None), ("completed", result, Some(12))]
+        {
+            let ToolPresentationView::FileEdit { diff, .. } =
+                project_file_edit(&tool("edit", args, output, state), "edit")
+            else {
+                panic!("expected file edit");
+            };
+            assert_eq!(diff.len(), 4);
+            assert_eq!(diff[0].text, "old");
+            assert_eq!(diff[3].text, "later");
+            assert_eq!(diff[3].line_number, line_number);
+            assert_eq!(
+                diff.iter().map(|line| line.hunk_start).collect::<Vec<_>>(),
+                [Some(true), None, Some(true), None],
+            );
+        }
     }
 
     #[test]

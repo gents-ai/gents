@@ -12,7 +12,8 @@ use crate::support::live_inference::{bind_target, live_target, wait_for_request_
 use crate::support::snapshots::fetch_tool_call_payloads_for_request_as;
 use crate::support::trial_store;
 
-const SEED: &str = "{\r\n  \"max_turns\": 20,  \r\n  \"model_name\": \"fixture-model\"\r\n}\r\n";
+const EXPECTED: &str = "{\r\n  \"max_turns\": 250,  \r\n  \"model_name\": \"fixture-model\",\r\n  \"stream\": true\r\n}\r\n";
+const SEED: &str = "{\r\n  \"max_turns\": 20,  \r\n  \"model_name\": \"fixture-model\",\r\n  \"stream\": false\r\n}\r\n";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn edit_file_live_model_preserves_other_content_and_line_endings() {
@@ -71,10 +72,11 @@ async fn edit_file_live_model_preserves_other_content_and_line_endings() {
         request_id,
         "edit-file-live-session-1",
         "interactive",
-        "In profile.json, change max_turns from 20 to 250. Use read first, \
-         then make the change with edit, passing the content_hash from the \
-         read as expected_content_hash. Do not use write. Reply DONE when \
-         the edit is applied.",
+        "In profile.json, change max_turns from 20 to 250 and stream from false to true. \
+         Use read first, then make both replacements with a single edit call containing two \
+         entries in edits, passing the content_hash from read as expected_content_hash. \
+         Preserve all other bytes, including whitespace and line endings. Do not use write. \
+         Reply DONE when the edit is applied.",
     )
     .await;
 
@@ -82,36 +84,17 @@ async fn edit_file_live_model_preserves_other_content_and_line_endings() {
     assert_eq!(terminal, "completed", "live edit run must complete");
 
     let bytes = std::fs::read(workspace.path().join("profile.json")).unwrap();
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(
-        text.contains("\"max_turns\": 250"),
-        "edited content:\n{text}"
-    );
-    assert!(
-        !text.contains("\"max_turns\": 20"),
-        "old value gone:\n{text}"
-    );
-    assert!(
-        text.contains("\r\n"),
-        "CRLF endings must survive the edit:\n{text:?}"
-    );
-    assert!(
-        text.contains("  \"model_name\": \"fixture-model\""),
-        "unrelated line untouched:\n{text}"
-    );
+    assert_eq!(bytes, EXPECTED.as_bytes());
 
     let calls = fetch_tool_call_payloads_for_request_as(reader, request_id).await;
-    assert!(!calls.is_empty(), "tool calls must be persisted");
-    let edit_completed = calls
+    let edits: Vec<_> = calls
         .iter()
-        .any(|c| c.tool_name == "edit" && c.lifecycle_state.as_deref() == Some("completed"));
-    assert!(
-        edit_completed,
-        "a completed edit call with match_strategy metadata is required; calls: {:?}",
-        calls
-            .iter()
-            .map(|c| (c.tool_name.clone(), c.lifecycle_state.clone()))
-            .collect::<Vec<_>>()
-    );
+        .filter(|call| call.tool_name == "edit")
+        .collect();
+    assert_eq!(edits.len(), 1, "expected one edit call: {edits:?}");
+    let edit = edits[0];
+    assert_eq!(edit.lifecycle_state.as_deref(), Some("completed"));
+    let args: serde_json::Value = serde_json::from_str(edit.arguments.as_deref().unwrap()).unwrap();
+    assert_eq!(args["edits"].as_array().unwrap().len(), 2);
     booted.shutdown().await;
 }

@@ -193,7 +193,11 @@ export function DiffLines({
           <span
             key={i}
             data-diff={line.kind}
-            className={cn("block px-3", TONE[line.kind])}
+            className={cn(
+              "block px-3",
+              TONE[line.kind],
+              i > 0 && line.hunkStart && "mt-2",
+            )}
           >
             <span
               aria-hidden="true"

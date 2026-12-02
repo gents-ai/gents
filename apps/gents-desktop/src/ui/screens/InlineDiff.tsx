@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { ToolDiffLineView } from "@source-inc/gents-desktop-client";
 import { PatchDiff } from "@pierre/diffs/react";
 import { cn } from "@gents/ui/lib/utils";
-import { excerptPatch } from "@/lib/excerptPatch";
+import { excerptHunks, excerptPatch } from "@/lib/excerptPatch";
 import { thinScrollbar } from "@/lib/scrollbar";
 import { useTheme } from "@/preferences";
 import { DiffWorkers } from "./diffWorkers";
@@ -20,17 +20,20 @@ export default function InlineDiff({
   lines: readonly ToolDiffLineView[];
 }) {
   const theme = useTheme();
-  const patch = useMemo(() => excerptPatch(path, lines), [path, lines]);
+  const hunks = useMemo(() => excerptHunks(lines), [lines]);
   return (
     <DiffWorkers>
       <div
         style={INLINE}
         className={cn("max-h-72 overflow-y-auto rounded-md", thinScrollbar)}
       >
-        <PatchDiff
-          patch={patch}
-          options={optionsFor(theme, lines[0]?.lineNumber ? "excerpt" : "unnumbered")}
-        />
+        {hunks.map((hunk, index) => (
+          <PatchDiff
+            key={index}
+            patch={excerptPatch(path, hunk)}
+            options={optionsFor(theme, hunk[0]?.lineNumber ? "excerpt" : "unnumbered")}
+          />
+        ))}
       </div>
     </DiffWorkers>
   );

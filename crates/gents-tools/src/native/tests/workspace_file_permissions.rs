@@ -1,3 +1,4 @@
+use crate::native::args::FileReplacement;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
@@ -99,13 +100,14 @@ impl Fixture {
             &tool,
             EditFileArgs {
                 path: path.to_str().unwrap().into(),
-                old_text: "world".into(),
-                new_text: "reader".into(),
-                replace_all: false,
+                edits: vec![FileReplacement {
+                    old_text: "world".into(),
+                    new_text: "reader".into(),
+                    replace_all: false,
+                }],
                 raw_json: true,
                 dry_run,
                 match_mode: None,
-                operation: None,
                 expected_content_hash: hash,
             },
             &call,
@@ -490,13 +492,14 @@ async fn operator_file_aliases_cannot_be_read_or_changed_with_full_access() {
             &EditFileTool::new(context),
             EditFileArgs {
                 path: alias.to_str().unwrap().into(),
-                old_text: String::from_utf8(original.clone()).unwrap(),
-                new_text: "replaced".into(),
-                replace_all: false,
+                edits: vec![FileReplacement {
+                    old_text: String::from_utf8(original.clone()).unwrap(),
+                    new_text: "replaced".into(),
+                    replace_all: false,
+                }],
                 raw_json: true,
                 dry_run: false,
                 match_mode: None,
-                operation: None,
                 expected_content_hash: None,
             },
             &call,

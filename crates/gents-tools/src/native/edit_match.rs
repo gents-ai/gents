@@ -1,4 +1,9 @@
-use std::fmt::Write as _;
+use std::ops::Range;
+
+mod batch;
+mod diff;
+
+pub(super) use batch::{decide_batch, BatchFailure, Rejection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strategy {
@@ -22,25 +27,9 @@ impl Strategy {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Operation {
-    Replace,
-    InsertAfter,
-    InsertBefore,
-    Delete,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchMode {
     Ladder,
     Regex,
-}
-
-pub struct EditRequest<'a> {
-    pub old_text: &'a str,
-    pub new_text: &'a str,
-    pub replace_all: bool,
-    pub operation: Operation,
-    pub match_mode: MatchMode,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,135 +45,135 @@ pub struct OccurrencePreview {
     pub text: String,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum EditOutcome {
-    Applied {
-        result: String,
-        strategy: Strategy,
-        replacements: usize,
-        first_changed_line: usize,
-        diff: String,
-    },
-    NotFound {
-        closest: Option<ClosestMatch>,
-    },
+#[derive(Debug, thiserror::Error)]
+pub(super) enum EditFailure {
+    #[error("old_text was not found")]
+    NotFound { closest: Option<ClosestMatch> },
+    #[error("old_text matches {count} locations (strategy {strategy})")]
     Ambiguous {
-        strategy: Strategy,
+        strategy: &'static str,
         count: usize,
         previews: Vec<OccurrencePreview>,
     },
-    Noop {
-        strategy: Strategy,
-    },
-    InvalidRegex {
-        error: String,
-    },
+    #[error("old_text and new_text produce identical content")]
+    Noop,
+    #[error("invalid regex: {error}")]
+    InvalidRegex { error: regex::Error },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LineEnding {
-    Lf,
-    CrLf,
+#[derive(Debug, PartialEq, Eq)]
+struct Patch {
+    range: Range<usize>,
+    replacement: String,
 }
 
-pub struct NormalizedContent {
-    pub text: String,
-    pub ending: LineEnding,
-    pub had_bom: bool,
+#[derive(Debug, PartialEq, Eq)]
+struct ResolvedEdit {
+    strategy: Strategy,
+    patches: Vec<Patch>,
 }
 
-pub fn normalize_content(raw: &str) -> NormalizedContent {
-    let (had_bom, rest) = match raw.strip_prefix('\u{FEFF}') {
-        Some(rest) => (true, rest),
-        None => (false, raw),
-    };
-    let crlf = rest.matches("\r\n").count();
-    let lf_total = rest.matches('\n').count();
-    let ending = if crlf > 0 && crlf * 2 >= lf_total {
-        LineEnding::CrLf
-    } else {
-        LineEnding::Lf
-    };
-    NormalizedContent {
-        text: rest.replace("\r\n", "\n"),
-        ending,
-        had_bom,
+struct OriginalText<'a> {
+    raw: &'a str,
+    bom: &'a str,
+    normalized: String,
+    crlf_positions: Vec<usize>,
+    prefer_crlf: bool,
+}
+
+impl<'a> OriginalText<'a> {
+    fn new(raw: &'a str) -> Self {
+        let bom_len = if raw.starts_with('\u{FEFF}') {
+            '\u{FEFF}'.len_utf8()
+        } else {
+            0
+        };
+        let (bom, raw) = raw.split_at(bom_len);
+        let mut crlf_positions = Vec::new();
+        let mut normalized = String::with_capacity(raw.len());
+        let mut cursor = 0;
+        for (position, _) in raw.match_indices("\r\n") {
+            normalized.push_str(&raw[cursor..position]);
+            crlf_positions.push(normalized.len());
+            normalized.push('\n');
+            cursor = position + 2;
+        }
+        normalized.push_str(&raw[cursor..]);
+        let newline_count = normalized.bytes().filter(|&byte| byte == b'\n').count();
+        let prefer_crlf =
+            !crlf_positions.is_empty() && crlf_positions.len() >= newline_count.div_ceil(2);
+        Self {
+            raw,
+            bom,
+            normalized,
+            crlf_positions,
+            prefer_crlf,
+        }
     }
-}
 
-pub fn restore_content(text: &str, ending: LineEnding, had_bom: bool) -> String {
-    let body = match ending {
-        LineEnding::Lf => text.to_string(),
-        LineEnding::CrLf => text.replace('\n', "\r\n"),
-    };
-    if had_bom {
-        format!("\u{FEFF}{body}")
-    } else {
-        body
+    fn unchanged(&self, range: Range<usize>) -> &'a str {
+        let raw_offset = |offset| {
+            offset
+                + self
+                    .crlf_positions
+                    .partition_point(|&position| position < offset)
+        };
+        &self.raw[raw_offset(range.start)..raw_offset(range.end)]
     }
-}
 
-pub fn decide(content: &str, req: &EditRequest<'_>) -> EditOutcome {
-    if req.old_text.is_empty() {
-        return EditOutcome::NotFound { closest: None };
-    }
-    match req.match_mode {
-        MatchMode::Regex => decide_regex(
-            content,
-            req.old_text,
-            req.new_text,
-            req.replace_all,
-            req.operation,
-        ),
-        MatchMode::Ladder => {
-            let (pattern, replacement) = desugar(req);
-            decide_ladder(content, &pattern, &replacement, req.replace_all)
+    fn append_replacement(&self, result: &mut String, patch: &Patch) {
+        if self.normalized[patch.range.clone()] == patch.replacement {
+            result.push_str(self.unchanged(patch.range.clone()));
+        } else if self.prefer_crlf {
+            result.push_str(&patch.replacement.replace('\n', "\r\n"));
+        } else {
+            result.push_str(&patch.replacement);
         }
     }
 }
 
-fn desugar(req: &EditRequest<'_>) -> (String, String) {
-    let old = req.old_text.to_string();
-    match req.operation {
-        Operation::Replace => (old, req.new_text.to_string()),
-        Operation::InsertAfter => {
-            let repl = format!("{}{}", req.old_text, req.new_text);
-            (old, repl)
-        }
-        Operation::InsertBefore => {
-            let repl = format!("{}{}", req.new_text, req.old_text);
-            (old, repl)
-        }
-        Operation::Delete => (old, String::new()),
+fn resolve(
+    content: &str,
+    edit: &super::args::FileReplacement,
+    mode: MatchMode,
+) -> Result<ResolvedEdit, EditFailure> {
+    if edit.old_text.is_empty() {
+        return Err(EditFailure::NotFound { closest: None });
     }
+    let pattern = edit.old_text.replace("\r\n", "\n");
+    let replacement = edit.new_text.replace("\r\n", "\n");
+    let resolved = match mode {
+        MatchMode::Regex => resolve_regex(content, &pattern, &replacement, edit.replace_all),
+        MatchMode::Ladder => resolve_ladder(content, &pattern, &replacement, edit.replace_all),
+    }?;
+    if resolved
+        .patches
+        .iter()
+        .all(|patch| content[patch.range.clone()] == patch.replacement)
+    {
+        return Err(EditFailure::Noop);
+    }
+    Ok(resolved)
 }
 
-fn decide_regex(
+fn resolve_regex(
     content: &str,
     pattern: &str,
     new_text: &str,
     replace_all: bool,
-    operation: Operation,
-) -> EditOutcome {
+) -> Result<ResolvedEdit, EditFailure> {
     const REGEX_SIZE_LIMIT: usize = 10 * (1 << 20);
-    let regex = match regex::RegexBuilder::new(pattern)
+    let regex = regex::RegexBuilder::new(pattern)
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
-    {
-        Ok(regex) => regex,
-        Err(error) => {
-            return EditOutcome::InvalidRegex {
-                error: error.to_string(),
-            };
-        }
-    };
-    let count = regex.find_iter(content).count();
-    if count == 0 {
-        return EditOutcome::NotFound { closest: None };
+        .map_err(|error| EditFailure::InvalidRegex { error })?;
+    let matches: Vec<_> = regex.find_iter(content).collect();
+    if matches.is_empty() {
+        return Err(EditFailure::NotFound { closest: None });
     }
-    if count > 1 && !replace_all {
-        let previews = regex
-            .find_iter(content)
+    if matches.len() > 1 && !replace_all {
+        let previews = matches
+            .iter()
             .take(5)
             .map(|m| {
                 let line = 1 + content[..m.start()].matches('\n').count();
@@ -195,33 +184,33 @@ fn decide_regex(
                 }
             })
             .collect();
-        return EditOutcome::Ambiguous {
-            strategy: Strategy::Regex,
-            count,
+        return Err(EditFailure::Ambiguous {
+            strategy: Strategy::Regex.as_str(),
+            count: matches.len(),
             previews,
-        };
+        });
     }
-    let render = |caps: &regex::Captures<'_>| -> String {
-        let mut expanded = String::new();
-        caps.expand(new_text, &mut expanded);
-        match operation {
-            Operation::Replace => expanded,
-            Operation::InsertAfter => format!("{}{expanded}", &caps[0]),
-            Operation::InsertBefore => format!("{expanded}{}", &caps[0]),
-            Operation::Delete => String::new(),
-        }
-    };
-    let limit = if replace_all { 0 } else { 1 };
-    let result = regex.replacen(content, limit, render).into_owned();
-    finish(content, result, Strategy::Regex, count.max(1))
+    let patches = regex
+        .captures_iter(content)
+        .map(|captures| {
+            let range = captures.get(0).expect("regex capture group zero").range();
+            let mut replacement = String::new();
+            captures.expand(new_text, &mut replacement);
+            Patch { range, replacement }
+        })
+        .collect();
+    Ok(ResolvedEdit {
+        strategy: Strategy::Regex,
+        patches,
+    })
 }
 
-fn decide_ladder(
+fn resolve_ladder(
     content: &str,
     pattern: &str,
     replacement: &str,
     replace_all: bool,
-) -> EditOutcome {
+) -> Result<ResolvedEdit, EditFailure> {
     let exact: Vec<usize> = content.match_indices(pattern).map(|(i, _)| i).collect();
     if !exact.is_empty() {
         if exact.len() > 1 && !replace_all {
@@ -233,39 +222,51 @@ fn decide_ladder(
                     text: line_at_offset(content, i).to_string(),
                 })
                 .collect();
-            return EditOutcome::Ambiguous {
-                strategy: Strategy::Exact,
+            return Err(EditFailure::Ambiguous {
+                strategy: Strategy::Exact.as_str(),
                 count: exact.len(),
                 previews,
-            };
+            });
         }
-        let result = if replace_all {
-            content.replace(pattern, replacement)
-        } else {
-            content.replacen(pattern, replacement, 1)
-        };
-        return finish(content, result, Strategy::Exact, exact.len());
+        let patches = exact
+            .into_iter()
+            .map(|i| Patch {
+                range: i..i + pattern.len(),
+                replacement: replacement.to_string(),
+            })
+            .collect();
+        return Ok(ResolvedEdit {
+            strategy: Strategy::Exact,
+            patches,
+        });
     }
 
+    resolve_windows(content, pattern, replacement, replace_all)
+}
+
+fn resolve_windows(
+    content: &str,
+    pattern: &str,
+    replacement: &str,
+    replace_all: bool,
+) -> Result<ResolvedEdit, EditFailure> {
     let content_lines: Vec<&str> = content.split('\n').collect();
     let mut pattern_lines: Vec<&str> = pattern.split('\n').collect();
     let mut replacement_lines: Vec<&str> = replacement.split('\n').collect();
-    let mut merge_tail = false;
-    if pattern_lines.len() > 1 && pattern_lines.last() == Some(&"") {
+    let consumes_newline = pattern.ends_with('\n');
+    if consumes_newline {
         pattern_lines.pop();
-        if replacement_lines.last() == Some(&"") {
+        if replacement.ends_with('\n') {
             replacement_lines.pop();
-        } else {
-            merge_tail = true;
         }
     }
     for strategy in [Strategy::TrailingWs, Strategy::Trim, Strategy::Unicode] {
-        let occ = window_occurrences(&content_lines, &pattern_lines, strategy);
-        if occ.is_empty() {
+        let occurrences = window_occurrences(&content_lines, &pattern_lines, strategy);
+        if occurrences.is_empty() {
             continue;
         }
-        if occ.len() > 1 && !replace_all {
-            let previews = occ
+        if occurrences.len() > 1 && !replace_all {
+            let previews = occurrences
                 .iter()
                 .take(5)
                 .map(|&i| OccurrencePreview {
@@ -273,26 +274,51 @@ fn decide_ladder(
                     text: content_lines[i].to_string(),
                 })
                 .collect();
-            return EditOutcome::Ambiguous {
-                strategy,
-                count: occ.len(),
+            return Err(EditFailure::Ambiguous {
+                strategy: strategy.as_str(),
+                count: occurrences.len(),
                 previews,
-            };
+            });
         }
-        let result = splice_windows(
-            &content_lines,
-            &pattern_lines,
-            &replacement_lines,
-            strategy,
-            &occ,
-            merge_tail,
-        );
-        return finish(content, result, strategy, occ.len());
+        let mut offset = 0;
+        let offsets: Vec<_> = content_lines
+            .iter()
+            .map(|line| {
+                let start = offset;
+                offset += line.len() + 1;
+                start
+            })
+            .collect();
+        let patches = occurrences
+            .into_iter()
+            .map(|first| {
+                let last = first + pattern_lines.len() - 1;
+                let mut end = offsets[last] + content_lines[last].len();
+                let mut rendered = reindent_replacement(
+                    &replacement_lines,
+                    strategy,
+                    content_lines[first],
+                    pattern_lines[0],
+                )
+                .join("\n");
+                if consumes_newline && end < content.len() {
+                    end += 1;
+                    if replacement.ends_with('\n') {
+                        rendered.push('\n');
+                    }
+                }
+                Patch {
+                    range: offsets[first]..end,
+                    replacement: rendered,
+                }
+            })
+            .collect();
+        return Ok(ResolvedEdit { strategy, patches });
     }
 
-    EditOutcome::NotFound {
+    Err(EditFailure::NotFound {
         closest: closest_match(&content_lines, &pattern_lines),
-    }
+    })
 }
 
 fn line_matches(strategy: Strategy, file_line: &str, pattern_line: &str) -> bool {
@@ -344,37 +370,6 @@ fn window_occurrences(
     occurrences
 }
 
-fn splice_windows(
-    content_lines: &[&str],
-    pattern_lines: &[&str],
-    replacement_lines: &[&str],
-    strategy: Strategy,
-    occ: &[usize],
-    merge_tail: bool,
-) -> String {
-    let mut lines: Vec<String> = content_lines.iter().map(|l| l.to_string()).collect();
-    for &i in occ.iter().rev() {
-        let mut repl_lines = reindent_replacement(
-            replacement_lines,
-            strategy,
-            content_lines[i],
-            pattern_lines.first().copied().unwrap_or(""),
-        );
-        let end = i + pattern_lines.len();
-        if merge_tail && !repl_lines.is_empty() && end < lines.len() {
-            let following = lines[end].clone();
-            repl_lines
-                .last_mut()
-                .expect("non-empty replacement lines")
-                .push_str(&following);
-            lines.splice(i..end + 1, repl_lines);
-        } else {
-            lines.splice(i..end, repl_lines);
-        }
-    }
-    lines.join("\n")
-}
-
 fn leading_whitespace(line: &str) -> &str {
     &line[..line.len() - line.trim_start().len()]
 }
@@ -402,65 +397,6 @@ fn reindent_replacement(
         }
         _ => replacement_lines.iter().map(|l| l.to_string()).collect(),
     }
-}
-
-fn finish(original: &str, result: String, strategy: Strategy, replacements: usize) -> EditOutcome {
-    if result == original {
-        return EditOutcome::Noop { strategy };
-    }
-    let first_changed_line = original
-        .split('\n')
-        .zip(result.split('\n'))
-        .position(|(a, b)| a != b)
-        .map(|i| i + 1)
-        .unwrap_or_else(|| original.split('\n').count().min(result.split('\n').count()));
-    let diff = render_diff(original, &result);
-    EditOutcome::Applied {
-        result,
-        strategy,
-        replacements,
-        first_changed_line,
-        diff,
-    }
-}
-
-pub fn render_diff(original: &str, result: &str) -> String {
-    const CONTEXT: usize = 2;
-    let old: Vec<&str> = original.split('\n').collect();
-    let new: Vec<&str> = result.split('\n').collect();
-    let mut prefix = 0;
-    while prefix < old.len() && prefix < new.len() && old[prefix] == new[prefix] {
-        prefix += 1;
-    }
-    let mut suffix = 0;
-    while suffix < old.len() - prefix
-        && suffix < new.len() - prefix
-        && old[old.len() - 1 - suffix] == new[new.len() - 1 - suffix]
-    {
-        suffix += 1;
-    }
-    let ctx_start = prefix.saturating_sub(CONTEXT);
-    let mut out = String::new();
-    let _ = writeln!(out, "@@ line {}", ctx_start + 1);
-    for (idx, line) in old.iter().enumerate().take(prefix).skip(ctx_start) {
-        let _ = writeln!(out, " {:>5} | {}", idx + 1, line);
-    }
-    for (idx, line) in old.iter().enumerate().take(old.len() - suffix).skip(prefix) {
-        let _ = writeln!(out, "-{:>5} | {}", idx + 1, line);
-    }
-    for (idx, line) in new.iter().enumerate().take(new.len() - suffix).skip(prefix) {
-        let _ = writeln!(out, "+{:>5} | {}", idx + 1, line);
-    }
-    let ctx_end = (old.len() - suffix + CONTEXT).min(old.len());
-    for (idx, line) in old
-        .iter()
-        .enumerate()
-        .take(ctx_end)
-        .skip(old.len() - suffix)
-    {
-        let _ = writeln!(out, " {:>5} | {}", idx + 1, line);
-    }
-    out.trim_end().to_string()
 }
 
 fn floor_char_boundary(s: &str, mut index: usize) -> usize {

@@ -62,12 +62,10 @@ pub struct WriteFileArgs {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct EditFileArgs {
     pub path: String,
-    pub old_text: String,
-    pub new_text: String,
-    #[serde(default)]
-    pub replace_all: bool,
+    pub edits: Vec<FileReplacement>,
     #[serde(default)]
     pub raw_json: bool,
     #[serde(default)]
@@ -75,9 +73,16 @@ pub(super) struct EditFileArgs {
     #[serde(default)]
     pub match_mode: Option<String>,
     #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
     pub expected_content_hash: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileReplacement {
+    pub old_text: String,
+    pub new_text: String,
+    #[serde(default)]
+    pub replace_all: bool,
 }
 
 #[derive(Debug, Deserialize)]

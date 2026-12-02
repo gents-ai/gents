@@ -30,6 +30,7 @@ import Proofs.Conformance.Identity.RuntimeActorAuthority
 import Proofs.Conformance.StoreMigration
 import Proofs.Conformance.ImmutableCompaction
 import Proofs.Conformance.MemoryExperience
+import Proofs.Conformance.BatchEdit
 
 namespace Conformance.Contracts
 

@@ -5,4 +5,4 @@ export type ToolDiffLineView = { kind: ToolDiffLineKind, text: string,
 /**
  * Line in the tool's reported excerpt, not a location inferred from arguments.
  */
-lineNumber?: number | null, };
+lineNumber?: number | null, hunkStart?: boolean | null, };

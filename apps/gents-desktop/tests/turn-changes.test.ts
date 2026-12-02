@@ -5,7 +5,7 @@ import type {
   ToolFileChanges,
 } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
-import { excerptPatch } from "@/lib/excerptPatch";
+import { excerptHunks, excerptPatch } from "@/lib/excerptPatch";
 import { fileId, preferFile, queued } from "../src/lib/fileReads";
 import { patchText } from "@/lib/filePatch";
 import { isReported, recordedDiff } from "../src/lib/recordedFiles";
@@ -276,6 +276,20 @@ describe("excerpt patch", () => {
     expect(excerptPatch("b.rs", [{ kind: "added", text: "fn b() {}" }])).toContain(
       "@@ -0,0 +1,1 @@",
     );
+  });
+
+  it("preserves separate changes and the offsets on both sides", () => {
+    const hunks = excerptHunks([
+      { kind: "removed", text: "one", lineNumber: 1, hunkStart: true },
+      { kind: "added", text: "two", lineNumber: 1 },
+      { kind: "added", text: "three", lineNumber: 2 },
+      { kind: "removed", text: "old", lineNumber: 9, hunkStart: true },
+      { kind: "added", text: "new", lineNumber: 10 },
+    ]);
+    expect(hunks.map((hunk) => excerptPatch("a.rs", hunk).split("\n")[2])).toEqual([
+      "@@ -1,1 +1,2 @@",
+      "@@ -9,1 +10,1 @@",
+    ]);
   });
 });
 

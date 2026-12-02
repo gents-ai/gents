@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::Attachment;
 
 const REVIEW_FILE: &str = "review.txt";
-const REVIEW_PROMPT: &str = "Call edit with path review.txt, old_text Recorded original, new_text Recorded replacement, and raw_json true. Preserve every other byte and do not edit any other file. After the edit succeeds, give a brief confirmation.";
+const REVIEW_PROMPT: &str = "Call edit with path review.txt, edits containing one replacement from Recorded original to Recorded replacement, and raw_json true. Preserve every other byte and do not edit any other file. After the edit succeeds, give a brief confirmation.";
 const REVIEW_LATER: &str = "Later user changes must stay on disk.\n";
 
 fn review_contents(marker: &str) -> String {

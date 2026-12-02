@@ -27,7 +27,12 @@ const DIFF_MARK: Record<ToolDiffLineKind, string> = {
 };
 
 export const diffText = (diff: ToolDiffLineView[]) =>
-  diff.map((line) => `${DIFF_MARK[line.kind]}${line.text}`).join("\n");
+  diff
+    .map(
+      (line, index) =>
+        `${index && line.hunkStart ? "\n" : ""}${DIFF_MARK[line.kind]}${line.text}`,
+    )
+    .join("\n");
 
 export const lineCount = (text: string) =>
   text ? text.replace(/\r?\n$/, "").split("\n").length : 0;

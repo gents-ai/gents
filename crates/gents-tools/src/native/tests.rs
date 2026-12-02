@@ -11,7 +11,8 @@ mod workspace_file_permissions;
 mod workspace_permissions;
 
 use super::args::{
-    BashArgs, EditFileArgs, GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs, WriteFileArgs,
+    BashArgs, EditFileArgs, FileReplacement, GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs,
+    WriteFileArgs,
 };
 use super::bash_tools::{ReadOnlyBashTool, UnrestrictedBashTool};
 use super::file_tools::edit_file::EditFileTool;
@@ -828,13 +829,14 @@ async fn write_and_edit_file_work_under_base_within_root() {
         &editor,
         EditFileArgs {
             path: "nested/file.txt".to_string(),
-            old_text: "world".to_string(),
-            new_text: "amy".to_string(),
-            replace_all: false,
+            edits: vec![FileReplacement {
+                old_text: "world".to_string(),
+                new_text: "amy".to_string(),
+                replace_all: false,
+            }],
             raw_json: false,
             dry_run: false,
             match_mode: None,
-            operation: None,
             expected_content_hash: None,
         },
         &gents_loop::tool::ToolCallEnvelope::default(),
@@ -2082,13 +2084,14 @@ async fn read_only_bash_refuses_ps_sudo_and_launchctl_as_unlisted() {
 fn edit_args(path: &str, old: &str, new: &str) -> EditFileArgs {
     EditFileArgs {
         path: path.to_string(),
-        old_text: old.to_string(),
-        new_text: new.to_string(),
-        replace_all: false,
+        edits: vec![FileReplacement {
+            old_text: old.to_string(),
+            new_text: new.to_string(),
+            replace_all: false,
+        }],
         raw_json: true,
         dry_run: false,
         match_mode: None,
-        operation: None,
         expected_content_hash: None,
     }
 }
@@ -2284,6 +2287,77 @@ async fn edit_file_dry_run_previews_diff_without_writing() {
 }
 
 #[tokio::test]
+async fn edit_batch_reports_each_change_and_refuses_the_whole_batch_on_failure() {
+    let root = temp_root("gents-edit-batch");
+    let file = root.join("source.txt");
+    let original = "\u{FEFF}first\r\nkeep\nsecond\r\nduplicate duplicate\r\n";
+    std::fs::write(&file, original).unwrap();
+    let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
+    let call = gents_loop::tool::ToolCallEnvelope::default();
+
+    let legacy = serde_json::json!({
+        "path": "source.txt",
+        "old_text": "first",
+        "new_text": "changed"
+    });
+    assert!(tool.call(legacy.to_string(), &call).await.is_err());
+
+    let refused = tool
+        .call(
+            serde_json::json!({
+                "path": "source.txt",
+                "edits": [
+                    {"old_text": "first", "new_text": "changed"},
+                    {"old_text": "first\nkeep", "new_text": "overlap"},
+                    {"old_text": "missing", "new_text": "replacement"},
+                    {"old_text": "duplicate", "new_text": "unique"},
+                    {"old_text": "second", "new_text": "would otherwise succeed"}
+                ]
+            })
+            .to_string(),
+            &call,
+        )
+        .await
+        .expect_err("any failing replacement refuses the batch")
+        .to_string();
+    for reason in [
+        "edits[0]: overlaps edits[1]",
+        "edits[1]: overlaps edits[0]",
+        "edits[2]: old_text was not found",
+        "edits[3]: old_text matches 2 locations",
+        "Call read",
+    ] {
+        assert!(refused.contains(reason), "{refused}");
+    }
+    assert!(!refused.contains("edits[4]"), "{refused}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+
+    let applied = tool
+        .call(
+            serde_json::json!({
+                "path": "source.txt",
+                "edits": [
+                    {"old_text": "first", "new_text": "second\nextra"},
+                    {"old_text": "second", "new_text": "last"}
+                ],
+                "raw_json": true
+            })
+            .to_string(),
+            &call,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "\u{FEFF}second\r\nextra\r\nkeep\nlast\r\nduplicate duplicate\r\n"
+    );
+    let output: serde_json::Value = serde_json::from_str(&applied).unwrap();
+    let diff = output["diff"].as_str().unwrap();
+    assert_eq!(diff.matches("@@ line ").count(), 2, "{diff}");
+    assert!(diff.contains("@@ line 3 4"), "{diff}");
+}
+
+#[tokio::test]
 async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current() {
     let root = temp_root("gents-edit-stale");
     let file = root.join("a.txt");
@@ -2302,10 +2376,7 @@ async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current
         !text.contains(&gents_session::file_contents::content_hash(b"dup\ndup\n")),
         "the stale refusal must not disclose the current hash: {text}"
     );
-    assert!(
-        text.contains("re-read") || text.contains("Re-read"),
-        "{text}"
-    );
+    assert!(text.contains("Call read"), "{text}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "dup\ndup\n");
 }
 
@@ -2398,7 +2469,7 @@ async fn edit_file_crlf_file_round_trips() {
 }
 
 #[tokio::test]
-async fn edit_file_regex_mode_and_insert_after_operation() {
+async fn edit_file_regex_captures_and_literal_insertions() {
     let root = temp_root("gents-edit-regex-ops");
     let file = root.join("c.toml");
     std::fs::write(&file, "timeout = 1800\n").unwrap();
@@ -2413,8 +2484,11 @@ async fn edit_file_regex_mode_and_insert_after_operation() {
         "timeout = 3600 # was 1800\n"
     );
 
-    let mut args = edit_args("c.toml", "timeout = 3600 # was 1800", "\nretries = 3");
-    args.operation = Some("insert_after".to_string());
+    let args = edit_args(
+        "c.toml",
+        "timeout = 3600 # was 1800",
+        "timeout = 3600 # was 1800\nretries = 3",
+    );
     gents_loop::tool::Tool::call(&tool, args, &gents_loop::tool::ToolCallEnvelope::default())
         .await
         .unwrap();
