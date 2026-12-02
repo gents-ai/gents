@@ -52,7 +52,10 @@ pub(super) async fn run<R>(
 where
     R: Runtime,
 {
-    super::sign_in_platform::require_supported(method, cfg!(target_os = "ios"))?;
+    super::sign_in_platform::require_supported(
+        method,
+        cfg!(any(target_os = "ios", target_os = "android")),
+    )?;
     let core = current_core(state).ok_or_else(|| {
         BridgeError::new(
             BridgeErrorCode::ClientNotRunning,

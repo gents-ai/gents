@@ -29,6 +29,7 @@ help:
 	@echo "  make sweep [SWEEP_DAYS=7]  Delete target artifacts untouched for SWEEP_DAYS days"
 	@echo "  make build-desktop         Build the Tauri Rust shell"
 	@echo "  make build-desktop-ui      Build the desktop frontend"
+	@echo "  make build-android-apk     Build a debug Android APK for arm64 phones"
 	@echo "  make core-packs            Build the Engineer's core packs into $(CORE_PACKS_DIR) for embedding"
 	@echo
 	@echo "Release (CI calls these; TARGET=<triple> optional, defaults to host):"
@@ -106,7 +107,7 @@ worktree:
 	@test -n "$(BRANCH)" || { echo "usage: make worktree BRANCH=<branch> [DIR=<dest>] [BASE=<ref>]" >&2; exit 2; }
 	@WORKTREE_DIR="$(DIR)" WORKTREE_BASE="$(BASE)" scripts/worktree-bootstrap.sh "$(BRANCH)"
 
-.PHONY: build build-cli build-desktop build-desktop-ui
+.PHONY: build build-cli build-desktop build-desktop-ui build-android-apk
 build:
 	$(CARGO) build $(CARGO_PROFILE_FLAG)
 
@@ -118,6 +119,10 @@ build-desktop: core-packs
 
 build-desktop-ui:
 	$(NPM) --prefix $(DESKTOP_DIR) run build
+
+# A debug APK for arm64 Android phones; see the script for what it needs.
+build-android-apk:
+	GENTS_ANDROID_PROFILE=$(or $(PROFILE),fast-dev) scripts/build-android-apk.sh
 
 # ---- Release / packaging ----
 # Produces the Linux release artifacts; the release workflow calls these so CI

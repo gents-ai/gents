@@ -24,6 +24,7 @@ import {
 import { useClientRuntime } from "./hooks/useClientRuntime";
 import { useManagedServerTrayControls } from "./hooks/useManagedServerTrayControls";
 import { useMobileBackSwipe } from "./hooks/useMobileBackSwipe";
+import { useSystemBack } from "./hooks/useSystemBack";
 import { useMobileVisualViewport } from "./hooks/useMobileVisualViewport";
 import { useNativeWindowReadiness } from "./hooks/useNativeWindowReadiness";
 import { projectStartupGate } from "./lib/startupGate";
@@ -118,6 +119,7 @@ function NavBinder({ children }: { children: ReactNode }) {
 
 function BackSwipe({ nav, children }: { nav: Nav; children: ReactNode }) {
   useMobileBackSwipe(isMobileTauriShell(), () => nav.back());
+  useSystemBack(isMobileTauriShell(), nav);
   return children;
 }
 

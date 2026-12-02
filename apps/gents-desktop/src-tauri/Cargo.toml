@@ -86,6 +86,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 nuclei = { version = "0.5.6", default-features = false }
 workers.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has no system OpenSSL for native-tls (reached through vera's
+# light client), so it builds its own.
+openssl = { version = "0.10", features = ["vendored"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # What tauri-plugin-notification delivers through (via notify-rust); used
 # directly to wait on a notice's click. Keep it on notify-rust's version.
