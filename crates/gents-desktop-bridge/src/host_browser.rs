@@ -1,15 +1,16 @@
 //! Opening a URL in the person's own browser: resolved against the host's own
 //! directories and run with the package's environment stripped
-//! ([`package_tools::prepare_host_command`]), because a packaged opener from an
-//! older distribution can exit 0 on an unknown desktop having opened nothing.
-//! Nothing here can prove a window appeared, so every caller also offers the URL.
+//! ([`gents_service::host_environment::prepare_host_command`]), because a
+//! packaged opener from an older distribution can exit 0 on an unknown desktop
+//! having opened nothing. Nothing here can prove a window appeared, so every
+//! caller also offers the URL.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::package_tools;
+use gents_service::host_environment;
 
 const SETTLE: Duration = Duration::from_millis(1500);
 
@@ -116,7 +117,7 @@ async fn launched(program: &PathBuf, args: &[OsString]) -> std::io::Result<bool>
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    package_tools::prepare_host_command(&mut command);
+    host_environment::prepare_host_command(&mut command);
     // A dropped tokio child is reaped by the runtime, so a long-lived browser
     // leaves no zombie.
     let mut child = tokio::process::Command::from(command).spawn()?;

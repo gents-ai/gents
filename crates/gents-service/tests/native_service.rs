@@ -129,7 +129,11 @@ fn linux_unit_definition_sets_restart_policy_refusal_fences_and_private_mode() -
     assert!(definition.lines().any(|line| line == "RestartSec=2"));
     assert!(definition
         .lines()
-        .any(|line| line == "RestartPreventExitStatus=65 66 67 68 69 72"));
+        .any(|line| line == "RestartPreventExitStatus=203 126 127 65 66 67 68 69 72"));
+    assert!(definition
+        .lines()
+        .any(|line| line == "StartLimitIntervalSec=60"));
+    assert!(definition.lines().any(|line| line == "StartLimitBurst=5"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

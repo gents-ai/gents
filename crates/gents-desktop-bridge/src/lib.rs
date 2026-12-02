@@ -50,7 +50,7 @@ pub use config::{
     TracingConfig,
 };
 pub use gents_store::local::store_key::StoreKeyCustodyChoice;
-pub use package_tools::{prefer_host_tools, prepare_host_command};
+pub use package_tools::prefer_host_tools;
 #[cfg(feature = "tauri-host")]
 pub use plugin::init;
 #[cfg(feature = "tauri-host")]
