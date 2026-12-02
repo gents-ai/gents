@@ -89,34 +89,57 @@ use super::*;
 
 #[cfg(unix)]
 #[tokio::test]
-async fn engine_release_waiter_blocks_until_directory_lock_drops() {
+async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
     use std::future::Future as _;
     use std::task::{Context, Poll};
 
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
-    fs::create_dir_all(&data).unwrap();
-    let lock_file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(data.join("LOCK"))
-        .unwrap();
-    let held = crate::local::file_lock::FileLock::exclusive(lock_file).unwrap();
+    fs::create_dir(&data).unwrap();
+    let _store_lock = lock_store(temp.path(), &data).unwrap();
+    let snapshot = tokio::task::spawn_blocking({
+        let data = data.clone();
+        move || {
+            let db = regolith::Db::open(&data, regolith::Options::default()).unwrap();
+            db.put(b"key", b"value").unwrap();
+            let snapshot = db.snapshot();
+            db.close().unwrap();
+            drop(db);
+
+            let error = regolith::Db::open_read_only(&data, regolith::Options::default())
+                .expect_err("the retained snapshot keeps the directory locked after close");
+            assert!(
+                matches!(&error, regolith::Error::Io(source) if source.kind() == std::io::ErrorKind::AlreadyExists),
+                "{error}"
+            );
+            snapshot
+        }
+    })
+    .await
+    .unwrap();
 
     let mut waiter = Box::pin(wait_for_engine_release(&data));
     let waker = futures::task::noop_waker();
     let mut cx = Context::from_waker(&waker);
     assert!(
         matches!(waiter.as_mut().poll(&mut cx), Poll::Pending),
-        "waiter must stay pending while the engine directory lock is held"
+        "the snapshot still holds the engine directory lock"
     );
 
-    drop(held);
+    drop(snapshot);
     waiter
         .await
         .expect("engine release waiter resolves after lock drops");
+    tokio::task::spawn_blocking(move || {
+        let reopened = regolith::Db::open_read_only(&data, regolith::Options::default())
+            .expect("the directory reopens as soon as the engine release waiter resolves");
+        assert_eq!(
+            reopened.get(b"key").unwrap().as_deref(),
+            Some(&b"value"[..])
+        );
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
