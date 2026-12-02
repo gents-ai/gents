@@ -359,6 +359,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             },
             transport: Some(pairing.transport),
             listen: Some(listen),
+            dialable: None,
             devices: pairing.devices,
         },
         device: pairing.device,

@@ -300,20 +300,29 @@ pub(super) struct Place<'a> {
     pub(super) node_dir: &'a Path,
     /// The home's Vera directory.
     pub(super) root: &'a Path,
-    /// The consensus listener a shared home's device keeps; a home on one
-    /// device listens on loopback at a port the system picks.
+    /// The consensus listener a shared home's device keeps once its first
+    /// start bound it ([`bound_listen`]). Without one the node listens on
+    /// loopback at a port the system picks.
     pub(super) listen: Option<SocketAddr>,
+    /// The address the account's other devices reach this device at, when
+    /// it is not the listener's own, as through a forwarder. `None`
+    /// announces the listener's address.
+    pub(super) dialable: Option<SocketAddr>,
 }
 
-/// A loopback address for a new shared home's consensus listener. The node
-/// reports no address it bound, and the account's other devices dial this
-/// one at a fixed address, so the port is chosen here and kept in the home's
-/// record; another program may take it before the node binds it, and then
-/// the node does not start.
-pub(super) fn reserve_listen() -> Result<SocketAddr, super::DocumentAcpError> {
-    std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-        .and_then(|listener| listener.local_addr())
-        .map_err(super::DocumentAcpError::Listener)
+/// The address `node`'s consensus listener bound, with the port the system
+/// chose for port 0. A shared home keeps it as its listener from its first
+/// start on, so the address its other devices list stays valid across
+/// restarts.
+pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super::DocumentAcpError> {
+    node.embedded_vera_consensus_addr()
+        .ok_or(super::DocumentAcpError::Unavailable)
+}
+
+/// Whether `node` did not start because its consensus listener's address is
+/// in use by another program.
+pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
+    matches!(error, defra_node::Error::EmbeddedVera(hosted) if hosted.is_p2p_bind())
 }
 
 /// The transport key of `device` as a home's device list names it.
@@ -331,7 +340,6 @@ fn switching(
     device: DeviceKey,
     devices: &[HomeDevice],
 ) -> Result<Switching, super::DocumentAcpError> {
-    use commonware_codec::DecodeExt as _;
     if devices.is_empty() {
         return Ok(Switching::new(device, Vec::new()));
     }
@@ -342,21 +350,23 @@ fn switching(
     let others = devices
         .iter()
         .filter(|listed| listed.key != own)
-        .map(|listed| {
-            let key = hex::decode(&listed.key)
-                .ok()
-                .and_then(|bytes| {
-                    vera_embedded::PublicKey::decode(commonware_codec::Copying(bytes.as_slice()))
-                        .ok()
-                })
-                .ok_or(super::DocumentAcpError::DevicesDamaged)?;
-            Ok(Device {
-                key,
-                address: listed.address,
-            })
-        })
+        .map(listed_device)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Switching::new(device, others))
+}
+
+fn listed_device(listed: &HomeDevice) -> Result<Device, super::DocumentAcpError> {
+    use commonware_codec::DecodeExt as _;
+    let key = hex::decode(&listed.key)
+        .ok()
+        .and_then(|bytes| {
+            vera_embedded::PublicKey::decode(commonware_codec::Copying(bytes.as_slice())).ok()
+        })
+        .ok_or(super::DocumentAcpError::DevicesDamaged)?;
+    Ok(Device {
+        key,
+        address: listed.address,
+    })
 }
 
 /// A new device key for a new home's device.
@@ -426,7 +436,7 @@ pub(super) fn configure(
         deployment: identity,
         device,
         listen,
-        dialable: None,
+        dialable: place.dialable,
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {

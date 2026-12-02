@@ -105,11 +105,16 @@ otherwise sealed under the store key in `data/vera/signing`. The node
 directory holds none of them.
 
 A shared home's record lists the account's devices: each device's key, the
-address its node listens on and its part. The active device admits every
+address its node is reached at and its part. The active device admits every
 other listed device as a backup, and a backup follows the listed active
 device. The list is configuration read when the node starts, so a device
-added to it is admitted after the active device restarts. A new shared home
-keeps its node on a loopback port chosen at creation.
+added to it is admitted after the active device restarts. A new shared
+home's node first listens on a loopback port the system picks, and the home
+records the address the node bound and listens there on every later start,
+since the other devices keep dialing the listed address; if another program
+holds that port, the home does not open until it is free. The record can
+name an address the other devices dial instead, as through a forwarder
+(`dialable`); nothing sets it yet.
 
 A device that stays on runs a hub for the account's other devices with
 `gents server --always-on <IP:PORT>`, at a fixed port (port 0 is refused,

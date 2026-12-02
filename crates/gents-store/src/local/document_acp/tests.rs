@@ -77,6 +77,7 @@ fn admission_matches_the_lean_model() {
                         connection: Default::default(),
                         transport: None,
                         listen: None,
+                        dialable: None,
                         devices: Vec::new(),
                     },
                 )
@@ -404,7 +405,7 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::PairingTooLarge,
         DocumentAcpError::PairingWithoutAddress,
         DocumentAcpError::DevicesDamaged,
-        DocumentAcpError::Listener(std::io::Error::other("taken")),
+        DocumentAcpError::ListenerTaken,
         DocumentAcpError::KeysDamaged,
         DocumentAcpError::KeysNotKept("not kept".into()),
         DocumentAcpError::KeysNotCreated("not created".into()),

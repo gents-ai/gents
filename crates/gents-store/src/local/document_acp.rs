@@ -237,10 +237,14 @@ pub(crate) struct Deployment {
     pub(super) connection: VeraConnection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) transport: Option<crate::schema::catalog::SharedTransportHome>,
-    /// This device's consensus listener on a shared home, which the
-    /// account's other devices dial.
+    /// This device's consensus listener on a shared home, as its first
+    /// start bound it; every later start binds it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) listen: Option<std::net::SocketAddr>,
+    /// The address the account's other devices dial this device at when it
+    /// is not `listen`, as through a forwarder. Nothing sets it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dialable: Option<std::net::SocketAddr>,
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     devices: Vec<HomeDevice>,
@@ -384,8 +388,11 @@ pub enum DocumentAcpError {
     PairingWithoutAddress,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
-    #[error("this device could not reserve a local port for the home")]
-    Listener(#[source] std::io::Error),
+    #[error(
+        "another program uses the port this home is reached at by your other devices; close it \
+         and open the home again"
+    )]
+    ListenerTaken,
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -445,7 +452,7 @@ impl DocumentAcpError {
             | Self::PairingOtherAccount
             | Self::PairingTooLarge
             | Self::PairingWithoutAddress
-            | Self::Listener(_)
+            | Self::ListenerTaken
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
@@ -704,6 +711,9 @@ pub fn edge(
 pub(crate) fn refused(error: &defra_node::Error) -> Option<DocumentAcpError> {
     #[cfg(feature = "vera")]
     {
+        if embedded_vera::listener_taken(error) {
+            return Some(DocumentAcpError::ListenerTaken);
+        }
         embedded_vera::deployment_differs(error)
             .map(|what| DocumentAcpError::DeploymentDiffers { what })
     }
@@ -782,18 +792,21 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
 }
 
 /// The device key a new Vera home gives this device, kept with what else the
-/// device holds once its node runs, and on a shared home the consensus
-/// listener the device keeps. None for a home without Vera.
+/// device holds once its node runs, and on a shared home the address the
+/// account's other devices dial it at when that is not its listener's. None
+/// for a home without Vera.
 pub(crate) struct NewDevice {
     #[cfg(feature = "vera")]
     key: Option<vera_embedded::DeviceKey>,
     #[cfg(feature = "vera")]
-    listen: Option<std::net::SocketAddr>,
+    dialable: Option<std::net::SocketAddr>,
 }
 
 /// Once the node runs, the device key this device was given and the signing
 /// material it was dealt are kept where the home keeps its store key, before
-/// anything records the home as created.
+/// anything records the home as created. A shared home keeps the address its
+/// node's consensus listener bound as its listener from then on, and lists
+/// this device at it, or at the address it is dialed at instead.
 pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
@@ -816,11 +829,13 @@ pub(crate) async fn created(
                     }
                 );
                 let key_of_device = device.key.ok_or(DocumentAcpError::Unavailable)?;
-                if let (VeraConnection::Shared { .. }, Some(listen)) = (connection, device.listen) {
+                if let VeraConnection::Shared { .. } = connection {
+                    let listen = embedded_vera::bound_listen(node)?;
                     deployment.listen = Some(listen);
+                    deployment.dialable = device.dialable;
                     deployment.devices = vec![HomeDevice {
                         key: embedded_vera::transport_key(&key_of_device),
-                        address: listen,
+                        address: device.dialable.unwrap_or(listen),
                         node: node
                             .node_identity_did()
                             .ok_or(DocumentAcpError::Unavailable)?
@@ -911,6 +926,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             connection: connection.clone(),
             transport: None,
             listen: None,
+            dialable: None,
             devices: Vec::new(),
         })
     }
@@ -1137,29 +1153,22 @@ async fn apply(
                 #[cfg(feature = "vera")]
                 key: None,
                 #[cfg(feature = "vera")]
-                listen: None,
+                dialable: None,
             },
         )),
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
             let recorded;
             let mut given = None;
-            let (connection, held, listen, devices) = match open {
-                Open::Fresh(connection) => (
-                    connection,
-                    None,
-                    match connection {
-                        VeraConnection::Shared { .. } => Some(embedded_vera::reserve_listen()?),
-                        VeraConnection::Solo => None,
-                    },
-                    &[][..],
-                ),
+            let (connection, held, listen, dialable, devices) = match open {
+                Open::Fresh(connection) => (connection, None, None, None, &[][..]),
                 Open::Paired(deployment, device) => {
                     given = Some(device);
                     (
                         &deployment.connection,
                         None,
                         deployment.listen,
+                        deployment.dialable,
                         &deployment.devices[..],
                     )
                 }
@@ -1173,6 +1182,7 @@ async fn apply(
                         &recorded.connection,
                         Some(recorded.keys),
                         recorded.listen,
+                        recorded.dialable,
                         &recorded.devices[..],
                     )
                 }
@@ -1268,6 +1278,7 @@ async fn apply(
                     node_dir: &node_dir(data),
                     root: &vera_dir(data),
                     listen,
+                    dialable,
                 },
                 account,
                 key,
@@ -1279,7 +1290,7 @@ async fn apply(
                 builder,
                 NewDevice {
                     key: new_device,
-                    listen,
+                    dialable,
                 },
             ))
         }

@@ -12,7 +12,7 @@ use acp::{DocumentPermission, Identity};
 use defra_node::{Node, QueryRequest};
 use gents_protocol::enrollment::EnrollmentRequestRecord;
 
-use super::super::embedded_vera::{load_held, reserve_listen};
+use super::super::embedded_vera::load_held;
 use super::super::{
     configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir, DevicePart,
     DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
@@ -23,7 +23,7 @@ use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::BackendProtectionError;
 use crate::local::store_key::StoreKey;
 use crate::test_support::shared_home::{
-    account_access, account_key, files_holding, node_identity, DeviceHome,
+    account_access, account_key, files_holding, free_listen, node_identity, DeviceHome,
 };
 
 /// A change to a home's record that its open must refuse.
@@ -172,7 +172,12 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     )
     .await?;
     let dial = active_home.listen()?;
-    let listen = reserve_listen()?;
+    assert_eq!(
+        Some(dial),
+        active.embedded_vera_consensus_addr(),
+        "a shared home keeps the address its node bound"
+    );
+    let listen = free_listen()?;
     let joining = request(joining_home.identity.did(), Some(listen));
 
     let (stranger, _) = account_key(directory.path(), "stranger.key").await?;
@@ -412,6 +417,62 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_home_listens_where_its_first_start_bound() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (account, _) = account_key(directory.path(), "account.key").await?;
+    let home = DeviceHome::new(
+        directory.path(),
+        "active",
+        37,
+        node_identity(directory.path(), "active.key").await?,
+    )
+    .await?;
+    home.create_active(&account).await?;
+    let listen = home.listen()?;
+    assert!(listen.ip().is_loopback() && listen.port() != 0, "{listen}");
+    let listed = recorded_devices(&home.data)?;
+    assert_eq!(
+        listed
+            .iter()
+            .map(|device| device.address)
+            .collect::<Vec<_>>(),
+        [listen],
+        "the home lists its device where its node bound"
+    );
+
+    let (node, _) = home.serve().await?;
+    assert_eq!(node.embedded_vera_consensus_addr(), Some(listen));
+    node.shutdown().await?;
+    drop(node);
+
+    let taken = std::net::TcpListener::bind(listen)?;
+    let refused = home
+        .serve()
+        .await
+        .err()
+        .expect("a home whose port another program holds does not open");
+    assert!(
+        matches!(
+            refused.downcast_ref::<BackendProtectionError>(),
+            Some(BackendProtectionError::DocumentAcp(
+                DocumentAcpError::ListenerTaken
+            ))
+        ),
+        "{refused:?}"
+    );
+    drop(taken);
+
+    let (node, _) = home.serve().await?;
+    assert_eq!(
+        node.embedded_vera_consensus_addr(),
+        Some(listen),
+        "a reopened home listens where it did"
+    );
+    node.shutdown().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -437,7 +498,7 @@ async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     .await?
     .expect("deployment");
     record(&home.data, &deployment)?;
-    let joining = request(home.identity.did(), Some(reserve_listen()?));
+    let joining = request(home.identity.did(), Some(free_listen()?));
     let node = Arc::new(node);
     let (account, _) = account_key(directory.path(), "account.key").await?;
     let refused = pair_device(

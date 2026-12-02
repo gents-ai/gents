@@ -1,4 +1,5 @@
 mod inventory;
+mod refusals;
 mod switching;
 
 use gents_lean_vocab::families::document_acp_choice_reopened as family;
@@ -40,6 +41,7 @@ fn deployment(consensus_key: &str) -> Deployment {
         connection: Default::default(),
         transport: None,
         listen: None,
+        dialable: None,
         devices: Vec::new(),
     }
 }

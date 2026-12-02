@@ -95,9 +95,8 @@ async fn active_home(
     .await??;
     let account = identity::Did::new(ACCOUNT)?;
     let own = DeviceKey::generate()?;
-    let listen = super::super::reserve_listen()?;
     let own_key = transport_key(&own);
-    let mut devices = vec![listed(&own, listen, DevicePart::Active)];
+    let mut devices = vec![listed(&own, loopback(8), DevicePart::Active)];
     for backup in backups {
         devices.push(listed(backup, loopback(9), DevicePart::Backup));
     }
@@ -106,7 +105,8 @@ async fn active_home(
         &Place {
             node_dir: &directory.join("vera/node"),
             root: &directory.join("vera"),
-            listen: Some(listen),
+            listen: None,
+            dialable: None,
         },
         Some(&account),
         &StoreKey::from_host(&[23; 32])?,
@@ -115,6 +115,7 @@ async fn active_home(
         &devices,
     )?;
     let active = builder.build().await?;
+    let listen = super::super::bound_listen(&active)?;
     let record = active
         .embedded_vera()
         .expect("the home runs its node")
