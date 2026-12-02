@@ -90,3 +90,17 @@ test('schema completion appears under its actual stage name',()=>{
  assert.match(table,/87\.5%/);
  assert.doesNotMatch(table,/<th>Initial<\/th>/);
 });
+
+test('run evidence uses frozen identities and preserves missing and zero settings',()=>{
+ const run=viewer();
+ run(`globalThis.selected=[{run:{run_id:'<first>',split:'held_out',source_commit:'abc123',source_dirty:true,definition:{definition_id:'suite',digest:'sha256:definition',comparability_version:2},seed_base:0,max_infra_retries:0},subjects:[{label:'<subject>',subject:{agent_slot:'engineer',pack_digest:'sha256:pack'}}],slots:[{case_id:'setup'},{case_id:'setup'},{case_id:'repair'}]},{run:{run_id:'older',definition:{definition_id:'older suite'}}}]`);
+ const table=run('evidenceTable(selected)');
+ assert.match(table,/&lt;first&gt;<br>held_out/);
+ assert.match(table,/abc123<\/code> \(modified\)/);
+ assert.match(table,/suite<br>Version 2<br><code>sha256:definition/);
+ assert.match(table,/setup, repair/);
+ assert.match(table,/&lt;subject&gt; · engineer/);
+ assert.match(table,/sha256:pack/);
+ assert.match(table,/Trials per case —<br>Seed base 0<br>Concurrency —<br>Infrastructure retries 0/);
+ assert.doesNotMatch(table,/<first>|<subject>|—<\/code> \(clean\)/);
+});
