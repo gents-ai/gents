@@ -752,7 +752,8 @@ async fn start(
     let (running, runs) = match sample {
         Ok(Ok(sample)) => sample,
         Ok(Err(serving)) => {
-            let server = ServerConfig::for_home(home.to_path_buf())?;
+            let server = ServerConfig::for_home(home.to_path_buf())
+                .unwrap_or_else(|_| ServerConfig::standard(home.to_path_buf()));
             return Ok(
                 repairs.report(RepairOutcome::Blocked(Blocker::ServiceServesAnotherHome {
                     home: home.to_path_buf(),

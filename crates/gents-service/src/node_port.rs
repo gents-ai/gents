@@ -56,11 +56,17 @@ pub fn candidate_ports(taken: u16) -> impl Iterator<Item = u16> {
 
 const CONNECT_WAIT: Duration = Duration::from_millis(150);
 
-/// The first listener that accepts a connection on `port` at `addr` or at
-/// either loopback address. Blocks; run it off the async workers.
+fn probe_addrs(addr: IpAddr) -> impl Iterator<Item = IpAddr> {
+    let loopback = (addr.is_loopback() || addr.is_unspecified())
+        .then_some([IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()]);
+    std::iter::once(addr).chain(loopback.into_iter().flatten())
+}
+
+/// The first listener that accepts a connection on `port` at `addr` (and at
+/// either loopback address when `addr` is loopback or unspecified). Blocks;
+/// run it off the async workers.
 pub fn listener_answering(addr: IpAddr, port: u16) -> Option<SocketAddr> {
-    [addr, Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
-        .into_iter()
+    probe_addrs(addr)
         .map(|ip| SocketAddr::new(ip, port))
         .find(|target| TcpStream::connect_timeout(target, CONNECT_WAIT).is_ok())
 }
@@ -201,6 +207,22 @@ mod tests {
                 !port_is_free(Ipv4Addr::LOCALHOST.into(), port),
                 "{wildcard}:{port}"
             );
+        }
+    }
+
+    #[test]
+    fn non_loopback_probe_does_not_check_loopback() {
+        let specific: IpAddr = Ipv4Addr::new(192, 0, 2, 10).into();
+        assert_eq!(probe_addrs(specific).collect::<Vec<_>>(), vec![specific]);
+        for addr in [
+            IpAddr::from(Ipv4Addr::LOCALHOST),
+            Ipv6Addr::LOCALHOST.into(),
+            Ipv4Addr::UNSPECIFIED.into(),
+            Ipv6Addr::UNSPECIFIED.into(),
+        ] {
+            let targets: Vec<_> = probe_addrs(addr).collect();
+            assert!(targets.contains(&Ipv4Addr::LOCALHOST.into()), "{addr}");
+            assert!(targets.contains(&Ipv6Addr::LOCALHOST.into()), "{addr}");
         }
     }
 }
