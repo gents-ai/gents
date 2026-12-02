@@ -46,12 +46,12 @@ def gateways : Conformance.Family String Bool where
 
 @[conformance_family]
 def defaults : Conformance.Family String Bool where
-  inputs := [ "config", "grep", "glob", "list_files",
+  inputs := [ "config", "grep", "glob",
     "db",
     "sessions", "goal", "mailbox", "memory",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
     "charts", "data_tables", "provider_limits",
-    "read", "write", "edit", "bash",
+    "list_files", "read", "write", "edit", "bash",
     "read_file", "write_file", "edit_file", "bash_unrestricted",
     "agent", "process", "script", "load_skill",
     "workflow", "context_budget", "p2p", "Charts", "DB",

@@ -63,15 +63,17 @@ def configurationValid (hidesOthers scriptSelected hidesGateway : Bool) : Bool :
 /-- The tools hidden by default once `script` can reach them.
 
 Decision (owner): hide platform, datastore, search, messaging, and pack tools
-by default once `script` is wired, leaving only the 8 core direct Turn-0 tools
-(`read`, `write`, `edit`, `bash`, `agent`, `process`, `script`, `load_skill`)
-on the provider's direct tool list. Hidden tools remain on the granted surface
-and are discovered and composed through `script`; an operator can hoist any of
-them directly by removing it from `hidden_tool_names`
-(`wiring_keeps_the_operator_choice`), and without `script` every granted tool
-is shown directly (`nothing_hidden_without_script`). -/
+by default once `script` is wired, leaving only the 9 core direct Turn-0 tools
+(`list_files`, `read`, `write`, `edit`, `bash`, `agent`, `process`, `script`,
+`load_skill`) on the provider's direct tool list. `list_files` stays direct
+alongside `read`/`write`/`edit` so agents still have workspace directory
+discovery on Turn 0 when shell execution (`bash`/`process`) is disabled. Hidden
+tools remain on the granted surface and are discovered and composed through
+`script`; an operator can hoist any of them directly by removing it from
+`hidden_tool_names` (`wiring_keeps_the_operator_choice`), and without `script`
+every granted tool is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
-  [ "config", "grep", "glob", "list_files",
+  [ "config", "grep", "glob",
     "db",
     "sessions", "goal", "mailbox", "memory",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
@@ -95,7 +97,7 @@ def listedAfterWiring
   scriptAfter && (listed || (defaultHidden && selectedAfter && !(selectedBefore && scriptBefore)))
 
 theorem defaults_are_not_gateways :
-    ([ "config", "grep", "glob", "list_files",
+    ([ "config", "grep", "glob",
        "db",
        "sessions", "goal", "mailbox", "memory",
        "web_search", "web_fetch", "web_crawl", "browser_exec",
