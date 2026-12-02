@@ -466,6 +466,7 @@ async fn dispatch_manual_intent_renders_with_args_and_materializes() {
         durable_fire_key: "manual-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
     let result = engine.dispatch(intent).await;
@@ -517,6 +518,7 @@ async fn dispatch_rejects_manual_intent_with_trigger_id() {
         durable_fire_key: "manual-invalid-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(move |r| {
             *capture.lock().unwrap() = Some(r);
         }),

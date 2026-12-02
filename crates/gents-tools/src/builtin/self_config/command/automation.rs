@@ -62,6 +62,14 @@ impl ConfigCommandTool {
             .tasks
             .read_runnable_task(&access, &self.node_did, task_id)
             .await?;
+        if task.task.command.is_some() {
+            return Err(
+                gents_protocol::operations::task::TaskOperationError::CommandTaskRequiresOperator(
+                    task.task.task_id,
+                )
+                .into(),
+            );
+        }
         self.execution.enter_mutation();
         let output = self
             .tasks

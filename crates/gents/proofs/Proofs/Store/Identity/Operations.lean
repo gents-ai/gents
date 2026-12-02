@@ -346,6 +346,7 @@ def networkProtocolResource : String → Option String
   | "AgentMemoryAliasGuard" => some "agent_memory"
   | "TriggerFire" => some "children"
   | "FireOutcome" => some "children"
+  | "CommandTaskRun" => some "command_task_runs"
   | _ => none
 
 /-- PeerRegistry visibility is an explicit wildcard relationship on each published

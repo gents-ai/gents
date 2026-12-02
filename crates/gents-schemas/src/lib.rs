@@ -154,6 +154,8 @@ pub const CALLBACK_RESULT_NAME: &str = "CallbackResult";
 pub const CALLBACK_RESULT: &str = include_str!("../schemas/agent/callback_result.graphql");
 pub const TASK_NAME: &str = "Task";
 pub const TASK: &str = include_str!("../schemas/agent/task.graphql");
+pub const COMMAND_TASK_RUN_NAME: &str = "CommandTaskRun";
+pub const COMMAND_TASK_RUN: &str = include_str!("../schemas/agent/command_task_run.graphql");
 pub const SCHEDULE_NAME: &str = "Schedule";
 pub const SCHEDULE: &str = include_str!("../schemas/agent/schedule.graphql");
 pub const EVENT_GROUP_STATE_NAME: &str = "EventGroupState";
@@ -311,6 +313,7 @@ pub const ALL: &[&str] = &[
     PROVIDER_CONTEXT_REDUCTION,
     PROJECTION_ACP_BINDING,
     TASK,
+    COMMAND_TASK_RUN,
     SCHEDULE,
     EVENT_GROUP_STATE,
     PEER_PAIRING_DESIRED,
@@ -410,6 +413,7 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     PROVIDER_CONTEXT_REDUCTION_NAME,
     PROJECTION_ACP_BINDING_NAME,
     TASK_NAME,
+    COMMAND_TASK_RUN_NAME,
     SCHEDULE_NAME,
     EVENT_GROUP_STATE_NAME,
     PEER_PAIRING_DESIRED_NAME,

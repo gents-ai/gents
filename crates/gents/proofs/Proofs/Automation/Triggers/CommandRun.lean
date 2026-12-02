@@ -62,4 +62,92 @@ theorem overlap_only_when_parallel (concurrency : ConcurrencyMode)
     (h : admit concurrency true = .start) : concurrency = .parallel := by
   cases concurrency <;> simp_all [admit]
 
+/-- Lifecycle state of a manual `CommandTaskRun` document. -/
+inductive ManualRunState where
+  | pending
+  | running
+  | succeeded
+  | failed
+  | timedOut
+  | interrupted
+  deriving DecidableEq, Repr
+
+/-- State of the `Task` named by a manual `CommandTaskRun` when the Node
+attempts to claim it. -/
+inductive ManualTaskState where
+  | missing
+  | disabled
+  | notCommand
+  | enabledCommand
+  deriving DecidableEq, Repr
+
+/-- What the Node runtime does when it observes a `CommandTaskRun` document. -/
+inductive ManualClaimDecision where
+  /-- Already claimed/terminal or not bound to this Node's own `Node` document. -/
+  | ignore
+  /-- Pending on this Node, but the named Task cannot run as a command Task. -/
+  | fail
+  /-- Pending on this Node with an enabled command Task: transition to `running`
+  and launch the command. -/
+  | claimAndRun
+  deriving DecidableEq, Repr
+
+/-- A Node claims and launches a `CommandTaskRun` only when it is `pending`,
+bound to this Node's physical `Node` document (`matchesLocalNode`), and names an
+enabled command Task. Non-pending runs are never re-claimed (preventing
+double-execution on restart), and foreign-Node runs are ignored. -/
+def manualClaimDecision (state : ManualRunState) (matchesLocalNode : Bool)
+    (task : ManualTaskState) : ManualClaimDecision :=
+  match state, matchesLocalNode, task with
+  | .pending, true, .enabledCommand => .claimAndRun
+  | .pending, true, _ => .fail
+  | _, _, _ => .ignore
+
+theorem only_pending_local_enabled_command_runs (state : ManualRunState)
+    (matchesLocalNode : Bool) (task : ManualTaskState)
+    (h : manualClaimDecision state matchesLocalNode task = .claimAndRun) :
+    state = .pending ∧ matchesLocalNode = true ∧ task = .enabledCommand := by
+  cases state <;> cases matchesLocalNode <;> cases task <;> simp_all [manualClaimDecision]
+
+theorem non_pending_never_reclaimed (state : ManualRunState) (matchesLocalNode : Bool)
+    (task : ManualTaskState) (h : state ≠ .pending) :
+    manualClaimDecision state matchesLocalNode task = .ignore := by
+  cases state <;> cases matchesLocalNode <;> cases task <;> simp_all [manualClaimDecision]
+
+theorem foreign_node_run_is_ignored (state : ManualRunState) (task : ManualTaskState) :
+    manualClaimDecision state false task = .ignore := by
+  cases state <;> cases task <;> rfl
+
+theorem unavailable_local_pending_fails_cleanly (task : ManualTaskState)
+    (h : task ≠ .enabledCommand) :
+    manualClaimDecision .pending true task = .fail := by
+  cases task <;> simp_all [manualClaimDecision]
+
+/-- What the Node runtime does at startup for an existing `CommandTaskRun` row:
+any `running` row bound to this Node's physical `Node` document belonged to a
+prior runtime incarnation — no active runtime instance owns it or can record its
+result anymore — so it transitions to `interrupted`; `pending`, terminal, and
+foreign-Node rows are untouched. -/
+inductive BootRecoveryDecision where
+  | ignore
+  | markInterrupted
+  deriving DecidableEq, Repr
+
+def bootRecoveryDecision (state : ManualRunState) (matchesLocalNode : Bool) :
+    BootRecoveryDecision :=
+  match state, matchesLocalNode with
+  | .running, true => .markInterrupted
+  | _, _ => .ignore
+
+theorem only_local_running_is_interrupted_on_boot (state : ManualRunState)
+    (matchesLocalNode : Bool)
+    (h : bootRecoveryDecision state matchesLocalNode = .markInterrupted) :
+    state = .running ∧ matchesLocalNode = true := by
+  cases state <;> cases matchesLocalNode <;> simp_all [bootRecoveryDecision]
+
+theorem pending_and_terminal_survive_boot (state : ManualRunState) (matchesLocalNode : Bool)
+    (h : state ≠ .running) :
+    bootRecoveryDecision state matchesLocalNode = .ignore := by
+  cases state <;> cases matchesLocalNode <;> simp_all [bootRecoveryDecision]
+
 end Triggers.CommandRun

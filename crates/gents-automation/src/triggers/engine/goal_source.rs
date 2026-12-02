@@ -810,6 +810,7 @@ impl GoalSource {
             ),
             pre_materialized_request_id: Some(child.request_id),
             event_source_generation: None,
+            manual_command_run: None,
             on_result: Box::new(move |result| match result {
                 FireResult::Fired { request_id }
                 | FireResult::Duplicate { request_id }

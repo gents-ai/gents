@@ -181,6 +181,11 @@ pub use plugin_source::{
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
 
+mod command_task_run;
+pub use command_task_run::{
+    ensure_single_updated_command_task_run, fail_manual_command_run, record_manual_command_run,
+};
+
 #[cfg(test)]
 pub use event_trigger::count_trigger_cursor_batch_queries;
 pub use event_trigger::{

@@ -32,6 +32,8 @@ pub struct TaskRunOutput {
     pub input: RequestInput,
     pub status: &'static str,
     pub duplicate: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_run: bool,
 }
 
 /// A Task loaded for firing, with its enabled agent verified.

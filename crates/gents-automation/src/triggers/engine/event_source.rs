@@ -1318,6 +1318,7 @@ impl EventSource {
             event_source_generation: Some(
                 gents_documents::automation::resolved_event_admission_generation(trigger),
             ),
+            manual_command_run: None,
             on_result: Box::new(move |result| {
                 if matches!(
                     result,
@@ -2006,6 +2007,7 @@ impl EventSource {
                 event_source_generation: Some(
                     gents_documents::automation::resolved_event_admission_generation(&trigger),
                 ),
+                manual_command_run: None,
                 on_result: Box::new(move |result| {
                     EventSource::spawn_runtime_field_write(
                         node_for_callback,

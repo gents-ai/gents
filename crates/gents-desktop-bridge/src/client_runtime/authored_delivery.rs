@@ -157,6 +157,7 @@ impl ClientRuntime {
                     session_id: receipt.session_id,
                     node_did: receipt.node_did,
                     agent_did: receipt.agent_did,
+                    command_run: false,
                 };
                 self.stores
                     .ensure(&record.node_did)
@@ -177,6 +178,7 @@ impl ClientRuntime {
                     session_id: input.session_id,
                     node_did: input.node_did,
                     agent_did: Some(receipt.agent_did),
+                    command_run: false,
                 })
             }
         }

@@ -30,14 +30,29 @@ pub(crate) async fn config_task_run(args: ConfigTaskRunArgs) -> Result<()> {
     if args.wait {
         let graphql =
             resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
-        let response = wait_for_request(
-            &gents_store::config_client::ConfigAccess::Graphql(graphql),
-            request_ref(&output.node_did, &output.request_id),
-            args.timeout_secs,
-            args.poll_secs,
-            || async { Ok(false) },
-        )
-        .await?;
+        let access = gents_store::config_client::ConfigAccess::Graphql(graphql);
+        let response = if output.command_run {
+            let record = gents_automation::operations::task::wait_command_run(
+                &access,
+                &output.node_did,
+                &output.request_id,
+                args.timeout_secs,
+                args.poll_secs,
+            )
+            .await
+            .map_err(failure)?;
+            serde_json::to_value(record)?
+        } else {
+            let response = wait_for_request(
+                &access,
+                request_ref(&output.node_did, &output.request_id),
+                args.timeout_secs,
+                args.poll_secs,
+                || async { Ok(false) },
+            )
+            .await?;
+            serde_json::to_value(response)?
+        };
         if let Some(object) = value.as_object_mut() {
             object.insert(
                 "wait".to_string(),

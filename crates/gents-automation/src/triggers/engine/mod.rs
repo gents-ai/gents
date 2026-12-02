@@ -13,6 +13,7 @@ pub mod durable;
 pub(crate) mod event_delivery;
 pub mod event_source;
 pub mod goal_source;
+pub mod manual_command_source;
 pub mod production_materializer;
 pub mod schedule_source;
 
@@ -110,6 +111,7 @@ pub struct FireIntent {
     pub durable_fire_key: String,
     pub pre_materialized_request_id: Option<String>,
     pub event_source_generation: Option<serde_json::Value>,
+    pub manual_command_run: Option<command::ManualCommandRunTarget>,
     pub on_result: Box<dyn FnOnce(FireResult) + Send>,
 }
 

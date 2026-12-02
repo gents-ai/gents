@@ -688,6 +688,20 @@ impl CommandHost for SpyCommandHost {
         Box::pin(async { Ok(()) })
     }
 
+    fn record_manual_run<'a>(
+        &'a self,
+        _node_did: &'a str,
+        run_doc_id: &'a str,
+        run: &'a CommandRun,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push((run_doc_id.to_owned(), run.clone()));
+        self.changed.notify_waiters();
+        Box::pin(async { Ok(()) })
+    }
+
     fn stop_for_budget<'a>(
         &'a self,
         _node_did: &'a str,

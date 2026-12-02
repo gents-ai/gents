@@ -419,3 +419,18 @@ resources:
         expr: parent->update
       - name: delete
         expr: parent->delete
+  - name: command_task_runs
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: runtime_writer
+        types: [actor]
+    permissions:
+      - name: read
+        expr: runtime_writer + parent->update
+      - name: update
+        expr: runtime_writer
+      - name: delete
+        expr: parent->delete
+    collection:
+      create: parent->update

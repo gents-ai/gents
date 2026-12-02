@@ -77,6 +77,25 @@ session permissions those confer through `parent`
 manages it. Decision: its only subject is the userset of a Node's
 administrators (`agent_manager_admits_no_actor`).
 
+`command_task_runs` holds one manual request to run a command Task on its Node
+(gents#3954). Decision: its parent is the Node, bound through an `@immutable`
+relation field (`@policy(relation: "parent")`), and its create gate is
+`parent->update`, so only the Node's owner or a Node administrator can ask the
+Node to execute host code — an ordinary Agent, `runtime_reader`, `agent_manager`
+or stranger is refused natively by document ACP. In the creating transaction the
+requester grants `runtime_writer` to the hosting Node's DID so the runtime can
+update execution state and outcome (`running`, `succeeded`, `failed`,
+`timed_out`, `interrupted`, `exit_code`, `output_tail`, `started_at`,
+`finished_at`) even without `bypass-dac`. Read flows from `runtime_writer` and
+`parent->update` (Node owner and administrators, not `runtime_reader`), so
+read-only clients cannot inspect host command output; update is limited to
+`runtime_writer` plus the requester's native DefraDB creator ownership (same
+native-owner premise as `delivered_requests`; non-creator administrators,
+`runtime_reader`, ordinary Agents and strangers cannot update); delete flows
+from `parent->delete`. No other resource names `command_task_runs` as a parent
+or relation type, so holding any permission on it reaches nothing else
+(`command_task_runs_reach_nothing`).
+
 `default_agent_selections` holds a Node's default Agent selection, one document
 per Node (`SelfConfig.initDefaultSelection`). Its update is its parent Node's
 `manage_agents`, so choosing the default is authorized by document ACP itself;
@@ -307,7 +326,13 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["sessions"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
         permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] } ]
+        permission "delete" [] [("parent", "delete")]] }
+  , { name := "command_task_runs"
+      relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
+      permissions := [permission "read" ["runtime_writer"] [("parent", "update")],
+        permission "update" ["runtime_writer"] [],
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "update") } ]
 
 def transportV2Policy : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "nodes" then
@@ -662,6 +687,56 @@ theorem the_working_agent_reads_but_cannot_change_its_goal_policy :
      gatedCreateAllowed policy goalPolicyFixture "user" "goal_policies" "agents" "worker",
      allowed 5 goalPolicyFixture "stranger" "goal_policies" "policy" "read"] =
     [true, false, false, false, true, true, false] := by native_decide
+
+/-- A manual command-Task run (`command_task_runs`): created by Node
+administration (`parent->update`) with `runtime_writer` granted to the hosting
+Node runtime so the runtime records execution state and outcome. Ordinary Agents,
+`runtime_reader`s and strangers can neither create nor read nor update it. -/
+def commandTaskRunFixture : State :=
+  { objects := [⟨"nodes", "node", "user"⟩, ⟨"agents", "worker", "user"⟩,
+      ⟨"command_task_runs", "run", "user"⟩],
+    relations := [⟨"nodes", "node", "administrator", .actor "admin"⟩,
+      ⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
+      ⟨"nodes", "node", "runtime_reader", .actor "readonly_client"⟩,
+      ⟨"agents", "worker", "parent", .object "nodes" "node"⟩,
+      ⟨"agents", "worker", "executor", .actor "worker"⟩,
+      ⟨"command_task_runs", "run", "parent", .object "nodes" "node"⟩,
+      ⟨"command_task_runs", "run", "runtime_writer", .actor "runtime"⟩],
+    enrolled := [] }
+
+theorem only_node_administration_creates_and_runtime_updates_command_task_run :
+    [gatedCreateAllowed policy commandTaskRunFixture "user" "command_task_runs" "nodes" "node",
+     gatedCreateAllowed policy commandTaskRunFixture "admin" "command_task_runs" "nodes" "node",
+     gatedCreateAllowed policy commandTaskRunFixture "worker" "command_task_runs" "nodes" "node",
+     gatedCreateAllowed policy commandTaskRunFixture "readonly_client" "command_task_runs" "nodes" "node",
+     gatedCreateAllowed policy commandTaskRunFixture "stranger" "command_task_runs" "nodes" "node",
+     allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "delete",
+     allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "delete",
+     allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "delete",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "delete",
+     allowed 5 commandTaskRunFixture "worker" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "worker" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "stranger" "command_task_runs" "run" "read"] =
+    [true, true, false, false, false,
+     true, true, true,
+     true, false, true,
+     true, true, false,
+     false, false, false,
+     false, false, false] := by native_decide
+
+theorem command_task_runs_reach_nothing :
+    policy.all (fun resource => resource.relations.all (fun relation =>
+      relation.types.all (fun type =>
+        !(type == "command_task_runs" || type.startsWith "command_task_runs->")))) = true := by
+  native_decide
 
 /-- An Agent-created Agent is owned by the creating Agent. The Node parent
 separately gives its user owner inherited control; an ungranted sibling has no

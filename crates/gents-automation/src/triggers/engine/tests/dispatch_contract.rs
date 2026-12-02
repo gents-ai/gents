@@ -64,6 +64,7 @@ pub(super) async fn trigger_engine_dispatch_matches_lean_generated_contract_case
             durable_fire_key: "contract-fire".to_string(),
             pre_materialized_request_id: None,
             event_source_generation: None,
+            manual_command_run: None,
             on_result: Box::new(|_| {}),
         };
 

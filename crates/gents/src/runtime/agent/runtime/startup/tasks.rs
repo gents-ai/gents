@@ -162,6 +162,7 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
     let trigger_engine_schedule_snapshot_rx = active_snapshot_rx.clone();
     let trigger_engine_event_snapshot_rx = active_snapshot_rx.clone();
     let trigger_engine_goal_snapshot_rx = active_snapshot_rx.clone();
+    let trigger_engine_manual_snapshot_rx = active_snapshot_rx.clone();
     let trigger_engine_materializer_snapshot_rx = active_snapshot_rx.clone();
     let trigger_engine_cancel = cancel.child_token();
     let trigger_engine_startup_barrier = startup_barrier.clone();
@@ -193,6 +194,18 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "workspace binding recovery sweep failed"),
         }
+        match gents_automation::triggers::engine::manual_command_source::recover_orphaned_command_task_runs(
+            &trigger_engine_node,
+            &trigger_engine_node_did,
+        )
+        .await
+        {
+            Ok(recovered) if recovered > 0 => {
+                tracing::info!(recovered, "interrupted orphaned CommandTaskRun rows on boot")
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "CommandTaskRun boot recovery sweep failed"),
+        }
         let schedule_source: Box<dyn gents_automation::triggers::engine::TriggerSource> = Box::new(
             gents_automation::triggers::engine::schedule_source::ScheduleSource::new(
                 trigger_engine_schedule_snapshot_rx,
@@ -216,8 +229,20 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
             )
             .with_runtime_status(trigger_engine_runtime_status),
         );
-        let sources: Vec<Box<dyn gents_automation::triggers::engine::TriggerSource>> =
-            vec![schedule_source, event_source, goal_source];
+        let manual_command_source: Box<dyn gents_automation::triggers::engine::TriggerSource> =
+            Box::new(
+                gents_automation::triggers::engine::manual_command_source::ManualCommandSource::new(
+                    trigger_engine_manual_snapshot_rx,
+                    trigger_engine_node.clone(),
+                    trigger_engine_cancel.clone(),
+                ),
+            );
+        let sources: Vec<Box<dyn gents_automation::triggers::engine::TriggerSource>> = vec![
+            schedule_source,
+            event_source,
+            goal_source,
+            manual_command_source,
+        ];
         gents_automation::triggers::engine::run_trigger_engine(
             trigger_engine_node,
             trigger_engine_materializer_snapshot_rx,

@@ -72,6 +72,46 @@ pub async fn save_schedule_config(
     core.save_schedule(&request.document).await
 }
 
+async fn submitted_task_run_result(
+    core: &ClientRuntime,
+    submitted: gents::client_operations::SubmittedRequest,
+    label: &str,
+) -> Result<TaskRunResult> {
+    if submitted.command_run {
+        let access = core.operator_access(&submitted.node_did)?;
+        let record = gents_automation::operations::task::load_command_run(
+            &access,
+            &submitted.node_did,
+            &submitted.request_id,
+        )
+        .await?
+        .ok_or_else(|| anyhow!("{label} command run {} was not found", submitted.request_id))?;
+        return Ok(TaskRunResult {
+            request_doc_id: record.doc_id,
+            request_id: record.run_id,
+            session_id: String::new(),
+            node_did: record.node_did,
+            agent_did: String::new(),
+            lifecycle_state: None,
+        });
+    }
+    let row =
+        load_agent_request_by_request_id(core, &submitted.node_did, &submitted.request_id).await?;
+    let request_doc_id = row
+        .doc_id
+        .clone()
+        .ok_or_else(|| anyhow!("{label} request has no _docID"))?;
+
+    Ok(TaskRunResult {
+        request_doc_id,
+        request_id: row.request_id,
+        session_id: row.session_id.unwrap_or_default(),
+        node_did: row.node_did.unwrap_or_default(),
+        agent_did: row.agent_did.unwrap_or_default(),
+        lifecycle_state: row.lifecycle_state,
+    })
+}
+
 pub async fn run_schedule_config(
     core: &ClientRuntime,
     request: ScheduleRunRequest,
@@ -83,21 +123,7 @@ pub async fn run_schedule_config(
     let submitted = core
         .fire_schedule_now_for_node(&schedule.node_did, &schedule_id)
         .await?;
-    let row =
-        load_agent_request_by_request_id(core, &submitted.node_did, &submitted.request_id).await?;
-    let request_doc_id = row
-        .doc_id
-        .clone()
-        .ok_or_else(|| anyhow!("manual schedule run request has no _docID"))?;
-
-    Ok(TaskRunResult {
-        request_doc_id,
-        request_id: row.request_id,
-        session_id: row.session_id.unwrap_or_default(),
-        node_did: row.node_did.unwrap_or_default(),
-        agent_did: row.agent_did.unwrap_or_default(),
-        lifecycle_state: row.lifecycle_state,
-    })
+    submitted_task_run_result(core, submitted, "manual schedule run").await
 }
 
 pub async fn save_trigger_config(core: &ClientRuntime, request: TriggerSaveRequest) -> Result<()> {
@@ -116,21 +142,7 @@ pub async fn run_task_config(
     let submitted = core
         .fire_task_now_for_node(&task.node_did, &task_id, args)
         .await?;
-    let row =
-        load_agent_request_by_request_id(core, &submitted.node_did, &submitted.request_id).await?;
-    let request_doc_id = row
-        .doc_id
-        .clone()
-        .ok_or_else(|| anyhow!("manual task run request has no _docID"))?;
-
-    Ok(TaskRunResult {
-        request_doc_id,
-        request_id: row.request_id,
-        session_id: row.session_id.unwrap_or_default(),
-        node_did: row.node_did.unwrap_or_default(),
-        agent_did: row.agent_did.unwrap_or_default(),
-        lifecycle_state: row.lifecycle_state,
-    })
+    submitted_task_run_result(core, submitted, "manual task run").await
 }
 
 pub async fn save_event_source_config(

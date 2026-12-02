@@ -1484,6 +1484,7 @@ async fn schedule_occurrence_dispatches_follow_the_lean_occurrence_model() {
                     durable_fire_key: key.clone(),
                     pre_materialized_request_id: None,
                     event_source_generation: None,
+                    manual_command_run: None,
                     on_result: Box::new(|_| {}),
                 })
                 .await;

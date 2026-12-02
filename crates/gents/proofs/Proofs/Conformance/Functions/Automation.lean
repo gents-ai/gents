@@ -29,7 +29,8 @@ deriving instance Lean.ToJson for Presence, RunDecision, Matches, ScheduleDecisi
 end Triggers.ManualRun
 
 namespace Triggers.CommandRun
-deriving instance Lean.ToJson for Admission
+deriving instance Lean.ToJson for Admission, ManualRunState, ManualTaskState, ManualClaimDecision,
+  BootRecoveryDecision
 end Triggers.CommandRun
 
 namespace RuntimeState
@@ -68,10 +69,13 @@ attribute [conformance_function]
   Mailbox.Operations.deleteDecision
   RuntimeState.configurationAdmission
   Triggers.ManualRun.runDecision
+  Triggers.ManualRun.commandOptionsAllowed
   Triggers.ManualRun.scheduleDecision
   Triggers.ManualRun.sessionTitle
   Triggers.CommandRun.admit
   Triggers.CommandRun.deliveryAllowed
+  Triggers.CommandRun.manualClaimDecision
+  Triggers.CommandRun.bootRecoveryDecision
   GoalAutomation.ReadinessGate.publishes
   GoalAutomation.Operations.startDecision
   GoalAutomation.Operations.setDecision

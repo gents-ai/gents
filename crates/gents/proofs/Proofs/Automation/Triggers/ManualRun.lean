@@ -18,27 +18,36 @@ inductive RunDecision where
   | taskDisabled
   | agentMissing
   | agentDisabled
-  /-- A command Task runs on the Node from its Trigger; a client's manual run
-  writes a request for an Agent to answer, and a command Task has none. -/
-  | commandTask
   deriving DecidableEq, Repr
 
-/-- A Task runs only when it and the Agent that answers it are enabled. The
-Task is judged first, so a refusal names the document the caller chose; an
-enabled command Task is refused before any Agent is looked for. -/
+/-- A Task runs when it is enabled, and if it is an agent Task its Agent is
+enabled too. The Task is judged first, so a refusal names the document the
+caller chose; an enabled command Task runs on the Node without an Agent. -/
 def runDecision (task agent : Presence) (command : Bool) : RunDecision :=
   match task, command, agent with
   | .missing, _, _ => .taskMissing
   | .disabled, _, _ => .taskDisabled
-  | .enabled, true, _ => .commandTask
+  | .enabled, true, _ => .run
   | .enabled, false, .missing => .agentMissing
   | .enabled, false, .disabled => .agentDisabled
   | .enabled, false, .enabled => .run
 
-theorem run_requires_both_enabled (task agent : Presence) (command : Bool)
+theorem run_requires_enabled_task_and_agent_when_not_command
+    (task agent : Presence) (command : Bool)
     (h : runDecision task agent command = .run) :
-    task = .enabled ∧ agent = .enabled ∧ command = false := by
+    task = .enabled ∧ (command = true ∨ agent = .enabled) := by
   cases task <;> cases agent <;> cases command <;> simp_all [runDecision]
+
+/-- A command Task runs a host command on the Node with no Agent, no session
+and no prompt template, so a manual run accepts neither session options nor
+template arguments. -/
+def commandOptionsAllowed (hasSession hasContinue hasArgs : Bool) : Bool :=
+  !hasSession && !hasContinue && !hasArgs
+
+theorem command_run_rejects_session_and_args (hasSession hasContinue hasArgs : Bool)
+    (h : commandOptionsAllowed hasSession hasContinue hasArgs = true) :
+    hasSession = false ∧ hasContinue = false ∧ hasArgs = false := by
+  cases hasSession <;> cases hasContinue <;> cases hasArgs <;> simp_all [commandOptionsAllowed]
 
 inductive Matches where
   | none
