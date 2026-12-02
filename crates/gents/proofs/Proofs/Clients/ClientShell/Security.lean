@@ -32,6 +32,16 @@ def openExternal (gesture : Bool) : Bool :=
 def pageWindowNavigate (withinPage gesture : Bool) : Bool :=
   withinPage || gesture
 
+/-- A desktop pack review may carry checked authority through another preview
+    of the same request only while the archive and the displayed authority
+    still match the review the person checked. -/
+def packReviewApproval (checked sameRequest sameAuthority : Bool) : Bool :=
+  checked && sameRequest && sameAuthority
+
+theorem changedPackAuthorityNeedsApproval (checked sameRequest : Bool) :
+    packReviewApproval checked sameRequest false = false := by
+  simp [packReviewApproval]
+
 theorem developmentRequiresChoice (manifest : Option Bool) :
     pluginEnabled true manifest none = false := by rfl
 
