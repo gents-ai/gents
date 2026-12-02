@@ -77,5 +77,12 @@ class CoverageReportTests(unittest.TestCase):
         )
 
 
+    def test_whole_binary_does_not_count_as_replacement_for_its_own_test(self):
+        inventory = Coverage({("owner.rs", 1, 1, 1, 9)}, {("owner.rs", 1)})
+        runs = [Run("owner/integration", None, 1, inventory),
+                Run("owner/integration", "expensive", 2, inventory)]
+        self.assertEqual(report(inventory, runs)["candidates"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
