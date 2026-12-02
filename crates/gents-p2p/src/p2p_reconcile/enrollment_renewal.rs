@@ -118,6 +118,7 @@ mod tests {
             candidate_did: "did:key:member".into(),
             candidate_peer: "member-peer".into(),
             candidate_name: None,
+            candidate_sealing_key: None,
             candidate_ticket: "member-ticket".into(),
             owner_node_did: "did:key:admin".into(),
             profile: "client".into(),

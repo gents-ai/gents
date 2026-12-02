@@ -129,7 +129,7 @@ pub async fn request_renewal_offer(
     Ok(intent)
 }
 
-const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
+const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
 
 /// Author (or reuse) this node's request for `offer_token` and deliver it to
 /// the offering server, whose operator then decides it.
@@ -137,6 +137,20 @@ pub async fn request_enrollment(
     node: &Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
     offer_token: &str,
+) -> Result<EnrollmentRequestRecord> {
+    request_enrollment_sealed_to(node, identity, offer_token, None).await
+}
+
+/// [`request_enrollment`] naming `sealing_key`, the public half of a
+/// one-time X25519 key in lowercase hexadecimal, so an approval can seal
+/// what this node receives to it. A request this node already made for the
+/// offer under another key, or none, cannot receive it: that is refused,
+/// and the device asks for a new invitation.
+pub async fn request_enrollment_sealed_to(
+    node: &Arc<EmbeddedNode>,
+    identity: &dyn NodeIdentity,
+    offer_token: &str,
+    sealing_key: Option<String>,
 ) -> Result<EnrollmentRequestRecord> {
     let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
@@ -154,14 +168,22 @@ pub async fn request_enrollment(
     )
     .await?
     {
-        Some(existing) => existing,
+        Some(existing) => {
+            anyhow::ensure!(
+                sealing_key.is_none() || existing.0.candidate_sealing_key == sealing_key,
+                "this invitation was already answered under another sealing key; ask for a new invitation"
+            );
+            existing
+        }
         None => {
-            let request = sign_enrollment_request(
+            let request = sign_enrollment_request_sealed_to(
                 identity,
                 &offer,
                 offer_token,
                 candidate_peer,
                 candidate_ticket,
+                None,
+                sealing_key,
             )
             .await?;
             let document_id = match write_enrollment_request(node, &request).await {
@@ -344,6 +366,30 @@ pub async fn sign_enrollment_request_with_name(
     candidate_ticket: String,
     candidate_name: Option<String>,
 ) -> Result<EnrollmentRequestRecord> {
+    sign_enrollment_request_sealed_to(
+        identity,
+        offer,
+        offer_token,
+        candidate_peer,
+        candidate_ticket,
+        candidate_name,
+        None,
+    )
+    .await
+}
+
+/// Sign a request that names `sealing_key`, the public half of a one-time
+/// X25519 key in lowercase hexadecimal, under which an approval may seal
+/// what the candidate receives.
+pub async fn sign_enrollment_request_sealed_to(
+    identity: &dyn NodeIdentity,
+    offer: &EnrollmentOfferRecord,
+    offer_token: &str,
+    candidate_peer: String,
+    candidate_ticket: String,
+    candidate_name: Option<String>,
+    sealing_key: Option<String>,
+) -> Result<EnrollmentRequestRecord> {
     let client_nonce = Uuid::new_v4().simple().to_string();
     let request_id = format!(
         "enroll-{}",
@@ -370,6 +416,7 @@ pub async fn sign_enrollment_request_with_name(
         candidate_did: identity.did().to_string(),
         candidate_peer,
         candidate_name,
+        candidate_sealing_key: sealing_key,
         candidate_ticket,
         owner_node_did: offer.owner_node_did.clone(),
         profile: offer.profile.clone(),
@@ -739,6 +786,11 @@ fn enrollment_request_input_for_publisher(
         .as_deref()
         .map(|name| format!("\"{}\"", field(name)))
         .unwrap_or_else(|| "null".to_owned());
+    let candidate_sealing_key = request
+        .candidate_sealing_key
+        .as_deref()
+        .map(|key| format!("\"{}\"", field(key)))
+        .unwrap_or_else(|| "null".to_owned());
     format!(
         r#"{{
             {publisher} {initial_reader}
@@ -754,6 +806,7 @@ fn enrollment_request_input_for_publisher(
             candidate_did: "{}",
             candidate_peer: "{}",
             candidate_name: {},
+            candidate_sealing_key: {},
             candidate_ticket: "{}",
             owner_node_did: "{}",
             profile: "{}",
@@ -774,6 +827,7 @@ fn enrollment_request_input_for_publisher(
         field(&request.candidate_did),
         field(&request.candidate_peer),
         candidate_name,
+        candidate_sealing_key,
         field(&request.candidate_ticket),
         field(&request.owner_node_did),
         field(&request.profile),

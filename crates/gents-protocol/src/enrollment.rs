@@ -51,7 +51,10 @@ pub use operator::{
     EnrollmentOperatorQueryCommand,
 };
 pub use renewal_intent::{RenewalIntent, RenewalOfferResponse, RENEWAL_INTENT_VALIDITY_SECONDS};
-pub use request::{candidate_name_fields, EnrollmentRequestRecord};
+pub use request::{
+    candidate_name_fields, candidate_sealing_key_fields, decode_sealing_key,
+    EnrollmentRequestRecord, SEALING_KEY_BYTES,
+};
 pub use revision::{derive_revision_id, AuthorizationRevisionKind, AuthorizationRevisionRecord};
 pub use route_receipt::{
     derive_route_receipt_id, EnrollmentRouteReceiptDirection, EnrollmentRouteReceiptRecord,

@@ -34,6 +34,8 @@ pub enum EnrollmentError {
     OfferFieldTooLarge { name: &'static str },
     #[error("invalid enrollment request signature length")]
     RequestSignatureLength,
+    #[error("request sealing key is not a hexadecimal X25519 public key")]
+    RequestSealingKeyMalformed,
     #[error("request issuance is outside the signed offer window")]
     RequestOutsideOfferWindow,
     #[error("unsupported operator decision command version {version}")]
