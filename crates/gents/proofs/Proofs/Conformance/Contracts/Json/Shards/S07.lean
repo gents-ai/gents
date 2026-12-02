@@ -5,6 +5,7 @@ import Proofs.Conformance.ClientDelegation
 import Proofs.Conformance.Contracts.Json.FileInventoryClosure
 import Proofs.Conformance.Contracts.Json.Goal
 import Proofs.Conformance.Contracts.Json.RenderedCapture
+import Proofs.Conformance.DeviceAccessCases
 import Proofs.Conformance.GoalResetAccount
 import Proofs.Conformance.Identity.EnrollmentGrantTraces
 import Proofs.Conformance.Identity.OptimizationPromotion

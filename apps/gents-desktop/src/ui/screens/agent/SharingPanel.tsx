@@ -1,19 +1,33 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ClientAccessRequestView } from "@source-inc/gents-desktop-client";
+import { Button } from "@gents/ui/components/button";
 import { FieldRow, FieldRows } from "@gents/ui/components/field";
 import { Skeleton } from "@gents/ui/components/skeleton";
-import type { SharingState } from "../../../hooks/sharing";
 import type { NodeView } from "../../../hooks/fleetStore";
-import { useSharing } from "@/hooks/useSharing";
-import { historyNote } from "../sharing/History";
-import { RequestsStrip } from "../sharing/Requests";
-import { missingText, SharingTabs } from "../sharing/SharingTabs";
+import {
+  approvalOf,
+  denialOf,
+  devicesOf,
+  pastStateOf,
+  revocationOf,
+  type DeviceAccess,
+  type DeviceDecision,
+} from "../../../hooks/deviceAccess";
+import { useApp } from "@/app/AppContext";
+import { useThisAppDid } from "@/hooks/useClient";
+import { useFlag } from "@/preferences";
+import { JoinRequests } from "../sharing/JoinRequests";
+import {
+  CopyButton,
+  errorMessage,
+  ItemRow,
+  ListGroup,
+  shortDid,
+} from "../sharing/parts";
 
-/** Who may use the node: requests waiting for a decision at the top, then
-    who has access and what was decided, one at a time. The desktop decides
-    for the node it runs; what the node's runtime doesn't offer yet is named
-    in one line rather than shown empty. */
 export function SharingPanel({ deployment }: { deployment: NodeView }) {
   const name = deployment.node.displayName ?? deployment.label;
-  const view = useSharing(deployment.nodeDid);
+  const joinRequests = useFlag("sharing");
   return (
     <div data-testid="sharing-panel">
       <header className="mb-6">
@@ -22,86 +36,273 @@ export function SharingPanel({ deployment }: { deployment: NodeView }) {
           Who can use {name}, and how they got in.
         </p>
       </header>
-      {view.status === "loading" ? (
-        <SharingLoading />
-      ) : view.status === "error" ? (
-        <p role="alert" className="text-sm break-words text-destructive">
-          Couldn't read who may use {name}: {view.message}
-        </p>
-      ) : view.status === "unavailable" ? (
-        <Quiet>
-          {`Sharing isn't available for ${name} from this desktop. Requests to join are decided on the node they ask for.`}
-        </Quiet>
+      {deployment.operatorAccess ? (
+        <Devices key={deployment.nodeDid} nodeDid={deployment.nodeDid} name={name} />
       ) : (
-        <Shared nodeDid={deployment.nodeDid} name={name} state={view.state} />
+        <p className="mb-8 text-xs text-muted-foreground">
+          {`Only an app that administers ${name} can see which devices have access.`}
+        </p>
       )}
+      {joinRequests && <JoinRequests deployment={deployment} />}
     </div>
   );
 }
 
-function Shared({
-  nodeDid,
-  name,
-  state,
-}: {
-  nodeDid: string;
-  name: string;
-  state: SharingState;
-}) {
-  const { available, requests, members, history, historyLimits } = state;
-  const missing = missingText(available, name);
-  const note = missing && <Quiet>{missing}</Quiet>;
-  const historyLeftOut = historyNote(historyLimits);
-  const nothing =
-    requests.length + members.length + history.length === 0 && historyLeftOut === null;
+type Decide = (decisions: DeviceDecision[]) => Promise<void>;
+
+export const DEVICE_ACCESS_REFRESH_MS = 15_000;
+
+function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
+  const { actions } = useApp();
+  const [rows, setRows] = useState<ClientAccessRequestView[] | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const load = useCallback(async () => {
+    try {
+      const next = await actions.listRuntimeAccess(nodeDid);
+      if (!live.current) return;
+      setRows(next);
+      setReadError(null);
+    } catch (cause) {
+      if (live.current) setReadError(errorMessage(cause));
+    }
+  }, [actions, nodeDid]);
+  /* the node announces no new requests, so an open page reads them again
+     this often, as requests to join do */
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => void load(), DEVICE_ACCESS_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  /* read again even when a decision fails part way, and only then settle, so
+     the rows show what the node now holds before anything can be decided again */
+  const decide: Decide = async (decisions) => {
+    try {
+      for (const { requestId, decision } of decisions)
+        await actions.decideRuntimeAccess({ nodeDid, requestId, decision });
+    } finally {
+      await load();
+    }
+  };
+
+  const refresh = (
+    <Button variant="quiet" size="sm" onClick={() => void load()}>
+      Refresh
+    </Button>
+  );
+  const failed = readError && (
+    <p role="alert" className="mb-4 text-sm break-words text-destructive">
+      {`Couldn't read which devices may use ${name}: ${readError}`}
+    </p>
+  );
+  if (rows === null)
+    return readError ? (
+      <div className="mb-8 flex flex-wrap items-center gap-2">
+        {failed}
+        {refresh}
+      </div>
+    ) : (
+      <DevicesLoading />
+    );
+  const { waiting, admitted, past } = devicesOf(rows);
   return (
     <>
-      <RequestsStrip nodeDid={nodeDid} nodeName={name} requests={requests} />
-      {nothing ? (
-        <>
-          <Nothing
-            line={
-              available.members
-                ? "Nothing is shared yet."
-                : `Nobody is waiting to join ${name}.`
-            }
-          />
-          {note && <div className="mt-3">{note}</div>}
-        </>
-      ) : (
-        <SharingTabs
-          nodeDid={nodeDid}
-          name={name}
-          available={available}
-          members={members}
-          history={history}
-          historyLeftOut={historyLeftOut}
-          note={note}
-        />
+      {failed}
+      {waiting.length > 0 && (
+        <ListGroup title="Devices waiting" action={refresh}>
+          {waiting.map((device) => (
+            <WaitingRow key={device.clientDid} device={device} decide={decide} />
+          ))}
+        </ListGroup>
+      )}
+      <ListGroup
+        title="Devices with access"
+        action={waiting.length > 0 ? undefined : refresh}
+        note={
+          admitted.length === 0 ? `No device has access to ${name} yet.` : undefined
+        }
+      >
+        {admitted.map((device) => (
+          <AdmittedRow key={device.clientDid} device={device} decide={decide} />
+        ))}
+      </ListGroup>
+      {past.length > 0 && (
+        <ListGroup title="Past devices" label="Devices denied or revoked">
+          {past.map((device) => (
+            <ItemRow
+              key={device.clientDid}
+              label={`${device.clientDid}: ${pastStateOf(device)}`}
+              title={<Device did={device.clientDid} />}
+              description={<span>{pastStateOf(device)}</span>}
+            />
+          ))}
+        </ListGroup>
       )}
     </>
   );
 }
 
-/* the one empty state */
-function Nothing({ line }: { line: string }) {
+function Device({ did }: { did: string }) {
+  const thisApp = useThisAppDid() === did;
   return (
-    <div
-      data-testid="sharing-empty"
-      className="grid justify-items-center gap-3 rounded-2xl border border-border/60 bg-raised px-4 py-10 text-center"
-    >
-      <p className="text-sm text-muted-foreground">{line}</p>
-    </div>
+    <span className="flex min-w-0 items-center gap-1">
+      {thisApp && <span className="text-sm font-medium">This app</span>}
+      <span
+        className={
+          thisApp
+            ? "truncate font-mono text-xs text-muted-foreground"
+            : "truncate font-mono text-sm"
+        }
+        title={did}
+      >
+        {shortDid(did)}
+      </span>
+      <CopyButton text={did} label={`Copy ${did}`} title="Copy DID" />
+    </span>
   );
 }
 
-function Quiet({ children }: { children: string }) {
-  return <p className="text-xs text-muted-foreground">{children}</p>;
+function asked(device: DeviceAccess) {
+  const n = device.requests.length;
+  return n > 1 ? <span>{`asked ${n} times`}</span> : null;
 }
 
-function SharingLoading() {
+function useDecision(decide: Decide) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (decisions: DeviceDecision[]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await decide(decisions);
+      return true;
+    } catch (cause) {
+      setError(errorMessage(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
+
+function WaitingRow({ device, decide }: { device: DeviceAccess; decide: Decide }) {
+  const { busy, error, run } = useDecision(decide);
   return (
-    <FieldRows aria-label="Loading sharing" aria-busy="true" className="mb-8">
+    <ItemRow
+      label={`Request from ${device.clientDid}`}
+      title={<Device did={device.clientDid} />}
+      description={
+        <>
+          <span>waiting</span>
+          {asked(device)}
+        </>
+      }
+      actions={
+        <>
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => void run(approvalOf(device))}
+          >
+            Approve
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void run(denialOf(device))}
+          >
+            Deny
+          </Button>
+        </>
+      }
+      error={error}
+    />
+  );
+}
+
+function AdmittedRow({ device, decide }: { device: DeviceAccess; decide: Decide }) {
+  const thisAppDid = useThisAppDid();
+  const thisApp = thisAppDid === device.clientDid;
+  /* this app's own access is never offered for revoking, which would cut the
+     app off; until the app knows its DID, no row is */
+  const revocable = thisAppDid !== null && !thisApp;
+  const [asking, setAsking] = useState(false);
+  const { busy, error, run } = useDecision(decide);
+  const approvals = device.requests.filter((row) => row.state === "approved").length;
+  return (
+    <ItemRow
+      label={`${thisApp ? "This app" : device.clientDid}: has access`}
+      title={<Device did={device.clientDid} />}
+      description={
+        <>
+          <span>has access</span>
+          {asked(device)}
+        </>
+      }
+      actions={
+        revocable ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || asking}
+            onClick={() => setAsking(true)}
+          >
+            Revoke
+          </Button>
+        ) : undefined
+      }
+      below={
+        asking && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="flex-1 text-sm">
+              {approvals > 1
+                ? `Revoke this device's access? It was approved ${approvals} times; all of them end.`
+                : "Revoke this device's access?"}
+            </p>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void run(revocationOf(device)).then((done) => {
+                  if (done) setAsking(false);
+                })
+              }
+            >
+              Revoke access
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setAsking(false)}
+            >
+              Keep
+            </Button>
+          </div>
+        )
+      }
+      error={error}
+    />
+  );
+}
+
+function DevicesLoading() {
+  return (
+    <FieldRows
+      aria-label="Loading which devices have access"
+      aria-busy="true"
+      className="mb-8"
+    >
       {[0, 1].map((i) => (
         <FieldRow key={i} className="flex-col items-stretch gap-1.5">
           <Skeleton className="h-3.5 w-48 max-w-full" />
