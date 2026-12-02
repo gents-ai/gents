@@ -740,11 +740,22 @@ function Enrollment({
   const label = target?.label ?? enrollment.nodeDid;
   /* while waiting, the node is tried again every few seconds rather than
      after the connection's own backoff, so an approval shows at once */
+  const inFlight = useRef(false);
   useEffect(() => {
     if (ready) return;
     const timer = window.setInterval(() => {
-      void reconnectNode?.(enrollment.nodeDid).catch(() => {});
-      void refreshSnapshot().catch(() => {});
+      if (inFlight.current) return;
+      inFlight.current = true;
+      void (async () => {
+        try {
+          await Promise.allSettled([
+            reconnectNode?.(enrollment.nodeDid),
+            refreshSnapshot(),
+          ]);
+        } finally {
+          inFlight.current = false;
+        }
+      })();
     }, ACCESS_RECHECK_MS);
     return () => window.clearInterval(timer);
   }, [ready, reconnectNode, refreshSnapshot, enrollment.nodeDid]);

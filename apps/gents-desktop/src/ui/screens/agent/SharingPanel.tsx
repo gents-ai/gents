@@ -48,7 +48,7 @@ export function SharingPanel({ deployment }: { deployment: NodeView }) {
   );
 }
 
-type Decide = (decisions: DeviceDecision[]) => Promise<void>;
+type Decide = (clientDid: string, decisions: DeviceDecision[]) => Promise<void>;
 
 export const DEVICE_ACCESS_REFRESH_MS = 15_000;
 
@@ -56,7 +56,12 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
   const { actions } = useApp();
   const [rows, setRows] = useState<ClientAccessRequestView[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{
+    clientDid: string;
+    message: string;
+  } | null>(null);
   const live = useRef(true);
+  const generation = useRef(0);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -64,13 +69,16 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
     };
   }, []);
   const load = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const next = await actions.listRuntimeAccess(nodeDid);
-      if (!live.current) return;
+      if (!live.current || generation.current !== request) return;
       setRows(next);
       setReadError(null);
     } catch (cause) {
-      if (live.current) setReadError(errorMessage(cause));
+      if (live.current && generation.current === request) {
+        setReadError(errorMessage(cause));
+      }
     }
   }, [actions, nodeDid]);
   /* the node announces no new requests, so an open page reads them again
@@ -83,17 +91,32 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
 
   /* read again even when a decision fails part way, and only then settle, so
      the rows show what the node now holds before anything can be decided again */
-  const decide: Decide = async (decisions) => {
+  const decide: Decide = async (clientDid, decisions) => {
+    setActionError(null);
     try {
       for (const { requestId, decision } of decisions)
         await actions.decideRuntimeAccess({ nodeDid, requestId, decision });
+    } catch (cause) {
+      if (live.current) {
+        setActionError({ clientDid, message: errorMessage(cause) });
+      }
+      throw cause;
     } finally {
       await load();
     }
   };
+  const clearActionError = (clientDid: string) =>
+    setActionError((current) => (current?.clientDid === clientDid ? null : current));
 
   const refresh = (
-    <Button variant="quiet" size="sm" onClick={() => void load()}>
+    <Button
+      variant="quiet"
+      size="sm"
+      onClick={() => {
+        setActionError(null);
+        void load();
+      }}
+    >
       Refresh
     </Button>
   );
@@ -112,13 +135,31 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
       <DevicesLoading />
     );
   const { waiting, admitted, past } = devicesOf(rows);
+  const errorFor = (clientDid: string) =>
+    actionError?.clientDid === clientDid ? actionError.message : null;
+  const errorShownInRow =
+    actionError !== null &&
+    [waiting, admitted, past].some((group) =>
+      group.some((device) => device.clientDid === actionError.clientDid),
+    );
+  const decisionFailed = actionError && !errorShownInRow && (
+    <p role="alert" className="mb-4 text-sm break-words text-destructive">
+      {actionError.message}
+    </p>
+  );
   return (
     <>
       {failed}
+      {decisionFailed}
       {waiting.length > 0 && (
         <ListGroup title="Devices waiting" action={refresh}>
           {waiting.map((device) => (
-            <WaitingRow key={device.clientDid} device={device} decide={decide} />
+            <WaitingRow
+              key={device.clientDid}
+              device={device}
+              decide={decide}
+              error={errorFor(device.clientDid)}
+            />
           ))}
         </ListGroup>
       )}
@@ -130,7 +171,13 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
         }
       >
         {admitted.map((device) => (
-          <AdmittedRow key={device.clientDid} device={device} decide={decide} />
+          <AdmittedRow
+            key={device.clientDid}
+            device={device}
+            decide={decide}
+            error={errorFor(device.clientDid)}
+            onClearError={() => clearActionError(device.clientDid)}
+          />
         ))}
       </ListGroup>
       {past.length > 0 && (
@@ -141,6 +188,7 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
               label={`${device.clientDid}: ${pastStateOf(device)}`}
               title={<Device did={device.clientDid} />}
               description={<span>{pastStateOf(device)}</span>}
+              error={errorFor(device.clientDid)}
             />
           ))}
         </ListGroup>
@@ -174,27 +222,32 @@ function asked(device: DeviceAccess) {
   return n > 1 ? <span>{`asked ${n} times`}</span> : null;
 }
 
-function useDecision(decide: Decide) {
+function useDecision(clientDid: string, decide: Decide) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const run = async (decisions: DeviceDecision[]) => {
     setBusy(true);
-    setError(null);
     try {
-      await decide(decisions);
+      await decide(clientDid, decisions);
       return true;
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch {
       return false;
     } finally {
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  return { busy, run };
 }
 
-function WaitingRow({ device, decide }: { device: DeviceAccess; decide: Decide }) {
-  const { busy, error, run } = useDecision(decide);
+function WaitingRow({
+  device,
+  decide,
+  error,
+}: {
+  device: DeviceAccess;
+  decide: Decide;
+  error: string | null;
+}) {
+  const { busy, run } = useDecision(device.clientDid, decide);
   return (
     <ItemRow
       label={`Request from ${device.clientDid}`}
@@ -229,14 +282,24 @@ function WaitingRow({ device, decide }: { device: DeviceAccess; decide: Decide }
   );
 }
 
-function AdmittedRow({ device, decide }: { device: DeviceAccess; decide: Decide }) {
+function AdmittedRow({
+  device,
+  decide,
+  error,
+  onClearError,
+}: {
+  device: DeviceAccess;
+  decide: Decide;
+  error: string | null;
+  onClearError: () => void;
+}) {
   const thisAppDid = useThisAppDid();
   const thisApp = thisAppDid === device.clientDid;
   /* this app's own access is never offered for revoking, which would cut the
      app off; until the app knows its DID, no row is */
   const revocable = thisAppDid !== null && !thisApp;
   const [asking, setAsking] = useState(false);
-  const { busy, error, run } = useDecision(decide);
+  const { busy, run } = useDecision(device.clientDid, decide);
   const approvals = device.requests.filter((row) => row.state === "approved").length;
   return (
     <ItemRow
@@ -284,7 +347,10 @@ function AdmittedRow({ device, decide }: { device: DeviceAccess; decide: Decide 
               variant="outline"
               size="sm"
               disabled={busy}
-              onClick={() => setAsking(false)}
+              onClick={() => {
+                setAsking(false);
+                onClearError();
+              }}
             >
               Keep
             </Button>
