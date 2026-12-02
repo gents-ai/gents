@@ -8,7 +8,7 @@ function viewer(search='') {
   const script=html.split('<script>')[1].split('</script>')[0].replace('refresh();setInterval(refresh,3000);','');
   const elements=new Map();
   const context=vm.createContext({URLSearchParams,Intl,Date,location:{search},document:{
-    getElementById(id){if(!elements.has(id))elements.set(id,{});return elements.get(id)},addEventListener(){}}});
+    getElementById(id){if(!elements.has(id))elements.set(id,{style:{}});return elements.get(id)},addEventListener(){}}});
   vm.runInContext(script,context);
   return (code)=>vm.runInContext(code,context);
 }
@@ -57,16 +57,16 @@ test('failure distribution counts affected trials and keeps execution failures s
 test('pending calls preserve reported token lower bounds without claiming exact totals',()=>{
  const run=viewer();
  run(`globalThis.slots=[{live:{input_tokens:100}},{live:{input_tokens:null,reported_input_tokens:50}},{live:{}}]`);
- assert.equal(run("tokenText(tokenReading(slots[0].live,'input_tokens'))"),'100');
- assert.equal(run("tokenText(tokenReading(slots[1].live,'input_tokens'))"),'≥50');
- assert.equal(run("tokenText(tokenReading(slots[2].live,'input_tokens'))"),'pending');
- assert.equal(run("tokenText(tokenSummary(slots,'input_tokens'))"),'≥150');
- assert.equal(run("tokenText(tokenMean(slots,'input_tokens'))"),'≥50');
+ assert.equal(run("readingText(tokenReading(slots[0].live,'input_tokens'))"),'100');
+ assert.equal(run("readingText(tokenReading(slots[1].live,'input_tokens'))"),'≥50');
+ assert.equal(run("readingText(tokenReading(slots[2].live,'input_tokens'))"),'pending');
+ assert.equal(run("readingText(tokenSummary(slots,'input_tokens'))"),'≥150');
+ assert.equal(run("readingText(tokenMean(slots,'input_tokens'))"),'≥50');
  assert.equal(run("tokenSummary(slots,'input_tokens').reporting"),2);
  assert.equal(run("tokenMean([],'input_tokens').value"),null);
  run('slots[1].live.input_tokens=60;slots[2].live.input_tokens=80');
- assert.equal(run("tokenText(tokenSummary(slots,'input_tokens'))"),'240');
- assert.equal(run("tokenText(tokenMean(slots,'input_tokens'))"),'80');
+ assert.equal(run("readingText(tokenSummary(slots,'input_tokens'))"),'240');
+ assert.equal(run("readingText(tokenMean(slots,'input_tokens'))"),'80');
 });
 
 test('context separates missing measurements, peak input and the two compaction kinds',()=>{
@@ -103,4 +103,19 @@ test('run evidence uses frozen identities and preserves missing and zero setting
  assert.match(table,/sha256:pack/);
  assert.match(table,/Trials per case —<br>Seed base 0<br>Concurrency —<br>Infrastructure retries 0/);
  assert.doesNotMatch(table,/<first>|<subject>|—<\/code> \(clean\)/);
+});
+
+test('tool call totals show reporting coverage and detail preserves unknown counts',()=>{
+ const run=viewer();
+ run(`globalThis.current={key:'r',home:'/station',run:{definition:{}},cases:[],slots:[
+  {cell_id:'engineer',case_id:'observed',trial_index:0,state:'pass',goal:[],live:{tool_calls:14,failed_tool_calls:0}},
+  {cell_id:'engineer',case_id:'missing',trial_index:0,state:'pass',goal:[],live:{}}]};
+  runs=[current];render();
+  selectedTrial='r:engineer:missing:0';renderDetail();`);
+ assert.match(run("$('stats').innerHTML"),/≥14.*≥0 rejected or failed.*1\/2 trials reporting calls/);
+ assert.match(run("$('detailBody').innerHTML"),/<b>—<\/b><small>failed tool calls/);
+ run("selectedTrial='r:engineer:observed:0';renderDetail();");
+ assert.match(run("$('detailBody').innerHTML"),/<b>0<\/b><small>failed tool calls/);
+ run("current.slots.shift();selectedTrial=null;render();");
+ assert.match(run("$('stats').innerHTML"),/Tool calls.*pending.*0\/1 trials reporting calls/);
 });
