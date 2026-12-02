@@ -83,6 +83,7 @@ pub(super) fn apply(
             let dictionary = plist
                 .as_dictionary()
                 .context("installed service is not a dictionary")?;
+            let desktop_bundle = dictionary.contains_key("AssociatedBundleIdentifiers");
             let Some(environment) = dictionary.get("EnvironmentVariables") else {
                 return Ok(definition);
             };
@@ -97,7 +98,8 @@ pub(super) fn apply(
                     !owned(key)
                         && !(platform == NativeServicePlatform::Macos
                             && (*key == "HOME"
-                                || (*key == STORE_MEMORY_ENV
+                                || (desktop_bundle
+                                    && *key == STORE_MEMORY_ENV
                                     && value.as_string() == Some(DESKTOP_STORE_MEMORY))))
                 })
                 .map(|(key, value)| {
