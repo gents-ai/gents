@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Append a directory of gate latency artifacts to a local latency.jsonl."""
+
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+import sys
+
+
+def duration(value):
+    number = float(value)
+    if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+        raise ValueError("invalid duration")
+    return number
+
+
+def sample(record_path, timestamp):
+    record = json.loads(record_path.read_text())
+    latency = json.loads(record_path.with_name("latency.json").read_text())
+    run_id, unit = record["run_id"], record["unit"]
+    if not isinstance(run_id, str) or not run_id.isascii() or not run_id.isdecimal():
+        raise ValueError("invalid run ID")
+    if not isinstance(unit, str) or not unit:
+        raise ValueError("invalid unit")
+    steps = []
+    for entry in latency["steps"]:
+        if not isinstance(entry["step"], str):
+            raise ValueError("invalid step name")
+        steps.append({"step": entry["step"], "seconds": duration(entry["seconds"])})
+    return {"timestamp": timestamp, "run_id": run_id, "job": unit, "steps": steps,
+            "total_seconds": duration(latency["total_seconds"])}
+
+
+def append(root, data):
+    previous = data.read_text() if data.exists() else ""
+    seen = set()
+    for line in previous.splitlines():
+        try:
+            entry = json.loads(line)
+            seen.add((str(entry["run_id"]), entry["job"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    added = []
+    for record in sorted(root.rglob("record.json")):
+        try:
+            entry = sample(record, timestamp)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(f"ci-latency: skipping {record.parent.relative_to(root)} ({type(error).__name__})",
+                  file=sys.stderr)
+            continue
+        key = (entry["run_id"], entry["job"])
+        if key not in seen:
+            added.append(json.dumps(entry) + "\n")
+            seen.add(key)
+    if added:
+        with data.open("a") as output:
+            if previous and not previous.endswith("\n"):
+                output.write("\n")
+            output.writelines(added)
+    elif not data.exists():
+        data.touch()
+    return len(added)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("samples", type=Path)
+    parser.add_argument("data", type=Path)
+    args = parser.parse_args()
+    print(f"Appended {append(args.samples, args.data)} new latency samples")
+
+
+if __name__ == "__main__":
+    main()

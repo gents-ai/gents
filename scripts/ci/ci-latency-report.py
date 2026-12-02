@@ -17,6 +17,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 REPO_ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
                            capture_output=True, text=True).stdout.strip()
@@ -24,18 +25,19 @@ DATA_BRANCH = "origin/ci-latency-data"
 DATA_FILE = "latency.jsonl"
 
 
-def samples(since_days):
-    raw = subprocess.run(["git", "show", f"{DATA_BRANCH}:{DATA_FILE}"], cwd=REPO_ROOT,
-                         check=True, capture_output=True, text=True).stdout
+def samples(since_days, input_file=None):
+    raw = input_file.read_text() if input_file else subprocess.run(
+        ["git", "show", f"{DATA_BRANCH}:{DATA_FILE}"], cwd=REPO_ROOT,
+        check=True, capture_output=True, text=True).stdout
     cutoff = datetime.now(timezone.utc) - timedelta(days=since_days)
     parsed = []
     for line in raw.splitlines():
         try:
             sample = json.loads(line)
             sample["_ts"] = datetime.fromisoformat(sample["timestamp"].replace("Z", "+00:00"))
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, AttributeError, TypeError):
             continue
-        if sample["_ts"] >= cutoff:
+        if sample["_ts"].tzinfo is not None and sample["_ts"] >= cutoff:
             parsed.append(sample)
     return parsed
 
@@ -71,13 +73,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since-days", type=int, default=30)
     parser.add_argument("--last", type=int, default=40)
+    parser.add_argument("--input", type=Path, help="Read a local latency.jsonl instead of the data branch")
     parser.add_argument("--out", help="Also write the report to PATH")
     arguments = parser.parse_args()
-    recent = samples(arguments.since_days)
-    if not recent:
-        print("No latency samples yet; the collector populates the branch on its first runs.")
-        return
-    report = table(recent, arguments.last)
+    recent = samples(arguments.since_days, arguments.input)
+    report = (table(recent, arguments.last) if recent else
+              "No latency samples yet; the collector populates the branch on its first runs.")
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
