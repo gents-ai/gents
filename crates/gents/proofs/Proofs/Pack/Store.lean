@@ -108,6 +108,7 @@ def step (state : State) (s : Step) : State × Result :=
   | .receive =>
     ({ state with
         archives := state.archives.insert pack
+        damaged := state.damaged.filter (· != pack)
         index := if pack.version.indexable then state.index.insert pack else state.index },
       .stored)
   | .receiveExpectingAnother => (state, .refused)
@@ -185,7 +186,12 @@ theorem receive_indexes (state : State) (pack : Pack) (h : pack.version.indexabl
 theorem receive_twice (state : State) (pack : Pack) :
     (step (step state ⟨.receive, pack⟩).1 ⟨.receive, pack⟩).1 = (step state ⟨.receive, pack⟩).1 := by
   simp only [step]
-  split <;> simp [List.insert_of_mem]
+  split <;> simp [List.insert_of_mem, List.filter_filter]
+
+/-- Receiving a verified pack clears any prior damage on that archive. -/
+theorem receive_repairs_damaged (state : State) (pack : Pack) :
+    pack ∉ (step state ⟨.receive, pack⟩).1.damaged := by
+  simp [step]
 
 /-- Nothing a store does indexes a version that is not indexable. -/
 theorem step_indexes_only_indexable (state : State) (s : Step)

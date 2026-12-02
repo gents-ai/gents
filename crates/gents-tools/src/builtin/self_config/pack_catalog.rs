@@ -381,7 +381,7 @@ fn preview_remove_plan(
     match kind {
         RemovePreviewKind::HomePack => (
             Some(json!({"argv": ["pack", "remove", coordinate]})),
-            "Removes the installed home pack, its plugins and cached assets, and any archive nothing else uses; --with-collections and --edited have no effect for assets or plugins packs.",
+            "Removes the installed home pack, its plugins and cached assets, and any archive nothing else uses; --with-collections and --edited apply only to documents packs.",
         ),
         RemovePreviewKind::Documents {
             collections_available,

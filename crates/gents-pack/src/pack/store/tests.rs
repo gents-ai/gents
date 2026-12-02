@@ -97,13 +97,6 @@ fn a_stored_file_whose_content_no_longer_matches_its_name_is_refused() {
     std::fs::write(&stored.path, &damaged).unwrap();
     assert!(store.open(&header.digest).is_err());
     assert!(store.verify(&header.digest).is_err());
-
-    let repaired = store
-        .import(bytes.as_slice(), Some(&header.digest))
-        .expect("re-importing a valid pack repairs a damaged stored archive");
-    assert_eq!(repaired.header, header);
-    assert_eq!(store.verify(&header.digest).unwrap(), header);
-    assert_eq!(store.open(&header.digest).unwrap().digest(), header.digest);
 }
 
 #[test]

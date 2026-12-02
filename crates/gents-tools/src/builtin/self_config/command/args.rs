@@ -169,10 +169,14 @@ pub(super) struct ParsedArgs {
 
 impl ParsedArgs {
     pub(super) fn parse(argv: &[String]) -> Result<Self> {
-        Self::parse_with_switches(argv, &["default"])
+        Self::parse_allowed(argv, &["default"], None)
     }
 
-    pub(super) fn parse_with_switches(argv: &[String], switches: &[&str]) -> Result<Self> {
+    pub(super) fn parse_allowed(
+        argv: &[String],
+        switches: &[&str],
+        allowed_options: Option<(&[&str], &str)>,
+    ) -> Result<Self> {
         let mut parsed = Self::default();
         let mut index = 0;
         while index < argv.len() {
@@ -192,6 +196,9 @@ impl ParsedArgs {
                 let (name, inline) = raw
                     .split_once('=')
                     .map_or((raw, None), |(name, value)| (name, Some(value)));
+                if let Some((allowed, usage)) = allowed_options {
+                    anyhow::ensure!(allowed.contains(&name), "{usage}");
+                }
                 let value = match inline {
                     Some(value) => value.to_owned(),
                     None => {

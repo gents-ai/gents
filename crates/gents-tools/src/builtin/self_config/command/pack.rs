@@ -273,14 +273,13 @@ impl ConfigCommandTool {
 }
 
 fn parse_pack_remove(argv: &[String], command: &str) -> Result<(String, bool, Option<String>)> {
-    let parsed = ParsedArgs::parse_with_switches(argv, &["with-collections"])?;
-    let with_collections = parsed.switches.contains("with-collections");
-    anyhow::ensure!(
-        parsed.positionals.len() == 1
-            && parsed.switches.len() == usize::from(with_collections)
-            && parsed.options.keys().all(|name| name == "edited"),
+    let usage = format!(
         "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
     );
+    let parsed =
+        ParsedArgs::parse_allowed(argv, &["with-collections"], Some((&["edited"], &usage)))?;
+    anyhow::ensure!(parsed.positionals.len() == 1, "{usage}");
+    let with_collections = parsed.switches.contains("with-collections");
     let edited = parsed.one("edited")?.map(ToOwned::to_owned);
     Ok((parsed.positionals[0].clone(), with_collections, edited))
 }
@@ -431,6 +430,13 @@ mod tests {
             assert!(
                 duplicate_edited.contains("--edited may be supplied once"),
                 "{duplicate_edited}"
+            );
+            let unknown_flag = parse_pack_remove(&words(&["acme/demo", "--force"]), command)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                unknown_flag.contains(command) && unknown_flag.contains("--with-collections"),
+                "{unknown_flag}"
             );
         }
     }

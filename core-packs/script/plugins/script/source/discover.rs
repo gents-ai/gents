@@ -313,7 +313,7 @@ impl Catalog {
     }
 }
 
-const RESERVED_PROXY_PROPS: &[&str] = &[
+pub(crate) const RESERVED_PROXY_PROPS: &[&str] = &[
     "name",
     "description",
     "parameters",

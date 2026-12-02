@@ -131,7 +131,13 @@ const __isPrimitive = arg => {
     const kind = typeof arg;
     return kind === 'string' || kind === 'number' || kind === 'boolean';
 };
-const __isPrimitiveArray = arr => Array.isArray(arr) && Array.from(arr).every(__isPrimitive);
+const __isPrimitiveArray = arr => {
+    if (!Array.isArray(arr)) return false;
+    for (let i = 0; i < arr.length; i++) {
+        if (!(i in arr) || !__isPrimitive(arr[i])) return false;
+    }
+    return true;
+};
 const tools = __tools_enabled ? (() => {
     let names;
     const surfaceNames = () => names ??= __discover({op: 'names'});
@@ -205,7 +211,7 @@ const tools = __tools_enabled ? (() => {
                         throw new TypeError(`tools.${name} array form expects an array of primitive arguments and an optional options object${describeHint()}`);
                     }
                 } else if (args !== null && typeof args === 'object') {
-                    if (callArgs.length === 1) {
+                    if (callArgs.length === 1 || (callArgs.length === 2 && callArgs[1] === undefined)) {
                         return invoke({tool_name: name, arguments: args});
                     }
                     throw new TypeError(`a tool call accepts a single arguments object (got ${callArgs.length} arguments)${describeHint()}`);
@@ -1370,6 +1376,7 @@ mod tests {
             await tools.db(['query', 'find'], {collection: 'Order', fields: ['id']});
             await tools.config(['schedule', 'create', 's-1'], {set: {cron: '*/5 * * * *'}, dry_run: true});
             await tools.config.agent.get([7, true]);
+            await tools.read_file({path: 'a.txt'}, undefined);
             let flatArrErr;
             try { await tools.read_file(['a.txt']); } catch (e) { flatArrErr = e.message; }
             let badElemErr;
@@ -1435,6 +1442,7 @@ mod tests {
                 json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order", "fields": ["id"]}}}),
                 json!({"tool_name": "config", "arguments": {"argv": ["schedule", "create", "s-1"], "set": {"cron": "*/5 * * * *"}, "options": {"dry_run": true}}}),
                 json!({"tool_name": "config", "arguments": {"argv": ["agent", "get", "7", "true"]}}),
+                json!({"tool_name": "read_file", "arguments": {"path": "a.txt"}}),
             ]
         );
 
@@ -1474,6 +1482,18 @@ mod tests {
             protocol_err.contains("ScriptHostProtocolMismatch"),
             "{protocol_err}"
         );
+    }
+
+    #[test]
+    fn js_reserved_proxy_props_match_discover_constant() {
+        let js_props = run(
+            &json!({"script": "return [...__RESERVED_PROPS].sort();"}),
+            |_| panic!("unexpected host call"),
+        )
+        .unwrap();
+        let mut rust_props: Vec<&str> = discover::RESERVED_PROXY_PROPS.to_vec();
+        rust_props.sort_unstable();
+        assert_eq!(js_props, json!(rust_props));
     }
 
     #[test]

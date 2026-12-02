@@ -415,6 +415,8 @@ def store : Family StoreScript StoreObservation where
         [did .receive a1, did .loseArchive a1, did .release a1], []⟩
     , ⟨"a damaged pack cannot be opened and is still released with its index entry",
         [did .receive a1, did .damage a1, did .openPack a1, did .release a1], []⟩
+    , ⟨"receiving a pack again repairs its damaged archive",
+        [did .receive a1, did .damage a1, did .receive a1, did .openPack a1], []⟩
     , ⟨"packs are listed by name with their versions highest first",
         [ did .receive (pack "store_b" (release 1 0 0)), did .receive a1, did .receive a2
         , did .receive (pack "store_a" (plain "latest")) ], []⟩ ]
