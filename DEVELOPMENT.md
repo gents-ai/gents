@@ -101,7 +101,8 @@ added to it is admitted after the active device restarts. A new shared home
 keeps its node on a loopback port chosen at creation.
 
 A device that stays on runs a hub for the account's other devices with
-`gents server --always-on <IP:PORT>`: it relays their topic messages, among
+`gents server --always-on <IP:PORT>`, at a fixed port (port 0 is refused,
+since the other devices keep dialing the listed address): it relays their topic messages, among
 them the key exchange of encrypted documents, and their sessions, at that
 UDP address, under a key kept in `hub-secret-key` in the home. On a shared
 home its entry in the device list names the hub, and every device's node

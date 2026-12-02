@@ -1820,6 +1820,20 @@ mod server_key_tests {
             parse_server(&["--always-on", "0.0.0.0:9172"]).always_on,
             Some("0.0.0.0:9172".parse().unwrap())
         );
+        let refusal = |address: &str| match Cli::try_parse_from([
+            "gents",
+            "server",
+            "--always-on",
+            address,
+        ]) {
+            Ok(_) => panic!("{address} is refused"),
+            Err(error) => error.to_string(),
+        };
+        for refused in ["0.0.0.0:0", "127.0.0.1:0", "[::]:0", "0.0.0.0"] {
+            assert!(refusal(refused).contains("--always-on"), "{refused}");
+        }
+        let error = refusal("0.0.0.0:0");
+        assert!(error.contains("needs a fixed port"), "{error}");
     }
 
     #[test]

@@ -25,6 +25,22 @@ pub fn parse_env_var_name(value: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+/// An always-on device's relay address. Its port is fixed: the account's
+/// other devices keep dialing the address the home lists.
+pub fn parse_always_on(value: &str) -> Result<SocketAddr, String> {
+    let address: SocketAddr = value
+        .parse()
+        .map_err(|_| format!("{value:?} is not an IP:PORT address"))?;
+    if address.port() == 0 {
+        return Err(
+            "needs a fixed port, as the account's other devices keep reaching this device there; \
+             port 0 would change at every start"
+                .to_owned(),
+        );
+    }
+    Ok(address)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum P2pTransportArg {
     None,
@@ -277,6 +293,7 @@ pub struct ServeArgs {
     #[arg(
         long = "always-on",
         value_name = "IP:PORT",
+        value_parser = parse_always_on,
         help = "This device stays on: carry the messages of the account's other devices at this UDP address, and list it in a shared home so they use it. --p2p-hub still names the hubs this node uses"
     )]
     pub always_on: Option<SocketAddr>,
