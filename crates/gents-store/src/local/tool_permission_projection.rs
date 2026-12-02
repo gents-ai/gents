@@ -493,9 +493,7 @@ impl ToolPermissionProjection {
         #[cfg(any(test, feature = "test-fixtures"))]
         self.agent_evaluations.fetch_add(1, Ordering::Relaxed);
         let node = self.node.as_str();
-        if field(value, "node_did") != Some(node)
-            || value.get("enabled").and_then(serde_json::Value::as_bool) == Some(false)
-        {
+        if !is_live_agent_on_node(value, node) {
             return None;
         }
         let agent = field(value, "agent_did")?;
@@ -917,12 +915,8 @@ impl ToolPermissionProjection {
             return Ok(None);
         };
         let node = self.node.as_str();
-        if field(&value, "node_did") != Some(node)
-            || value.get("enabled").and_then(serde_json::Value::as_bool) == Some(false)
-        {
-            #[cfg(any(test, feature = "test-fixtures"))]
-            self.agent_evaluations.fetch_add(1, Ordering::Relaxed);
-            return Ok(None);
+        if !is_live_agent_on_node(&value, node) {
+            return Ok(self.build_evaluated_agent(agent_doc, &value, None));
         }
         let resolved_ids = match field(&value, "context_id") {
             Some(context_id) => {
@@ -1039,10 +1033,16 @@ impl ToolPermissionProjection {
         let tools = documents(view, "Tools").await?;
         let datastore_surfaces = documents(view, "DatastoreToolSurface").await?;
         let node = self.node.as_str();
+        let mut surface_rows = datastore_surfaces
+            .into_iter()
+            .map(row)
+            .collect::<Result<Vec<_>>>()?;
+        // Sort by doc_id ascending so full reconciliation matches keyed
+        // `BTreeSet<String>` ordering across all three dependency collections.
+        surface_rows.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut surfaces = Vec::new();
         let mut indexed_surfaces = Vec::new();
-        for doc in datastore_surfaces {
-            let (id, value) = row(doc)?;
+        for (id, value) in surface_rows {
             if field(&value, "node_did") == Some(node) {
                 if let Some(surface_id) = field(&value, "surface_id") {
                     indexed_surfaces.push((
@@ -1056,8 +1056,6 @@ impl ToolPermissionProjection {
             }
         }
         let mut context_rows = contexts.into_iter().map(row).collect::<Result<Vec<_>>>()?;
-        // Sort by doc_id ascending so full reconciliation matches keyed
-        // `BTreeSet<String>` tie-breaking order for duplicate logical IDs.
         context_rows.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut context_by_id = BTreeMap::new();
         let mut indexed_contexts = Vec::new();
@@ -1601,6 +1599,11 @@ fn row(doc: document::Document) -> Result<(String, serde_json::Value)> {
         object.remove("updated_at");
     }
     Ok((id, value))
+}
+
+fn is_live_agent_on_node(value: &serde_json::Value, node: &str) -> bool {
+    field(value, "node_did") == Some(node)
+        && value.get("enabled").and_then(serde_json::Value::as_bool) != Some(false)
 }
 
 fn field<'a>(value: &'a serde_json::Value, name: &str) -> Option<&'a str> {

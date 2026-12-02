@@ -7,10 +7,12 @@ reconciliation (`reconcile`, `source_changed`, schema operations without a
 document ID, or an uninitialized projection index) remains full.
 
 External premises:
-- `Agent.agent_did` carries `@index(unique: true) @immutable`
+- `Agent.agent_did` carries `@index(unique: true) @immutable` on local writes
   (`crates/gents-schemas/schemas/agent/agent.graphql`), so distinct live `Agent`
-  documents never share an `agent_did`; projected baseline, tool-operation, and
-  plugin-delete source tuples are therefore disjoint across `Agent` documents.
+  documents on a node do not share an `agent_did`; projected baseline,
+  tool-operation, and plugin-delete source tuples are therefore disjoint across
+  `Agent` documents. Likewise, `AgentContext`, `Tools`, and
+  `DatastoreToolSurface` carry local unique indexes on `(node_did, *_id)`.
 - `ToolPermissionProjection` is the sole writer under its node-scoped
   `gents-tool-v1:<sha256(node)>:` and `gents-plugin-member-v1:<sha256(node)>:`
   source prefixes; out-of-band or legacy orphan sources are swept by full
@@ -25,9 +27,10 @@ External premises:
   deletion, and `parked.rs` replay) — calls `NamespaceView::project_document`,
   which executes `BoundProjection::project` calling `projector.project(...)`
   before `projector.project_related(...)`.
-- Deterministic duplicate logical-ID tie-breaking: both full reconciliation and
-  keyed lookups iterate candidate documents in ascending `docId` order and take
-  the last matching row (`List.getLast?`), matching `docs` below.
+- Deterministic tie-breaking defense-in-depth: if P2P merges or an unindexed
+  store ever introduce duplicate logical IDs, both full reconciliation and keyed
+  lookups iterate candidate documents in ascending `docId` order and take the
+  last matching row (`List.getLast?`), matching `docs` below.
 
 Rust owner: `crates/gents-store/src/local/tool_permission_projection.rs`.
 -/
@@ -545,10 +548,9 @@ theorem inactive_agent_untouched_by_dependency_writes (before after : NodeConfig
   | datastoreToolSurface =>
       cases hCid : a.contextId <;> simp [isAffected, hRow, hCid, hInactive]
 
-/-- When two `AgentContext` documents share the same `contextId`, mutating
-either document still marks every live managed Agent referencing that
-`contextId` affected, and `lookupContext` resolves both before and after using
-the same ascending `docId` order. -/
+/-- Mutating any on-node `AgentContext` document with `contextId = cid` marks
+every live managed `Agent` referencing `cid` affected, without assuming
+`contextId` is unique across documents. -/
 theorem duplicate_context_id_marks_agents_affected (before after : NodeConfig)
     (docId agentDoc cid : String) (a : AgentRow) (c : ContextRow)
     (hAgent : before.agents agentDoc = some a)

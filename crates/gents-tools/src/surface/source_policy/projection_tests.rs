@@ -3420,7 +3420,7 @@ enum KeyedMutationKind {
 fn keyed_tools_datastore_literal(surface_ids: Option<&[String]>) -> anyhow::Result<String> {
     let value = match surface_ids {
         Some(ids) => serde_json::json!({ "datastore_tool_surface_ids": ids }),
-        None => serde_json::json!({ "datastore_tool_surface_ids": "wildcard" }),
+        None => serde_json::json!({ "datastore_tool_surface_ids": 123 }),
     };
     Ok(gents_protocol::graphql::graphql_input_literal(&value)?)
 }
@@ -3466,6 +3466,7 @@ struct KeyedFamilyDocs {
     contexts: rapidhash::RapidHashMap<String, String>,
     agents: rapidhash::RapidHashMap<String, String>,
     agent_keys_by_doc: rapidhash::RapidHashMap<String, String>,
+    agent_dids: std::collections::BTreeMap<String, identity::Did>,
 }
 
 async fn seed_keyed_family_fixture(
@@ -3485,6 +3486,7 @@ async fn seed_keyed_family_fixture(
         contexts: rapidhash::RapidHashMap::default(),
         agents: rapidhash::RapidHashMap::default(),
         agent_keys_by_doc: rapidhash::RapidHashMap::default(),
+        agent_dids: std::collections::BTreeMap::new(),
     };
     for surface in &input.surfaces {
         let sid = escape_graphql_string(&surface.surface_id);
@@ -3561,6 +3563,8 @@ async fn seed_keyed_family_fixture(
         let doc_id = gents_store::graphql::created_doc_id(&response, "Agent")?;
         docs.agents.insert(agent.key.clone(), doc_id.clone());
         docs.agent_keys_by_doc.insert(doc_id, agent.key.clone());
+        docs.agent_dids
+            .insert(agent.key.clone(), identity::Did::new(&did)?);
     }
     Ok(docs)
 }
@@ -3594,6 +3598,8 @@ async fn apply_keyed_family_mutation(
                 .await?;
             let doc_id = gents_store::graphql::created_doc_id(&response, "Agent")?;
             docs.agent_keys_by_doc.insert(doc_id, next.key.clone());
+            docs.agent_dids
+                .insert(next.key.clone(), identity::Did::new(&binding.agent_did)?);
         }
         (KeyedMutationCollection::Agent, KeyedMutationKind::Update) => {
             let next = input.next_agent.as_ref().expect("next_agent for update");
@@ -3768,7 +3774,29 @@ async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Re
             "case {} scanned NODE_OBJECT_ID",
             input.name
         );
+        let snapshot_grants = || async {
+            let mut grants = std::collections::BTreeMap::new();
+            for (key, did) in &docs.agent_dids {
+                let get = node
+                    .nac_manager()
+                    .check_permission(did, NodePermission::CollectionGet)
+                    .await?;
+                let patch = node
+                    .nac_manager()
+                    .check_permission(did, NodePermission::CollectionPatch)
+                    .await?;
+                grants.insert(key.clone(), (get, patch));
+            }
+            anyhow::Ok(grants)
+        };
+        let before_reconcile = snapshot_grants().await?;
         node.database().reconcile_document_projector().await?;
+        let after_reconcile = snapshot_grants().await?;
+        assert_eq!(
+            after_reconcile, before_reconcile,
+            "case {} diverged from full reconciliation",
+            input.name
+        );
         node.shutdown().await?;
     }
     Ok(())
