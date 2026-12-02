@@ -51,8 +51,8 @@ impl Inventory {
         let repeat_prompt = format!(
             "Perform these native file operations in order. First read {}. Then edit {}. Then edit {}. Finally write {} to the same final bytes. Do not change any other file. After they succeed, reply briefly.",
             json!({"path":file(repeated),"raw_json":true}),
-            json!({"path":file(repeated),"old_text":before(repeated),"new_text":intermediate,"raw_json":true}),
-            json!({"path":file(repeated),"old_text":intermediate,"new_text":after(repeated),"raw_json":true}),
+            json!({"path":file(repeated),"edits":[{"old_text":before(repeated),"new_text":intermediate}],"raw_json":true}),
+            json!({"path":file(repeated),"edits":[{"old_text":intermediate,"new_text":after(repeated)}],"raw_json":true}),
             json!({"path":file(repeated),"content":after(repeated),"overwrite":true,"raw_json":true}),
         );
         let command =
@@ -257,7 +257,7 @@ fn later(index: usize) -> String {
 }
 
 fn edit_arguments(index: usize) -> Value {
-    json!({"path":file(index),"old_text":before(index),"new_text":after(index),"raw_json":true})
+    json!({"path":file(index),"edits":[{"old_text":before(index),"new_text":after(index)}],"raw_json":true})
 }
 
 fn edit_prompt(indices: &[usize]) -> String {
