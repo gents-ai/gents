@@ -1687,3 +1687,21 @@ async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted()
     }
     node.shutdown().await.expect("node shutdown");
 }
+
+#[test]
+fn schedule_cursor_poll_action_matches_lean_model() {
+    use crate::triggers::engine::schedule_source::cursor_poll_action;
+
+    gents_lean_vocab::families::triggers_schedule_occurrence_cursor_poll_action::replay(|input| {
+        cursor_poll_action(input.has_pending_advance)
+    });
+}
+
+#[test]
+fn schedule_batch_wake_action_matches_lean_model() {
+    use crate::triggers::engine::schedule_source::batch_wake_action;
+
+    gents_lean_vocab::families::triggers_schedule_occurrence_batch_wake_action::replay(|input| {
+        batch_wake_action(input.has_pending_advance, input.relation)
+    });
+}

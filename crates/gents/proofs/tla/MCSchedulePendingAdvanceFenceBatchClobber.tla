@@ -1,0 +1,3 @@
+---- MODULE MCSchedulePendingAdvanceFenceBatchClobber ----
+EXTENDS SchedulePendingAdvanceFence
+====

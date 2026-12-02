@@ -51,3 +51,11 @@ def dispatches : Family DispatchInput DispatchOutput where
           retryKey := retryKey "node" "trigger" occurrence } }
 
 end Conformance.ScheduleOccurrence
+
+namespace Triggers.ScheduleOccurrence
+
+deriving instance Lean.ToJson for CursorPollAction, BatchCursorRelation, BatchWakeAction
+
+attribute [conformance_function] cursorPollAction batchWakeAction
+
+end Triggers.ScheduleOccurrence
