@@ -43,14 +43,14 @@ struct PendingRun {
 enum ClaimOutcome {
     Ignore,
     Failed,
-    Claimed { task: Task, started_at: String },
+    Claimed { task: Box<Task>, started_at: String },
 }
 
 enum LoadedTask {
     Missing,
     Disabled,
     NotCommand,
-    EnabledCommand(Task),
+    EnabledCommand(Box<Task>),
 }
 
 impl LoadedTask {
@@ -496,14 +496,14 @@ async fn load_task_state_in_txn(
     if task.command.is_none() {
         return Ok(LoadedTask::NotCommand);
     }
-    Ok(LoadedTask::EnabledCommand(task))
+    Ok(LoadedTask::EnabledCommand(Box::new(task)))
 }
 
 fn build_fire_intent(
     node: Arc<EmbeddedNode>,
     local_did: String,
     pending: PendingRun,
-    task: Task,
+    task: &Task,
     started_at: String,
 ) -> FireIntent {
     let run_id = pending.run_id.clone();
@@ -511,7 +511,7 @@ fn build_fire_intent(
     FireIntent {
         trigger_id: None,
         trigger_kind: TriggerKind::Manual,
-        task: resolved_task_from(&task),
+        task: resolved_task_from(task),
         concurrency: ConcurrencyMode::Parallel,
         event_vars: serde_json::json!({
             "fired_at": started_at,
@@ -608,7 +608,7 @@ impl TriggerSource for ManualCommandSource {
                                 self.node.clone(),
                                 local_did,
                                 pending,
-                                task,
+                                &task,
                                 started_at,
                             ));
                         }
