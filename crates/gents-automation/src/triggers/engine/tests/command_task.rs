@@ -613,12 +613,10 @@ async fn command_task_run_access_matches_lean() {
         .await
         .unwrap();
 
-    let readonly = KeyIdentity::load_or_create(
-        std::env::temp_dir().join(format!("readonly-client-{}.key", uuid::Uuid::new_v4())),
-        None,
-    )
-    .unwrap();
+    let readonly = gents_store::test_support::test_identity("command-task-run-readonly");
     let readonly_did = identity::Did::new(readonly.did()).unwrap();
+    gents_store::test_support::grant_operator_user(&node, db.node_identity.as_ref(), &readonly)
+        .await;
     client
         .transact_write("test.grant_readonly_runtime_reader", |txn| {
             let node_doc_id = node_doc_id.clone();
@@ -636,8 +634,7 @@ async fn command_task_run_access_matches_lean() {
         })
         .await
         .unwrap();
-    let readonly_access =
-        gents_store::config_client::ConfigAccess::local_as(node.clone(), readonly_did);
+    let readonly_access = db.client_access(&readonly);
     let node_read = readonly_access
         .execute(&format!(
             r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
@@ -696,14 +693,20 @@ async fn command_task_run_access_matches_lean() {
                     })
                     .await;
                 if let Err(error) = &result {
-                    let text = format!("{error:#}").to_ascii_lowercase();
+                    let denied_resource =
+                        format!("{requester_did} may not create command_task_runs/");
+                    let is_acp_create_denial =
+                        gents_store::config_client::TransactionFailure::config_client_error(error)
+                            .is_some_and(
+                                gents_store::config_client::ConfigClientError::is_permission_denied,
+                            )
+                            || error.chain().any(|cause| {
+                                let message = cause.to_string();
+                                message.contains("not authorized to create document")
+                                    && message.contains(&denied_resource)
+                            });
                     assert!(
-                        text.contains("permission")
-                            || text.contains("unauthorized")
-                            || text.contains("not authorized")
-                            || text.contains("create")
-                            || text.contains("denied")
-                            || text.contains("acp"),
+                        is_acp_create_denial,
                         "expected ACP create-gate denial for {actor}, got: {error:#}"
                     );
                 }

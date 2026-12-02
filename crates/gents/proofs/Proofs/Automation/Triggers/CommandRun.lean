@@ -124,9 +124,9 @@ theorem unavailable_local_pending_fails_cleanly (task : ManualTaskState)
   cases task <;> simp_all [manualClaimDecision]
 
 /-- What the Node runtime does at startup for an existing `CommandTaskRun` row:
-host processes live only as long as the runtime that launched them, so any
-`running` row bound to this Node's physical `Node` document belonged to a prior
-runtime incarnation and transitions to `interrupted`; `pending`, terminal, and
+any `running` row bound to this Node's physical `Node` document belonged to a
+prior runtime incarnation — no active runtime instance owns it or can record its
+result anymore — so it transitions to `interrupted`; `pending`, terminal, and
 foreign-Node rows are untouched. -/
 inductive BootRecoveryDecision where
   | ignore

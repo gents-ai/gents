@@ -99,9 +99,9 @@ async fn resolve_local_node_doc_id_for(
 
 /// On runtime startup, transitions any orphaned `running` `CommandTaskRun` rows
 /// bound to this Node's physical `Node` document to `interrupted` through Lean
-/// `Triggers.CommandRun.bootRecoveryDecision`. Host processes live only as long
-/// as the runtime that launched them, so an orphaned `running` row cannot still
-/// be executing.
+/// `Triggers.CommandRun.bootRecoveryDecision`. An orphaned `running` row
+/// belonged to a prior runtime incarnation, so no active runtime instance owns
+/// it or can record its result anymore.
 pub async fn recover_orphaned_command_task_runs(
     node: &Arc<EmbeddedNode>,
     local_did: &str,
