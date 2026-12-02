@@ -4,9 +4,16 @@ This directory ships with the browser-use plugin. `manifest.json` is a separatel
 installable native Gents documents pack containing `browser-use-core`.
 `subject/` supplies the browser-only agent and the `browser` inference slot.
 
-The definitions are pack-validated. The embedded `gents utils eval` runner has
-no browser-specific trial provisioning or observation bridge, so
-`../worker/tests/live_model.py` and `run_live.py` are the end-to-end runners.
+Run the definitions with a Gents build that carries the `gents/web` core pack.
+The fixture and oracle use `python3`. The managed worker uses `uv`, Python 3.13
+and a local Chrome or Chromium. Bind the subject to a configured inference
+profile and leave `GENTS_BROWSER_CDP` unset for a fresh browser.
+
+```sh
+gents config pack install ./core-packs/web/evals
+gents utils eval run browser-use-core \
+  --cell browser=./core-packs/web/evals/subject --profile browser=PROFILE
+```
 
 | Case | Acceptance evidence |
 | --- | --- |
@@ -32,17 +39,15 @@ not independently prove browser identity or absence of reloads.
 
 ## Trial integration contract
 
-A runner that provisions these trials does the following:
+The embedded runner provisions and grades each trial as follows.
 
 1. Install `gents/web` in the fresh trial home with its authority grant. Grant
    the subject only its declared browser tool.
 2. Use a fresh worker/browser state and fixture server for every trial. Start
    `../worker/tests/model_fixture.py --port 19472 --output <private-state-file>`.
-   Keep the state file outside the subject workspace. Install `gents/web` with a
-   per-trial `GENTS_BROWSER_WORKER_PORT` (default `18765`) so trials do not
-   contend for a fixed worker port; only the native-definition fixture port
-   `19472` remains fixed unless each trial has its own network namespace (see
-   `run_live.py` below for concurrent runs with ephemeral fixture ports).
+   The state file lives outside the subject workspace. The worker and fixture use
+   fixed ports 18765 and 19472. Browser trials run one at a time in a native
+   runner. Run one native browser eval command at a time per network namespace.
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.
@@ -51,7 +56,8 @@ A runner that provisions these trials does the following:
    document to `BrowserEvalObservation` in that trial home **before** native
    stage capture. `--trial-id` is the trial home's DID (the value bound by
    `$trial`), not the run ID or trial directory name. Keep exactly one observation
-   per trial/case/stage. The subject must never publish its own oracle row.
+   per trial/case/stage. The trial evaluator writes it under the trial Node.
+   DefraDB checks Node administration when it creates the observation.
 5. Retain the original snapshot, traces and observation alongside the trial.
    Close the browser and stop the fixture and worker on completion or cancellation.
 
@@ -62,10 +68,10 @@ python3 oracle.py --state /private/path/fixture-state.json \
   --trial-id did:key:TRIAL_HOME --case upload --stage import
 ```
 
-For `crash_recovery`, capture `checkpoint` and then have the trusted runner
-crash the isolated draft tab before sending the `recover` prompt. From
-`core-packs/web`, pass the managed browser session's private `profile` directory
-to the crash driver:
+For `crash_recovery`, the native runner snapshots the saved draft and runs the
+trusted crash observer before sending the `recover` prompt. To run the same
+observer from `core-packs/web`, pass the managed session's private `profile`
+directory:
 
 ```sh
 uv run --locked --project worker python worker/tests/crash_tab.py \
@@ -75,10 +81,9 @@ uv run --locked --project worker python worker/tests/crash_tab.py \
 
 The driver requires one tab on the saved draft receipt and waits for
 `Inspector.targetCrashed`. Pass `--crash-proof /private/path/crash.json` to the
-`recover` oracle and retain the proof with the trial artifacts. For
-`download_edit_upload`, configure Chrome's download directory inside the named
-browser session's workspace before the trial so the subject can edit the
-downloaded file and upload the result.
+`recover` oracle and retain the proof with the trial artifacts. Managed Chrome
+downloads directly to its session workspace so the subject can edit the file
+and upload the result in `download_edit_upload`.
 
 The oracle reads server state, never model answers. It rejects missing state and
 unknown stages; missing observations fail the native acceptance checks. Do not

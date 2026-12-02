@@ -1,0 +1,8 @@
+type BrowserEvalObservation @governed(root: "gents") @policy(id: "$household", resource: "eval_fixture_observations") @index(fields: ["_nodeID", "case_id", "stage_id"], unique: true) {
+    node: Node @immutable @policy(relation: "parent")
+    trial_id: String! @immutable
+    case_id: String! @immutable
+    stage_id: String! @immutable
+    passed: Boolean! @immutable
+    details: String! @immutable
+}

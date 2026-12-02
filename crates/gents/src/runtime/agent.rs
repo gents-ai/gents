@@ -520,6 +520,11 @@ impl Gents {
         .await
     }
 
+    /// Stop managed plugin processes after the runtime has drained tool calls.
+    pub async fn shutdown_managed_services(&self) {
+        self.plugins.shutdown_managed_services().await;
+    }
+
     pub async fn run(self, shutdown: watch::Receiver<bool>) -> anyhow::Result<()> {
         runtime::run_agent(self, shutdown).await
     }

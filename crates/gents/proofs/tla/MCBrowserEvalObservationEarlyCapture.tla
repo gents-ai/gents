@@ -1,0 +1,3 @@
+---- MODULE MCBrowserEvalObservationEarlyCapture ----
+EXTENDS BrowserEvalObservation
+====

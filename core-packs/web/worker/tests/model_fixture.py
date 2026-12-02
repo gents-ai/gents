@@ -248,7 +248,9 @@ def make_server(output, port=0):
                 save()
             self.send(result)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    save()
+    return server
 
 
 if __name__ == "__main__":
@@ -256,4 +258,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--port", type=int, default=19472)
     args = parser.parse_args()
-    make_server(args.output, args.port).serve_forever()
+    with make_server(args.output, args.port) as server:
+        print("ready", flush=True)
+        server.serve_forever()

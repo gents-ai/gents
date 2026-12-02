@@ -36,6 +36,13 @@ impl Drop for Service {
 }
 
 impl Services {
+    pub(super) async fn shutdown(&self) {
+        let services = std::mem::take(&mut *self.0.lock().await);
+        for mut service in services.into_values() {
+            service.terminate().await;
+        }
+    }
+
     pub async fn prepare(
         &self,
         home: &Path,

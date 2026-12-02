@@ -164,6 +164,9 @@ pub const EVAL_DEFINITION_NAME: &str = "EvalDefinition";
 pub const EVAL_DEFINITION: &str = include_str!("../schemas/agent/eval_definition.graphql");
 pub const EVAL_RUN_NAME: &str = "EvalRun";
 pub const EVAL_RUN: &str = include_str!("../schemas/agent/eval_run.graphql");
+pub const BROWSER_EVAL_OBSERVATION_NAME: &str = "BrowserEvalObservation";
+pub const BROWSER_EVAL_OBSERVATION: &str =
+    include_str!("../schemas/agent/browser_eval_observation.graphql");
 pub const EVAL_TRIAL_NAME: &str = "EvalTrial";
 pub const EVAL_TRIAL: &str = include_str!("../schemas/agent/eval_trial.graphql");
 pub const EVAL_VERDICT_NAME: &str = "EvalVerdict";
@@ -344,6 +347,7 @@ pub const ALL: &[&str] = &[
     EVAL_DEFINITION,
     EVAL_RUN,
     EVAL_TRIAL,
+    BROWSER_EVAL_OBSERVATION,
     EVAL_VERDICT,
     OPTIMIZATION_JOB,
     PACK_INSTALLATION,
@@ -444,6 +448,7 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     EVAL_DEFINITION_NAME,
     EVAL_RUN_NAME,
     EVAL_TRIAL_NAME,
+    BROWSER_EVAL_OBSERVATION_NAME,
     EVAL_VERDICT_NAME,
     OPTIMIZATION_JOB_NAME,
     PACK_INSTALLATION_NAME,
@@ -484,6 +489,7 @@ pub const LOCAL_AUDIT_COLLECTION_NAMES: &[&str] = &[
     PROVIDER_CONTEXT_REDUCTION_NAME,
     EVAL_DEFINITION_NAME,
     EVAL_VERDICT_NAME,
+    BROWSER_EVAL_OBSERVATION_NAME,
     OPTIMIZATION_JOB_NAME,
 ];
 

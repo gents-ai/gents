@@ -142,6 +142,15 @@ class Session:
         try:
             profile = self.root / "profile"
             profile.mkdir(exist_ok=True)
+            preferences = profile / "Default" / "Preferences"
+            if not preferences.exists():
+                preferences.parent.mkdir(exist_ok=True)
+                preferences.write_text(json.dumps({
+                    "download": {
+                        "default_directory": str(self.workspace.resolve()),
+                        "prompt_for_download": False,
+                    },
+                }))
             active = profile / "DevToolsActivePort"
             active.unlink(missing_ok=True)
             args = [

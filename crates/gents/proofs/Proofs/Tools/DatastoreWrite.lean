@@ -13,7 +13,7 @@ open ToolPolicy.WriteInput
 owners; a datastore tool may never write them, even when the collection
 exists on the node. -/
 def protectedCollections : List String :=
-  ["EvalDefinition", "EvalRun", "EvalTrial", "EvalVerdict", "OptimizationJob",
+  ["EvalDefinition", "EvalRun", "EvalTrial", "EvalVerdict", "BrowserEvalObservation", "OptimizationJob",
    "PendingChatSubmission", "ClientAuthoredSubmission", "ClientOutboxSequence"]
 
 inductive Fill where

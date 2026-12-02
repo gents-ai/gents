@@ -1,5 +1,5 @@
-//! A serialized [`TrialSpec`] never carries checks, tiers, splits or other
-//! cases; the one field that names a case is [`TrialSpec::script_key`].
+//! A serialized [`TrialSpec`] carries no checks, tiers, splits or other cases.
+//! A scripted trial or browser oracle receives its own case identifier.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -36,6 +36,8 @@ pub struct TrialSpec {
     pub evaluator_did: String,
     pub inference: InferenceBinding,
     pub fixtures: TrialFixtures,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_case_id: Option<String>,
     #[serde(default)]
     pub host_bash: bool,
     /// Core packs installed on the subject before its first stage.
@@ -77,6 +79,7 @@ impl TrialSpec {
                 seed: 0,
             },
             fixtures: TrialFixtures::default(),
+            browser_case_id: None,
             host_bash: false,
             core_packs: Vec::new(),
             enabled_core_packs: Vec::new(),

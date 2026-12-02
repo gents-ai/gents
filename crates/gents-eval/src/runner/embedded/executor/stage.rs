@@ -7,6 +7,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use super::browser::{observation_ready, BrowserTrial};
 use super::capture::runs::prior_runs;
 use super::capture::{capture_documents_with_access, run_captures_with_access, CaptureBindings};
 use super::evidence::usage_of;
@@ -76,6 +77,12 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
                 }
             }
         }
+        if env.browser.is_some() {
+            let session = &env.locator.session_id;
+            reviewed.prompt.push_str(&format!(
+                "\n\nUse browser_exec session {session} for this trial. Omit connection and use only the new managed browser."
+            ));
+        }
         let stage = &reviewed;
         let stage_seen_prompt = seen_prompt_stage;
         seen_prompt_stage |= stage.seed.is_none();
@@ -124,6 +131,7 @@ pub(super) struct StageEnv<'a> {
     pub(super) workspace: &'a Path,
     pub(super) ready: &'a watch::Receiver<Reconciled>,
     pub(super) fixture: Option<&'a FixtureServer>,
+    pub(super) browser: Option<&'a BrowserTrial>,
 }
 
 pub(super) async fn run_stage(
@@ -162,12 +170,23 @@ pub(super) async fn run_stage(
         inference_calls: observed.evidence.inference_calls,
         captures: match home.client_access(&spec.evaluator_did) {
             Ok(access) => {
+                let scoped_captures = match env.browser {
+                    Some(browser) => {
+                        let ready = observation_ready(
+                            observed.terminal_state == Some(RequestLifecycleState::Completed),
+                            outcome.is_none(),
+                            env.cancel.is_cancelled(),
+                        );
+                        Some(browser.stage_captures(&access, locator, stage, ready).await)
+                    }
+                    None => None,
+                };
                 run_captures_with_access(
                     &access,
                     &locator.trial_node_did,
                     &locator.session_id,
                     workspace,
-                    &stage.captures,
+                    scoped_captures.as_deref().unwrap_or(&stage.captures),
                     CaptureBindings {
                         subject: Some(&super::super::super::subject_binding::SubjectAgent {
                             slot: spec.agent_slot.clone(),

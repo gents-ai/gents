@@ -3,17 +3,12 @@
   "eval_definitions": [
     {
       "definition_id": "browser-use-core",
-      "comparability_version": 3,
+      "comparability_version": 4,
       "title": "Browser use: interaction and recovery",
       "subject": {
         "kind": "agent",
         "inference_slots": [
           "browser"
-        ]
-      },
-      "fixtures": {
-        "schemas": [
-          "type BrowserEvalObservation { trial_id: String! case_id: String! stage_id: String! passed: Boolean! details: String! }"
         ]
       },
       "cases": [

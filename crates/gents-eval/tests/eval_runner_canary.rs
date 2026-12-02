@@ -2048,3 +2048,137 @@ fn copy_tree(source: &Path, destination: &Path) {
         }
     }
 }
+
+#[cfg(feature = "live-e2e")]
+#[tokio::test]
+async fn browser_pagination_scores_the_fixture_state_even_when_model_answers_match() {
+    const MARKER: &str = "Which Approved invoices";
+    const ANSWER: &str = "INV-101, INV-104, INV-107, USD 500.00";
+    let case: Value = serde_json::from_str(include_str!(
+        "../../../core-packs/web/evals/cases/pagination.json"
+    ))
+    .unwrap();
+    let subject = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core-packs/web/evals/subject");
+    let registry = CheckRegistry::builtin();
+    for (run_id, visits, expected_score) in [
+        ("browser-without-visits", false, 0),
+        ("browser-with-visits", true, 10_000),
+    ] {
+        let interaction = if visits {
+            concat!(
+                "goto_url('http://127.0.0.1:19472/invoices')\n",
+                "for page in (1, 2, 3):\n",
+                "    assert wait_for_element('#app tbody tr')\n",
+                "    assert f'Page {page} of 3' in js(\"document.querySelector('#app').textContent\")\n",
+                "    if page < 3: js(\"document.querySelector('#next').click()\")\n",
+            )
+        } else {
+            ""
+        };
+        let arguments = json!({
+            "session": run_id,
+            "op": "exec",
+            "code": format!("{interaction}print('Browsed all three pages')\n"),
+        });
+        let backend = ScriptedBackend::start_with_plans(
+            MODEL,
+            vec![StreamPlan::new(
+                MARKER,
+                vec![
+                    StreamResponse::streams(
+                        MARKER,
+                        vec![StreamChunk::tool_call(
+                            "browser-pagination",
+                            "browser_exec",
+                            arguments.to_string(),
+                        )],
+                    ),
+                    StreamResponse::completes(MARKER, [ANSWER]),
+                ],
+            )],
+        )
+        .unwrap();
+        let (canary, mut request) = canary_request(backend.endpoint(), run_id).await;
+        request.definition_id = "browser-use-core".into();
+        request.cells[0].source = CellSource::Directory(subject.clone());
+        request.cells[0].agent_slot = "browser".into();
+        canary
+            .install(vec![(
+                Collection::EvalDefinition,
+                json!({
+                    "definition_id": "browser-use-core",
+                    "comparability_version": 4,
+                    "node_did": canary.owner,
+                    "subject": { "kind": "agent", "inference_slots": ["browser"] },
+                    "cases": [case],
+                }),
+            )])
+            .await;
+        let outcome = run(
+            &canary.access,
+            &request,
+            &canary.executor(),
+            &registry,
+            CancellationToken::new(),
+            &RunOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (outcome.completed, outcome.not_evidence),
+            (1, 0),
+            "{outcome:#?}"
+        );
+        let report = gents_eval::report::load_report(
+            &canary.access,
+            &canary.owner,
+            &canary.runs_dir(),
+            run_id,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            report.cells[0].cases[0].mean_bp,
+            Some(expected_score),
+            "{report:#?}"
+        );
+        let trials = load_trials(&canary.access, &request.owner, run_id)
+            .await
+            .unwrap();
+        let at = locator(trial(&trials, "pagination"));
+        assert!(backend.observed_completion_bodies()[0]
+            .to_string()
+            .contains(&format!("Use browser_exec session {}", at.session_id)));
+        let trial_dir = canary.runs_dir().join(at.home_hint.unwrap());
+        let mut home =
+            EmbeddedHome::open_for_inspection(&trial_dir.join("home"), &at.trial_node_did)
+                .await
+                .unwrap();
+        home.set_evaluator(
+            canary.evaluator.clone(),
+            canary.evaluator.client_signing_capability().unwrap(),
+        );
+        let row = home
+            .client_access(&request.evaluator_did)
+            .unwrap()
+            .execute("{ BrowserEvalObservation { trial_id case_id stage_id passed details } }")
+            .await
+            .unwrap();
+        let [observation] = row["data"]["BrowserEvalObservation"]
+            .as_array()
+            .unwrap()
+            .as_slice()
+        else {
+            panic!("one durable website observation: {row}");
+        };
+        assert_eq!(observation["trial_id"], at.trial_node_did);
+        assert_eq!(observation["case_id"], "pagination");
+        assert_eq!(observation["stage_id"], "paginate");
+        assert_eq!(observation["passed"], visits);
+        assert!(observation["details"]
+            .as_str()
+            .unwrap()
+            .starts_with("fixture-state sha256:"));
+        home.node.shutdown().await.unwrap();
+    }
+}

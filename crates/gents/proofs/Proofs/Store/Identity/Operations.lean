@@ -304,6 +304,7 @@ def networkProtocolResource : String → Option String
   | "EvalRun" => some "operations"
   | "EvalTrial" => some "operations"
   | "EvalVerdict" => some "operations"
+  | "BrowserEvalObservation" => some "eval_fixture_observations"
   | "OptimizationJob" => some "operations"
   | "Callback" => some "configuration"
   | "CallbackBinding" => some "configuration"
