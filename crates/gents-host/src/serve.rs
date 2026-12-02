@@ -686,7 +686,18 @@ async fn serve_foreground(
         tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
     }
 
-    let p2p_config = resolve_server_p2p_config(&home_dir, &args)?;
+    let device_hub = match args.always_on {
+        Some(bind) => Some(
+            gents_p2p::device_hub::run_device_hub(
+                &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+                bind,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    let listed_hubs = shared_home_hubs(&data_dir, device_hub.as_ref())?;
+    let p2p_config = resolve_server_p2p_config(&home_dir, &args, &listed_hubs)?;
     if let Some(config) = p2p_config.as_ref() {
         log_p2p_hubs(&config.hubs);
         log_p2p_admission_config(config);
@@ -1509,9 +1520,28 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
     home_dir.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
 }
 
+/// On a shared home, record the hub this device runs, or that it runs none,
+/// in the home's device list, and return the hubs the list names. None for a
+/// home that is not shared.
+fn shared_home_hubs(
+    data_dir: &Path,
+    hub: Option<&gents_p2p::device_hub::DeviceHub>,
+) -> Result<Vec<String>> {
+    use gents_store::local::document_acp::{list_own_hub, listed_hubs, recorded_devices};
+    if recorded_devices(data_dir)?.is_empty() {
+        if let Some(hub) = hub {
+            tracing::info!(ticket = hub.ticket(), "relaying for other devices");
+        }
+        return Ok(Vec::new());
+    }
+    list_own_hub(data_dir, hub.map(|hub| hub.ticket().to_owned()))?;
+    Ok(listed_hubs(data_dir)?)
+}
+
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
+    listed_hubs: &[String],
 ) -> Result<Option<defra_node::PincConfig>> {
     if args.p2p_transport == P2pTransportArg::None {
         return Ok(None);
@@ -1557,7 +1587,7 @@ fn resolve_server_p2p_config(
         ),
         public_addrs: args.p2p_public_addrs.clone(),
         allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
-        hubs: args.p2p_hubs.clone(),
+        hubs: gents_p2p::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
         secret_key_path: Some(secret_key_path),
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: true,
@@ -1781,6 +1811,15 @@ mod server_key_tests {
             Some(Command::Server(args)) => args,
             _ => panic!("expected `server`"),
         }
+    }
+
+    #[test]
+    fn an_always_on_device_names_where_it_relays() {
+        assert_eq!(parse_server(&[]).always_on, None);
+        assert_eq!(
+            parse_server(&["--always-on", "0.0.0.0:9172"]).always_on,
+            Some("0.0.0.0:9172".parse().unwrap())
+        );
     }
 
     #[test]

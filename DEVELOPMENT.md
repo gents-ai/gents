@@ -95,6 +95,15 @@ device. The list is configuration read when the node starts, so a device
 added to it is admitted after the active device restarts. A new shared home
 keeps its node on a loopback port chosen at creation.
 
+A device that stays on runs a hub for the account's other devices with
+`gents server --always-on <IP:PORT>`: it relays their topic messages, among
+them the key exchange of encrypted documents, and their sessions, at that
+UDP address, under a key kept in `hub-secret-key` in the home. On a shared
+home its entry in the device list names the hub, and every device's node
+names the hubs its list names unless `--p2p-hub` (or `network.json`) names
+hubs, which replace them. A device's list changes only by pairing, so a hub
+started after a device paired is not in that device's list.
+
 ## Read the documents assigned to a node
 
 On an embedded Vera home, use the receiving node's local `ConfigAccess`.

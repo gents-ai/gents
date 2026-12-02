@@ -275,6 +275,12 @@ pub struct ServeArgs {
     )]
     pub p2p_public_addrs: Vec<SocketAddr>,
     #[arg(
+        long = "always-on",
+        value_name = "IP:PORT",
+        help = "This device stays on: carry the messages of the account's other devices at this UDP address, and list it in a shared home so they use it. --p2p-hub still names the hubs this node uses"
+    )]
+    pub always_on: Option<SocketAddr>,
+    #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
         help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
