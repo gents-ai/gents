@@ -1,0 +1,3 @@
+---- MODULE MCSchedulePendingAdvanceFenceNoAdvanceWake ----
+EXTENDS SchedulePendingAdvanceFence
+====

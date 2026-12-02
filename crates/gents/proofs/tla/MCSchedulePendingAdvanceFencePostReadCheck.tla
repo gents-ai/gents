@@ -1,0 +1,3 @@
+---- MODULE MCSchedulePendingAdvanceFencePostReadCheck ----
+EXTENDS SchedulePendingAdvanceFence
+====

@@ -7,7 +7,7 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
 use rapidhash::{RapidHashMap, RapidHashSet};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -25,16 +25,67 @@ const SCHEDULE_FAILURE_BACKOFF_BASE: Duration = Duration::from_secs(2);
 const SCHEDULE_FAILURE_BACKOFF_MAX: Duration = Duration::from_secs(60);
 const SCHEDULE_OBSERVED_COLLECTIONS: &[&str] = &["Trigger", "Schedule"];
 
+/// Lean `Triggers.ScheduleOccurrence.CursorPollAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CursorPollAction {
+    LoadCursor,
+    DeferUntilAdvance,
+}
+
+/// Lean `Triggers.ScheduleOccurrence.cursorPollAction`.
+pub(crate) fn cursor_poll_action(has_pending_advance: bool) -> CursorPollAction {
+    if has_pending_advance {
+        CursorPollAction::DeferUntilAdvance
+    } else {
+        CursorPollAction::LoadCursor
+    }
+}
+
+/// Lean `Triggers.ScheduleOccurrence.BatchWakeAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BatchWakeAction {
+    Ignore,
+    RecordCacheOnly,
+    RecordAndWake,
+}
+
+/// Lean `Triggers.ScheduleOccurrence.batchWakeAction`.
+pub(crate) fn batch_wake_action(
+    has_pending_advance: bool,
+    matches_cached: bool,
+    matches_pending_occurrence: bool,
+) -> BatchWakeAction {
+    if matches_cached {
+        BatchWakeAction::Ignore
+    } else if has_pending_advance {
+        if matches_pending_occurrence {
+            BatchWakeAction::Ignore
+        } else {
+            BatchWakeAction::RecordCacheOnly
+        }
+    } else {
+        BatchWakeAction::RecordAndWake
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct FailureBackoff {
     failures: u32,
     retry_after: Instant,
 }
 
+#[derive(Debug, Clone)]
+struct PendingAdvance {
+    occurrence_next_run_at: String,
+    advanced_next_run_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Default)]
 struct ScheduleRetryState {
     backoffs: RapidHashMap<(String, String), FailureBackoff>,
-    pending_advances: RapidHashMap<(String, String), DateTime<Utc>>,
+    pending_advances: RapidHashMap<String, PendingAdvance>,
     cached_next_run_at: RapidHashMap<String, String>,
 }
 
@@ -43,11 +94,92 @@ impl ScheduleRetryState {
         self.backoffs.retain(|(id, _), _| id != trigger_id);
     }
 
-    fn prune_stale_for_trigger(&mut self, trigger_id: &str, current_next_run_at: &str) {
+    fn prune_stale_backoffs_for_trigger(&mut self, trigger_id: &str, current_next_run_at: &str) {
         self.backoffs
             .retain(|(id, next_run_at), _| id != trigger_id || next_run_at == current_next_run_at);
-        self.pending_advances
-            .retain(|(id, next_run_at), _| id != trigger_id || next_run_at == current_next_run_at);
+    }
+
+    fn record_failure_backoff(
+        &mut self,
+        trigger_id: &str,
+        occurrence_next_run_at: &str,
+        backoff_base: Duration,
+        backoff_max: Duration,
+    ) {
+        let entry = self
+            .backoffs
+            .entry((trigger_id.to_owned(), occurrence_next_run_at.to_owned()))
+            .or_insert(FailureBackoff {
+                failures: 0,
+                retry_after: Instant::now(),
+            });
+        entry.failures = entry.failures.saturating_add(1);
+        let delay = schedule_failure_backoff(entry.failures, backoff_base, backoff_max);
+        entry.retry_after = Instant::now() + delay;
+    }
+
+    fn record_pending_advance(
+        &mut self,
+        trigger_id: &str,
+        trigger_doc_id: &str,
+        occurrence_next_run_at: String,
+        advanced_next_run_at: DateTime<Utc>,
+        advanced_next_run_at_str: String,
+    ) {
+        self.pending_advances.insert(
+            trigger_id.to_owned(),
+            PendingAdvance {
+                occurrence_next_run_at,
+                advanced_next_run_at,
+            },
+        );
+        self.cached_next_run_at
+            .insert(trigger_doc_id.to_owned(), advanced_next_run_at_str);
+    }
+}
+
+struct PendingAdvanceGuard {
+    retry_state: Arc<Mutex<ScheduleRetryState>>,
+    advance_wake: Arc<Notify>,
+    trigger_id: String,
+    trigger_doc_id: String,
+    armed: bool,
+}
+
+impl PendingAdvanceGuard {
+    fn new(
+        retry_state: Arc<Mutex<ScheduleRetryState>>,
+        advance_wake: Arc<Notify>,
+        trigger_id: String,
+        trigger_doc_id: String,
+    ) -> Self {
+        Self {
+            retry_state,
+            advance_wake,
+            trigger_id,
+            trigger_doc_id,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PendingAdvanceGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut state = self
+            .retry_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.pending_advances.remove(&self.trigger_id);
+        state.cached_next_run_at.remove(&self.trigger_doc_id);
+        drop(state);
+        self.advance_wake.notify_one();
     }
 }
 
@@ -106,6 +238,7 @@ pub struct ScheduleSource {
     trigger_collection_id: Option<String>,
     visible_schedules: RapidHashMap<String, bool>,
     retry_state: Arc<Mutex<ScheduleRetryState>>,
+    advance_wake: Arc<Notify>,
     tick_every: Duration,
     failure_backoff_base: Duration,
     failure_backoff_max: Duration,
@@ -130,6 +263,7 @@ impl ScheduleSource {
             trigger_collection_id: None,
             visible_schedules: RapidHashMap::default(),
             retry_state: Arc::new(Mutex::new(ScheduleRetryState::default())),
+            advance_wake: Arc::new(Notify::new()),
             tick_every: SCHEDULE_FALLBACK_POLL,
             failure_backoff_base: SCHEDULE_FAILURE_BACKOFF_BASE,
             failure_backoff_max: SCHEDULE_FAILURE_BACKOFF_MAX,
@@ -238,15 +372,15 @@ impl ScheduleSource {
         }
         let active_trigger_docs = snapshot
             .active_schedules()
-            .values()
-            .map(|schedule| schedule.trigger_doc_id.as_str())
-            .collect::<RapidHashSet<_>>();
+            .iter()
+            .map(|(trigger_id, schedule)| (schedule.trigger_doc_id.as_str(), trigger_id.as_str()))
+            .collect::<RapidHashMap<_, _>>();
         let mut changed_trigger_docs = Vec::new();
         let mut seen = RapidHashSet::default();
         for change in batch.changes {
             if Some(change.collection_id.as_str()) == self.trigger_collection_id.as_deref()
                 && !change.doc_id.is_empty()
-                && active_trigger_docs.contains(change.doc_id.as_str())
+                && active_trigger_docs.contains_key(change.doc_id.as_str())
                 && seen.insert(change.doc_id.clone())
             {
                 changed_trigger_docs.push(change.doc_id);
@@ -293,21 +427,38 @@ impl ScheduleSource {
                 return true;
             };
             let observed = row.get("next_run_at").and_then(serde_json::Value::as_str);
-            match (
-                observed,
-                state.cached_next_run_at.get(doc_id).map(String::as_str),
+            let pending = active_trigger_docs
+                .get(doc_id)
+                .copied()
+                .and_then(|trigger_id| state.pending_advances.get(trigger_id));
+            let cached = state.cached_next_run_at.get(doc_id).map(String::as_str);
+            let matches_cached = matches!((observed, cached), (Some(obs), Some(c)) if obs == c);
+            let matches_pending_occurrence = matches!(
+                (observed, pending),
+                (Some(obs), Some(entry)) if entry.occurrence_next_run_at == obs
+            );
+            let action = batch_wake_action(
+                pending.is_some(),
+                matches_cached,
+                matches_pending_occurrence,
+            );
+            if matches!(
+                action,
+                BatchWakeAction::RecordCacheOnly | BatchWakeAction::RecordAndWake
             ) {
-                (Some(obs), Some(cached)) if obs == cached => {}
-                (Some(obs), _) => {
-                    state
-                        .cached_next_run_at
-                        .insert(doc_id.to_owned(), obs.to_owned());
-                    any_changed = true;
+                match observed {
+                    Some(obs) => {
+                        state
+                            .cached_next_run_at
+                            .insert(doc_id.to_owned(), obs.to_owned());
+                    }
+                    None => {
+                        state.cached_next_run_at.remove(doc_id);
+                    }
                 }
-                (None, _) => {
-                    state.cached_next_run_at.remove(doc_id);
-                    any_changed = true;
-                }
+            }
+            if action == BatchWakeAction::RecordAndWake {
+                any_changed = true;
             }
         }
         any_changed
@@ -412,7 +563,36 @@ impl TriggerSource for ScheduleSource {
                     if schedule_chunk.is_empty() {
                         continue;
                     }
-                    let cursor_scopes = schedule_chunk
+                    let mut poll_chunk = Vec::with_capacity(schedule_chunk.len());
+                    {
+                        let state = self
+                            .retry_state
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        for &(trigger_id, resolved, node_did) in &schedule_chunk {
+                            let pending = state.pending_advances.get(trigger_id);
+                            match cursor_poll_action(pending.is_some()) {
+                                CursorPollAction::DeferUntilAdvance => {
+                                    if let Some(pending) = pending {
+                                        if let Ok(wait) =
+                                            (pending.advanced_next_run_at - now).to_std()
+                                        {
+                                            if !wait.is_zero() {
+                                                earliest_wake = min_duration(earliest_wake, wait);
+                                            }
+                                        }
+                                    }
+                                }
+                                CursorPollAction::LoadCursor => {
+                                    poll_chunk.push((trigger_id, resolved, node_did));
+                                }
+                            }
+                        }
+                    }
+                    if poll_chunk.is_empty() {
+                        continue;
+                    }
+                    let cursor_scopes = poll_chunk
                         .iter()
                         .map(|&(trigger_id, _, node_did)| {
                             (node_did.to_owned(), trigger_id.to_string())
@@ -421,7 +601,7 @@ impl TriggerSource for ScheduleSource {
                     let cursors = load_trigger_next_run_at_batch(&self.node, &cursor_scopes).await;
 
                     for ((trigger_id, resolved, node_did), next_run_at_result) in
-                        schedule_chunk.iter().copied().zip(cursors)
+                        poll_chunk.iter().copied().zip(cursors)
                     {
                         let next_run_at = match next_run_at_result {
                             Ok(Some(s)) => {
@@ -507,24 +687,14 @@ impl TriggerSource for ScheduleSource {
                         };
 
                         let key = (trigger_id.clone(), next_run_at.clone());
-                        let (pending_advance, backoff_until) = {
+                        let backoff_until = {
                             let mut state = self
                                 .retry_state
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            state.prune_stale_for_trigger(trigger_id, &next_run_at);
-                            (
-                                state.pending_advances.get(&key).copied(),
-                                state.backoffs.get(&key).map(|entry| entry.retry_after),
-                            )
+                            state.prune_stale_backoffs_for_trigger(trigger_id, &next_run_at);
+                            state.backoffs.get(&key).map(|entry| entry.retry_after)
                         };
-
-                        if let Some(advanced_dt) = pending_advance {
-                            let wait = (advanced_dt - now).to_std().unwrap_or_default();
-                            earliest_wake =
-                                min_duration(earliest_wake, wait.max(Duration::from_millis(10)));
-                            continue;
-                        }
 
                         if parsed > now {
                             let wait = (parsed - now).to_std().unwrap_or_default();
@@ -573,6 +743,7 @@ impl TriggerSource for ScheduleSource {
                         let trigger_doc_id_for_callback = resolved.trigger_doc_id.clone();
                         let owner_for_callback = node_did.to_owned();
                         let retry_state = self.retry_state.clone();
+                        let advance_wake = self.advance_wake.clone();
                         let backoff_base = self.failure_backoff_base;
                         let backoff_max = self.failure_backoff_max;
                         let occurrence_next_run_at = next_run_at.clone();
@@ -597,7 +768,7 @@ impl TriggerSource for ScheduleSource {
                             event_source_generation: None,
                             manual_command_run: None,
                             on_result: Box::new(move |result| {
-                                let mut clear_pending_advance = false;
+                                let mut pending_guard = None;
                                 let updates = match &result {
                                     FireResult::Fired { request_id: id }
                                     | FireResult::CommandStarted { run_id: id } => {
@@ -606,22 +777,22 @@ impl TriggerSource for ScheduleSource {
                                             fired = %id,
                                             "schedule fire materialized"
                                         );
-                                        clear_pending_advance = true;
-                                        let mut state = retry_state
+                                        retry_state
                                             .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        state.clear_trigger_backoffs(&trigger_id_for_callback);
-                                        state.pending_advances.insert(
-                                            (
-                                                trigger_id_for_callback.clone(),
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .record_pending_advance(
+                                                &trigger_id_for_callback,
+                                                &trigger_doc_id_for_callback,
                                                 occurrence_next_run_at.clone(),
-                                            ),
-                                            advanced_next_run_at,
-                                        );
-                                        state.cached_next_run_at.insert(
+                                                advanced_next_run_at,
+                                                advanced_next_run_at_str.clone(),
+                                            );
+                                        pending_guard = Some(PendingAdvanceGuard::new(
+                                            retry_state.clone(),
+                                            advance_wake.clone(),
+                                            trigger_id_for_callback.clone(),
                                             trigger_doc_id_for_callback.clone(),
-                                            advanced_next_run_at_str.clone(),
-                                        );
+                                        ));
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: Some(advanced_next_run_at_str.clone()),
@@ -632,22 +803,22 @@ impl TriggerSource for ScheduleSource {
                                         }
                                     }
                                     FireResult::Duplicate { .. } => {
-                                        clear_pending_advance = true;
-                                        let mut state = retry_state
+                                        retry_state
                                             .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        state.clear_trigger_backoffs(&trigger_id_for_callback);
-                                        state.pending_advances.insert(
-                                            (
-                                                trigger_id_for_callback.clone(),
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .record_pending_advance(
+                                                &trigger_id_for_callback,
+                                                &trigger_doc_id_for_callback,
                                                 occurrence_next_run_at.clone(),
-                                            ),
-                                            advanced_next_run_at,
-                                        );
-                                        state.cached_next_run_at.insert(
+                                                advanced_next_run_at,
+                                                advanced_next_run_at_str.clone(),
+                                            );
+                                        pending_guard = Some(PendingAdvanceGuard::new(
+                                            retry_state.clone(),
+                                            advance_wake.clone(),
+                                            trigger_id_for_callback.clone(),
                                             trigger_doc_id_for_callback.clone(),
-                                            advanced_next_run_at_str.clone(),
-                                        );
+                                        ));
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: Some(advanced_next_run_at_str.clone()),
@@ -658,22 +829,22 @@ impl TriggerSource for ScheduleSource {
                                         }
                                     }
                                     FireResult::Skipped { .. } => {
-                                        clear_pending_advance = true;
-                                        let mut state = retry_state
+                                        retry_state
                                             .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        state.clear_trigger_backoffs(&trigger_id_for_callback);
-                                        state.pending_advances.insert(
-                                            (
-                                                trigger_id_for_callback.clone(),
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .record_pending_advance(
+                                                &trigger_id_for_callback,
+                                                &trigger_doc_id_for_callback,
                                                 occurrence_next_run_at.clone(),
-                                            ),
-                                            advanced_next_run_at,
-                                        );
-                                        state.cached_next_run_at.insert(
+                                                advanced_next_run_at,
+                                                advanced_next_run_at_str.clone(),
+                                            );
+                                        pending_guard = Some(PendingAdvanceGuard::new(
+                                            retry_state.clone(),
+                                            advance_wake.clone(),
+                                            trigger_id_for_callback.clone(),
                                             trigger_doc_id_for_callback.clone(),
-                                            advanced_next_run_at_str.clone(),
-                                        );
+                                        ));
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: Some(advanced_next_run_at_str.clone()),
@@ -685,26 +856,15 @@ impl TriggerSource for ScheduleSource {
                                     }
                                     FireResult::Errored { error }
                                     | FireResult::Rejected { error } => {
-                                        let mut state = retry_state
+                                        retry_state
                                             .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        let entry = state
-                                            .backoffs
-                                            .entry((
-                                                trigger_id_for_callback.clone(),
-                                                occurrence_next_run_at.clone(),
-                                            ))
-                                            .or_insert(FailureBackoff {
-                                                failures: 0,
-                                                retry_after: Instant::now(),
-                                            });
-                                        entry.failures = entry.failures.saturating_add(1);
-                                        let delay = schedule_failure_backoff(
-                                            entry.failures,
-                                            backoff_base,
-                                            backoff_max,
-                                        );
-                                        entry.retry_after = Instant::now() + delay;
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .record_failure_backoff(
+                                                &trigger_id_for_callback,
+                                                &occurrence_next_run_at,
+                                                backoff_base,
+                                                backoff_max,
+                                            );
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: None,
@@ -715,26 +875,15 @@ impl TriggerSource for ScheduleSource {
                                         }
                                     }
                                     FireResult::BudgetExhausted { reason } => {
-                                        let mut state = retry_state
+                                        retry_state
                                             .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        let entry = state
-                                            .backoffs
-                                            .entry((
-                                                trigger_id_for_callback.clone(),
-                                                occurrence_next_run_at.clone(),
-                                            ))
-                                            .or_insert(FailureBackoff {
-                                                failures: 0,
-                                                retry_after: Instant::now(),
-                                            });
-                                        entry.failures = entry.failures.saturating_add(1);
-                                        let delay = schedule_failure_backoff(
-                                            entry.failures,
-                                            backoff_base,
-                                            backoff_max,
-                                        );
-                                        entry.retry_after = Instant::now() + delay;
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .record_failure_backoff(
+                                                &trigger_id_for_callback,
+                                                &occurrence_next_run_at,
+                                                backoff_base,
+                                                backoff_max,
+                                            );
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: None,
@@ -749,7 +898,7 @@ impl TriggerSource for ScheduleSource {
                                     }
                                 };
                                 tokio::spawn(async move {
-                                    if let Err(e) = update_trigger_runtime_fields(
+                                    match update_trigger_runtime_fields(
                                         &node_for_callback,
                                         &owner_for_callback,
                                         &trigger_id_for_callback,
@@ -757,25 +906,58 @@ impl TriggerSource for ScheduleSource {
                                     )
                                     .await
                                     {
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .cached_next_run_at
-                                            .remove(&trigger_doc_id_for_callback);
-                                        tracing::warn!(
-                                            trigger_id = %trigger_id_for_callback,
-                                            error = %e,
-                                            "failed to write Trigger runtime fields after fire",
-                                        );
-                                    }
-                                    if clear_pending_advance {
-                                        let mut state = retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                        state.pending_advances.remove(&(
-                                            trigger_id_for_callback,
-                                            occurrence_next_run_at,
-                                        ));
+                                        Ok(()) => {
+                                            if let Some(mut guard) = pending_guard {
+                                                let cache_diverged = {
+                                                    let mut state =
+                                                        retry_state.lock().unwrap_or_else(
+                                                            |poisoned| poisoned.into_inner(),
+                                                        );
+                                                    state
+                                                        .pending_advances
+                                                        .remove(&trigger_id_for_callback);
+                                                    guard.disarm();
+                                                    state.clear_trigger_backoffs(
+                                                        &trigger_id_for_callback,
+                                                    );
+                                                    state
+                                                        .cached_next_run_at
+                                                        .get(&trigger_doc_id_for_callback)
+                                                        .map(String::as_str)
+                                                        != Some(advanced_next_run_at_str.as_str())
+                                                };
+                                                if cache_diverged
+                                                    || advanced_next_run_at <= Utc::now()
+                                                {
+                                                    advance_wake.notify_one();
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            tracing::warn!(
+                                                trigger_id = %trigger_id_for_callback,
+                                                error = %e,
+                                                "failed to write Trigger runtime fields after fire",
+                                            );
+                                            let mut state = retry_state
+                                                .lock()
+                                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                            state
+                                                .cached_next_run_at
+                                                .remove(&trigger_doc_id_for_callback);
+                                            if let Some(mut guard) = pending_guard {
+                                                state
+                                                    .pending_advances
+                                                    .remove(&trigger_id_for_callback);
+                                                guard.disarm();
+                                                state.record_failure_backoff(
+                                                    &trigger_id_for_callback,
+                                                    &occurrence_next_run_at,
+                                                    backoff_base,
+                                                    backoff_max,
+                                                );
+                                            }
+                                        }
                                     }
                                 });
                             }),
@@ -822,6 +1004,7 @@ impl TriggerSource for ScheduleSource {
                                 }
                             }
                         }
+                        _ = self.advance_wake.notified() => break false,
                         _ = tokio::time::sleep_until(wake_deadline) => {
                             self.visible_schedules.clear();
                             break true;

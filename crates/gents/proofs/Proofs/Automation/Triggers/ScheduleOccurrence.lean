@@ -237,4 +237,81 @@ theorem offered_occurrences_never_collide (owner trigger : String) (render : Nat
     (by intro a b h; exact render_injective (retryKey_injective h).2.2)
     (ScheduleCadence.cursor_fires_each_occurrence_once next policy increasing ticks due)
 
+inductive CursorPollAction where
+  /-- Query `Trigger.next_run_at` from the store. -/
+  | loadCursor
+  /-- Skip querying the store and wait for the in-flight advance to settle. -/
+  | deferUntilAdvance
+  deriving DecidableEq, Repr
+
+/-- Whether a schedule tick queries the store for a Trigger's `next_run_at`
+cursor or defers until its in-flight cursor advance settles.
+
+Decision: while an advance write (`pending_advances`) for a Trigger is in
+flight, a tick must not load `Trigger.next_run_at` from the store. Checking
+`pending_advances` only after `load_trigger_next_run_at_batch` admits a TOCTOU
+interleaving: the tick reads the pre-advance cursor `T0`, the advance task
+commits `T1` (`last_status = "fired"`, `fire_count += 1`) and clears its
+pending entry, and the tick resumes with its stale `T0`, re-emits `T0`,
+receives `FireResult::Duplicate`, and spawns a second runtime write that
+overwrites `Trigger.last_status` from `"fired"` to `"duplicate"`.
+The interleaving is modeled in `tla/SchedulePendingAdvanceFence.tla`. -/
+def cursorPollAction (hasPendingAdvance : Bool) : CursorPollAction :=
+  if hasPendingAdvance then .deferUntilAdvance else .loadCursor
+
+inductive BatchWakeAction where
+  /-- Leave `cached_next_run_at` intact and do not wake. -/
+  | ignore
+  /-- Update `cached_next_run_at` without waking while an advance is in flight. -/
+  | recordCacheOnly
+  /-- Update `cached_next_run_at` and wake the schedule loop. -/
+  | recordAndWake
+  deriving DecidableEq, Repr
+
+/-- How `ScheduleSource::should_wake_on_batch` handles a changed `Trigger` row
+given whether an advance is in flight (`hasPendingAdvance`), whether the
+observed `next_run_at` matches `cached_next_run_at` (`matchesCached`), and
+whether it matches the in-flight advance's pre-advance occurrence
+(`matchesPendingOccurrence`).
+
+Decision: a cached match always ignores (`matchesCached` takes precedence).
+While an advance is in flight, observing the pre-advance cursor `T0` (from a
+concurrent write such as `Trigger.last_run`) also ignores so
+`cached_next_run_at` stays on `T1` and the loop does not spuriously wake;
+observing any other cursor records the new cache value without waking yet so
+completion of the advance detects cache divergence and wakes promptly. When no
+advance is in flight, any cursor differing from the cache updates the cache and
+wakes the loop. -/
+def batchWakeAction (hasPendingAdvance matchesCached matchesPendingOccurrence : Bool) :
+    BatchWakeAction :=
+  if matchesCached then .ignore
+  else if hasPendingAdvance then
+    if matchesPendingOccurrence then .ignore else .recordCacheOnly
+  else .recordAndWake
+
+theorem pending_advance_defers_cursor_load :
+    cursorPollAction true = .deferUntilAdvance := rfl
+
+theorem idle_trigger_loads_cursor :
+    cursorPollAction false = .loadCursor := rfl
+
+theorem pending_advance_never_wakes_on_batch (matchesCached matchesPendingOccurrence : Bool) :
+    batchWakeAction true matchesCached matchesPendingOccurrence ≠ .recordAndWake := by
+  cases matchesCached <;> cases matchesPendingOccurrence <;> decide
+
+theorem pending_occurrence_does_not_clobber_cache (matchesCached : Bool) :
+    batchWakeAction true matchesCached true = .ignore := by
+  cases matchesCached <;> rfl
+
+theorem idle_changed_cursor_wakes (matchesPendingOccurrence : Bool) :
+    batchWakeAction false false matchesPendingOccurrence = .recordAndWake := by
+  cases matchesPendingOccurrence <;> rfl
+
+theorem cached_cursor_never_wakes (hasPendingAdvance matchesPendingOccurrence : Bool) :
+    batchWakeAction hasPendingAdvance true matchesPendingOccurrence = .ignore := by
+  cases hasPendingAdvance <;> cases matchesPendingOccurrence <;> rfl
+
+theorem pending_external_edit_records_cache_only :
+    batchWakeAction true false false = .recordCacheOnly := rfl
+
 end Triggers.ScheduleOccurrence
