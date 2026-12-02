@@ -299,10 +299,6 @@ export function withSentTurns(
     they appear once, whole, instead of flashing a placeholder and jumping. */
 export const SETTLE_MS = 1_500;
 
-/** The rows to draw now: a message still loading is left out until it is
-    complete or has been loading for `graceMs`; inputs this device sent are
-    always drawn, since their own copy was replaced by the row. `firstSeen`
-    keeps when each held row was first seen loading. */
 /** An input's text, once this device has shown it, stays shown: a later read
     that has the input's row but not yet its message (a reload, the request
     turning from queued to running) would otherwise swap the text for "still
@@ -368,13 +364,13 @@ export function keepLiveReplies(
   let changed = false;
   const out = items.map((item, index) => {
     if (item.kind !== "assistantMessage" || !item.requestId) return item;
+    if (newest.get(item.requestId) !== index) return item;
     const text = live.get(item.requestId);
     if (text === undefined) return item;
     if (item.reconstruction.state !== "loading") {
       if (item.reconstruction.state === "ready") live.delete(item.requestId);
       return item;
     }
-    if (newest.get(item.requestId) !== index) return item;
     changed = true;
     standIns?.add(item.itemKey);
     return { ...item, content: text, reconstruction: { state: "ready" as const } };

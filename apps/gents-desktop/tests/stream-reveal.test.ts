@@ -647,6 +647,52 @@ describe("holding back messages still loading", () => {
     keepLiveReplies([saved("ready")], live);
     expect(live.has("req-9")).toBe(false);
   });
+
+  it("keeps the newest reply's live stand-in when an earlier reply on the same turn is already ready", () => {
+    const live = new Map<string, string>();
+    const streaming = {
+      kind: "liveAssistant",
+      itemKey: "live-assistant-req-tool",
+      content: "Final answer after tool calls.",
+      reasoning: null,
+    } as unknown as RenderedTimelineItem;
+    keepLiveReplies([streaming], live);
+    const earlierReady = {
+      kind: "assistantMessage",
+      itemKey: "m-1",
+      requestId: "req-tool",
+      sequence: 1,
+      content: "Checking the file first.",
+      reasoning: null,
+      timestamp: null,
+      reconstruction: { state: "ready" },
+    } as unknown as RenderedTimelineItem;
+    const newestLoading = {
+      kind: "assistantMessage",
+      itemKey: "m-2",
+      requestId: "req-tool",
+      sequence: 3,
+      content: null,
+      reasoning: null,
+      timestamp: null,
+      reconstruction: { state: "loading" },
+    } as unknown as RenderedTimelineItem;
+    const standIns = new Set<string>();
+    const [first, second] = keepLiveReplies(
+      [earlierReady, newestLoading],
+      live,
+      undefined,
+      standIns,
+    );
+    expect(first).toBe(earlierReady);
+    expect(second).toMatchObject({
+      itemKey: "m-2",
+      content: "Final answer after tool calls.",
+      reconstruction: { state: "ready" },
+    });
+    expect([...standIns]).toEqual(["m-2"]);
+    expect(live.has("req-tool")).toBe(true);
+  });
 });
 
 describe("which saved replies arrived while the transcript was drawn", () => {
