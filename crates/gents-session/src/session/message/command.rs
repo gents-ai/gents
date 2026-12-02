@@ -239,7 +239,7 @@ impl AgentToolParams {
             AgentVerb::Message => {
                 reject_unknown_options(
                     &self.options,
-                    &["session_id", "message", "task", "delivery"],
+                    &["session_id", "message", "prompt", "task", "delivery"],
                     "message",
                 )?;
                 let session_id = positional_or_option_string(
@@ -250,6 +250,17 @@ impl AgentToolParams {
                     "message",
                 )?;
                 let message = optional_string(&self.options, "message", "/options/message")?;
+                let prompt = optional_string(&self.options, "prompt", "/options/prompt")?;
+                let message = match (message, prompt) {
+                    (Some(_), Some(_)) => {
+                        return Err(AgentCommandError::new(
+                            "/options",
+                            "provide at most one of options.message or options.prompt",
+                        ));
+                    }
+                    (Some(m), None) | (None, Some(m)) => Some(m),
+                    (None, None) => None,
+                };
                 let task: Option<TaskBody> =
                     optional_typed(&self.options, "task", "/options/task")?;
                 let delivery: Option<AgentMessageDelivery> =
@@ -416,4 +427,53 @@ pub fn parse_agent_command_str(args: &str) -> Result<AgentCommand, AgentCommandE
         AgentCommandError::new("/", format!("invalid agent arguments: {error}"))
     })?;
     params.parse()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_message_accepts_prompt_alias_and_rejects_duplicate_body_keys() {
+        let parsed = parse_agent_command_str(
+            r#"{"argv":["message","sess-1"],"options":{"prompt":"check status","delivery":"steer"}}"#,
+        )
+        .expect("prompt alias should parse");
+        match parsed {
+            AgentCommand::Message(args) => {
+                assert_eq!(args.session_id, "sess-1");
+                assert_eq!(args.message.as_deref(), Some("check status"));
+                assert_eq!(args.delivery, Some(AgentMessageDelivery::Steer));
+                assert!(args.body().is_ok());
+            }
+            other => panic!("expected Message, got {other:?}"),
+        }
+
+        let both_err = parse_agent_command_str(
+            r#"{"argv":["message","sess-1"],"options":{"message":"hi","prompt":"hello"}}"#,
+        )
+        .unwrap_err();
+        assert_eq!(both_err.path, "/options");
+        assert!(
+            both_err
+                .message
+                .contains("provide at most one of options.message or options.prompt"),
+            "{both_err}"
+        );
+
+        let prompt_and_task = parse_agent_command_str(
+            r#"{"argv":["message","sess-1"],"options":{"prompt":"hi","task":{"task_id":"t-1"}}}"#,
+        )
+        .expect("shape parses before body invariant check");
+        match prompt_and_task {
+            AgentCommand::Message(args) => {
+                let err = args.body().err().expect("prompt + task must be rejected");
+                assert!(
+                    err.contains("provide exactly one of message or task"),
+                    "{err}"
+                );
+            }
+            other => panic!("expected Message, got {other:?}"),
+        }
+    }
 }

@@ -248,30 +248,48 @@ impl Catalog {
         match self.describe_one(trimmed, host) {
             Ok(def) => Ok(describe_tool_value(&def)),
             Err(err @ DiscoverError::Failed(_)) => {
-                let mut parts = trimmed.split_whitespace();
-                let first = parts.next();
-                let rest: Vec<&str> = parts.collect();
-                if let Some(root) = first.filter(|_| !rest.is_empty()) {
+                let (stripped, had_prefix) = match trimmed.strip_prefix("tools.") {
+                    Some(rest) => (rest.trim(), true),
+                    None => (trimmed, false),
+                };
+                let stripped = stripped.strip_suffix("()").unwrap_or(stripped).trim();
+                if stripped.is_empty() {
+                    return Err(err);
+                }
+
+                let words: Vec<&str> = stripped.split_whitespace().collect();
+                if words.len() == 1 && !words[0].contains('.') {
+                    if had_prefix || stripped != trimmed {
+                        match self.describe_one(words[0], host) {
+                            Ok(def) => return Ok(describe_tool_value(&def)),
+                            Err(stop @ (DiscoverError::Stopped | DiscoverError::Protocol(_))) => {
+                                return Err(stop);
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                    return Err(err);
+                }
+
+                let mut candidates: Vec<(&str, Vec<&str>)> = Vec::new();
+                if words.len() >= 2 {
+                    candidates.push((words[0], words[1..].to_vec()));
+                }
+                if words[0].contains('.') {
+                    let dot_parts: Vec<&str> =
+                        words[0].split('.').filter(|seg| !seg.is_empty()).collect();
+                    if dot_parts.len() >= 2 {
+                        let mut rest = dot_parts[1..].to_vec();
+                        rest.extend(words[1..].iter().copied());
+                        candidates.push((dot_parts[0], rest));
+                    }
+                }
+
+                for (root, rest) in candidates {
                     match self.describe_one(root, host) {
                         Ok(def) if is_command_schema(&def.parameters) => {
                             let mut value = describe_tool_value(&def);
-                            let mut help_argv: Vec<&str> = Vec::with_capacity(rest.len() + 1);
-                            if rest.first().copied() != Some("help") {
-                                help_argv.push("help");
-                            }
-                            help_argv.extend(rest.iter().copied());
-                            let argv_items: Vec<String> = help_argv
-                                .iter()
-                                .map(|s| {
-                                    serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""))
-                                })
-                                .collect();
-                            let tool_ref = format_tool_ref(&def.name);
-                            let note = format!(
-                                "{} is a single command tool; for subcommand help run script: return await {tool_ref}({{argv: [{}]}});",
-                                def.name,
-                                argv_items.join(", ")
-                            );
+                            let note = command_subcommand_note(&def.name, &rest);
                             if let Some(obj) = value.as_object_mut() {
                                 obj.insert("note".to_owned(), Value::String(note));
                             }
@@ -286,6 +304,39 @@ impl Catalog {
                 Err(err)
             }
             Err(other) => Err(other),
+        }
+    }
+}
+
+fn command_subcommand_note(tool_name: &str, rest: &[&str]) -> String {
+    let mut topic: Vec<&str> = rest.to_vec();
+    while topic.first().copied() == Some("help") {
+        topic.remove(0);
+    }
+    while topic.last().copied() == Some("help") {
+        topic.pop();
+    }
+    let tool_ref = format_tool_ref(tool_name);
+    match topic.as_slice() {
+        [] => format!(
+            "{tool_name} is a single command tool; for subcommand help run script: return await {tool_ref}.help();"
+        ),
+        [single] => {
+            let chained = format_chained_call(tool_name, &[single, "help"]);
+            let quoted = serde_json::to_string(single).unwrap_or_else(|_| format!("\"{single}\""));
+            format!(
+                "{tool_name} is a single command tool; for subcommand help run script: return {chained}; (or await {tool_ref}.help({quoted});)"
+            )
+        }
+        many => {
+            let args: Vec<String> = many
+                .iter()
+                .map(|s| serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\"")))
+                .collect();
+            format!(
+                "{tool_name} is a single command tool; for subcommand help run script: return await {tool_ref}.help({});",
+                args.join(", ")
+            )
         }
     }
 }
@@ -1411,7 +1462,7 @@ mod tests {
         assert_eq!(db_query["command"], true);
         assert_eq!(
             db_query["note"],
-            r#"db is a single command tool; for subcommand help run script: return await tools.db({argv: ["help", "query"]});"#
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.query.help(); (or await tools.db.help("query");)"#
         );
 
         let config_agent = answer("describe config agent", true, &host).unwrap();
@@ -1419,17 +1470,54 @@ mod tests {
         assert_eq!(config_agent["command"], true);
         assert_eq!(
             config_agent["note"],
-            r#"config is a single command tool; for subcommand help run script: return await tools.config({argv: ["help", "agent"]});"#
+            r#"config is a single command tool; for subcommand help run script: return await tools.config.agent.help(); (or await tools.config.help("agent");)"#
         );
 
         let config_help = answer("describe config help", true, &host).unwrap();
         assert_eq!(
             config_help["note"],
-            r#"config is a single command tool; for subcommand help run script: return await tools.config({argv: ["help"]});"#
+            r#"config is a single command tool; for subcommand help run script: return await tools.config.help();"#
         );
+
+        let dotted_tools = answer("describe tools.db.schema", true, &host).unwrap();
+        assert_eq!(dotted_tools["name"], "db");
+        assert_eq!(dotted_tools["command"], true);
+        assert_eq!(
+            dotted_tools["note"],
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.schema.help(); (or await tools.db.help("schema");)"#
+        );
+
+        let dotted_bare = answer("describe db.schema", true, &host).unwrap();
+        assert_eq!(dotted_bare["name"], "db");
+        assert_eq!(dotted_bare["note"], dotted_tools["note"]);
+
+        let dotted_parens = answer("describe tools.db.schema()", true, &host).unwrap();
+        assert_eq!(dotted_parens["name"], "db");
+        assert_eq!(dotted_parens["note"], dotted_tools["note"]);
+
+        let dotted_deep = answer("describe tools.db.schema.collection", true, &host).unwrap();
+        assert_eq!(dotted_deep["name"], "db");
+        assert_eq!(
+            dotted_deep["note"],
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.help("schema", "collection");"#
+        );
+
+        let prefixed_root_cmd = answer("describe tools.db", true, &host).unwrap();
+        assert_eq!(prefixed_root_cmd["name"], "db");
+        assert!(prefixed_root_cmd.get("note").is_none());
+
+        let prefixed_root_flat = answer("describe tools.read", true, &host).unwrap();
+        assert_eq!(prefixed_root_flat["name"], "read");
+        assert!(prefixed_root_flat.get("note").is_none());
 
         // Non-command tool still fails rather than returning a command-tool note.
         let flat_err = answer("describe read extra", true, &host).unwrap_err();
         assert!(flat_err.contains("read extra"), "{flat_err}");
+
+        let dotted_flat_err = answer("describe tools.read.extra", true, &host).unwrap_err();
+        assert!(
+            dotted_flat_err.contains("tools.read.extra"),
+            "{dotted_flat_err}"
+        );
     }
 }

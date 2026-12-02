@@ -382,13 +382,12 @@ async fn session_message_tool_definitions_register_expected_surface() {
             .unwrap(),
     )
     .unwrap();
-    for field in ["session_id", "message", "task", "delivery"] {
+    for field in ["session_id", "message", "prompt", "task", "delivery"] {
         assert!(
             message_help["options"].get(field).is_some(),
             "agent message advertises {field}"
         );
     }
-    assert!(message_help["options"].get("prompt").is_none());
 
     let interrupt_help: serde_json::Value = serde_json::from_str(
         &tools[0]
