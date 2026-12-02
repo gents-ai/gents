@@ -75,6 +75,15 @@ const jobPack = {
   target_packs: [],
 };
 
+const manyToolPack = {
+  plugins: [
+    { plugin: "fixture/job_fixture", pack: "fixture/job_pack", job: true },
+    { plugin: "fixture/web_fetch", pack: "fixture/job_pack", job: false },
+    { plugin: "fixture/web_crawl", pack: "fixture/job_pack", job: false },
+  ],
+  target_packs: [],
+};
+
 describe("PacksPanel Enable for agent", () => {
   beforeEach(() => {
     wirePack.mockReset();
@@ -89,6 +98,32 @@ describe("PacksPanel Enable for agent", () => {
       await screen.findAllByRole("button", { name: "Enable for agent" }),
     ).toHaveLength(1);
     expect(wirePack).not.toHaveBeenCalled();
+  });
+
+  it("offers one button per pack and asks which of its tools to enable", async () => {
+    const user = userEvent.setup();
+    show(["fixture/job_pack"], manyToolPack);
+    const buttons = await screen.findAllByRole("button", { name: "Enable for agent" });
+    expect(buttons).toHaveLength(1);
+    await user.click(buttons[0]!);
+    expect(
+      await screen.findByRole("menuitem", { name: "fixture/job_fixture" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "fixture/web_fetch" })).toBeTruthy();
+    await user.click(screen.getByRole("menuitem", { name: "fixture/web_crawl" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("Enable fixture/web_crawl for an agent"),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(wirePack).toHaveBeenCalledWith({
+        plugin: "fixture/web_crawl",
+        agent: "default",
+        targetsFrom: [],
+        remove: false,
+        preview: true,
+      }),
+    );
   });
 
   it("the consent dialog shows the previewed job block before wiring", async () => {

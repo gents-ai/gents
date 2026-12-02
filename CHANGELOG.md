@@ -25,6 +25,9 @@ source consistency checks, not a separate runtime compatibility version.
   substitution reads `"123"` stays the string `"123"`. Substituted text that is
   not the field's scalar is refused, naming the field's path and the variable.
   Breaking only for a pack that relied on such a substitution being rejected.
+- A pack that ships several plugins offers one Enable for agent button, which
+  asks which of its tools to enable, instead of repeating the same button on
+  its line for every plugin (#4444).
 
 ## 1.0.0-rc3 - 2026-11-30
 

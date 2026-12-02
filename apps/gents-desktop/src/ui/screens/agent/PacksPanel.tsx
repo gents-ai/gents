@@ -1,5 +1,11 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Button } from "@gents/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@gents/ui/components/dropdown-menu";
 import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
 import { toast } from "sonner";
@@ -125,13 +131,15 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
     await refresh();
   }
 
-  /* the buttons that open the dialog for an installed pack */
+  /* one button a pack: a pack that ships several tools asks which one to
+     enable, so its line does not repeat the same button per plugin */
   function enableFor(pack: string) {
-    const plugins = sources.plugins.filter((p) => p.pack === pack);
-    if (plugins.length > 0) {
-      return plugins.map(({ plugin }) => (
+    const plugins = sources.plugins.filter((p) => p.pack === pack).map((p) => p.plugin);
+    if (plugins.length === 0) return null;
+    if (plugins.length === 1) {
+      const plugin = plugins[0]!;
+      return (
         <Button
-          key={plugin}
           size="sm"
           variant="outline"
           disabled={busy !== null}
@@ -139,9 +147,27 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
         >
           Enable for agent
         </Button>
-      ));
+      );
     }
-    return null;
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button size="sm" variant="outline" disabled={busy !== null} />}
+        >
+          Enable for agent
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-40">
+          {plugins.map((plugin) => (
+            <DropdownMenuItem
+              key={plugin}
+              onClick={() => setWiring({ plugin, targetsFrom: [] })}
+            >
+              {plugin}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
   }
 
   return (
