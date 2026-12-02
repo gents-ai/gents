@@ -400,6 +400,7 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::PairingNotFromActive,
         DocumentAcpError::PairingOtherAccount,
         DocumentAcpError::PairingTooLarge,
+        DocumentAcpError::PairingWithoutAddress,
         DocumentAcpError::DevicesDamaged,
         DocumentAcpError::Listener(std::io::Error::other("taken")),
         DocumentAcpError::KeysDamaged,

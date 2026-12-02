@@ -79,6 +79,7 @@ impl Devices {
             candidate_peer: "peer".into(),
             candidate_name: None,
             candidate_sealing_key: Some(key.public_key()),
+            candidate_listen: Some("127.0.0.1:4200".into()),
             candidate_ticket: "ticket".into(),
             owner_node_did: self.active.did().to_owned(),
             profile: "client".into(),

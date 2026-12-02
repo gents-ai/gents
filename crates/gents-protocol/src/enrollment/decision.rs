@@ -217,6 +217,7 @@ mod sealed_answer_tests {
             candidate_peer: "peer".into(),
             candidate_name: None,
             candidate_sealing_key: sealing_key,
+            candidate_listen: None,
             candidate_ticket: "ticket".into(),
             owner_node_did: "did:key:owner".into(),
             profile: "client".into(),

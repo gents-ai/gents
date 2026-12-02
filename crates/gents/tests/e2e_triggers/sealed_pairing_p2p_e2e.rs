@@ -14,7 +14,7 @@ use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
 use gents_store::local::document_acp::{
-    join_shared_home, open_pairing, pair_device, seal_pairing, JoiningDevice, PairingKey,
+    join_shared_home, open_pairing, pair_device, seal_pairing, PairingKey,
 };
 use gents_store::local::store_key::StoreKey;
 use gents_store::test_support::shared_home;
@@ -132,15 +132,18 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await
     .unwrap();
     let key = PairingKey::generate().unwrap();
+    let listen = shared_home::free_listen().unwrap();
     let request = request_enrollment_sealed_to(
         &guest.node,
         guest.node_identity.as_ref(),
         &invite.token,
         Some(key.public_key()),
+        Some(listen),
     )
     .await
     .unwrap();
     assert_eq!(request.candidate_sealing_key, Some(key.public_key()));
+    assert_eq!(request.candidate_listen, Some(listen.to_string()));
 
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
     let pending = found("the request reaches the active device", || async {
@@ -156,11 +159,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await;
     assert_eq!(pending, request, "the request arrives as it was signed");
 
-    let joining = JoiningDevice {
-        node: pending.candidate_did.clone(),
-        listen: shared_home::free_listen().unwrap(),
-    };
-    let (pairing, active) = pair_device(&active_data, Arc::new(active), joining, dial, |node| {
+    let (pairing, active) = pair_device(&active_data, Arc::new(active), &pending, dial, |node| {
         let (data, key, identity) = (&active_data, &active_key, &host.node_identity);
         async move {
             node.shutdown().await?;

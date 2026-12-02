@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use acp::{DocumentPermission, Identity};
 use defra_node::{Node, QueryRequest};
+use gents_protocol::enrollment::EnrollmentRequestRecord;
 
 use super::super::embedded_vera::{load_held, reserve_listen};
 use super::super::{
     configure, configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir,
     DevicePart, DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
 };
-use super::{join_shared_home, pair_device, JoiningDevice};
+use super::{join_shared_home, pair_device};
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::store_key::StoreKey;
 
@@ -136,6 +137,34 @@ where
     Ok(())
 }
 
+/// The pending request of the device with Node `node` that listens at
+/// `listen`, as the active device holds it once verified.
+fn request(node: &str, listen: Option<std::net::SocketAddr>) -> EnrollmentRequestRecord {
+    EnrollmentRequestRecord {
+        protocol_version: gents_protocol::enrollment::ENROLLMENT_PROTOCOL_VERSION,
+        request_id: "enroll-request".into(),
+        request_digest: "digest".into(),
+        offer_id: "offer".into(),
+        offer_token: "token".into(),
+        challenge: "challenge".into(),
+        network_id: "network".into(),
+        admin_did: "did:key:admin".into(),
+        server_peer: "server".into(),
+        candidate_did: node.to_owned(),
+        candidate_peer: "peer".into(),
+        candidate_name: None,
+        candidate_sealing_key: None,
+        candidate_listen: listen.map(|listen| listen.to_string()),
+        candidate_ticket: "ticket".into(),
+        owner_node_did: "did:key:admin".into(),
+        profile: "client".into(),
+        client_nonce: "nonce".into(),
+        issued_at: "2030-01-01T00:00:00Z".into(),
+        expires_at: "2030-01-01T01:00:00Z".into(),
+        candidate_sig: vec![1; 64],
+    }
+}
+
 fn users(policy: &str) -> String {
     format!("type Users @policy(id: \"{policy}\", resource: \"users\") {{ name: String }}")
 }
@@ -188,22 +217,33 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     let dial = recorded_deployment(&active_home.data)?
         .and_then(|deployment| deployment.listen)
         .expect("a shared home keeps its listener");
-    let joining = JoiningDevice {
-        node: joining_home.identity.did().to_owned(),
-        listen: reserve_listen()?,
-    };
+    let listen = reserve_listen()?;
+    let joining = request(joining_home.identity.did(), Some(listen));
+
+    let active = Arc::new(active);
+    for unreachable in [None, Some("127.0.0.1:0"), Some("127.0.0.1")] {
+        let mut named = joining.clone();
+        named.candidate_listen = unreachable.map(str::to_owned);
+        let refused = pair_device(
+            &active_home.data,
+            Arc::clone(&active),
+            &named,
+            dial,
+            |_| async { Ok::<(), std::io::Error>(()) },
+        )
+        .await;
+        assert!(
+            matches!(refused, Err(DocumentAcpError::PairingWithoutAddress)),
+            "{unreachable:?}: {refused:?}"
+        );
+        assert_eq!(recorded_devices(&active_home.data)?.len(), 1);
+    }
 
     let kept = std::sync::Mutex::new(None);
-    let refused = pair_device(
-        &active_home.data,
-        Arc::new(active),
-        joining.clone(),
-        dial,
-        |node| async {
-            *kept.lock().expect("unpoisoned") = Some(node);
-            Err::<(), _>(std::io::Error::other("the node did not start again"))
-        },
-    )
+    let refused = pair_device(&active_home.data, active, &joining, dial, |node| async {
+        *kept.lock().expect("unpoisoned") = Some(node);
+        Err::<(), _>(std::io::Error::other("the node did not start again"))
+    })
     .await;
     let active = kept
         .into_inner()
@@ -216,7 +256,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         "a pairing whose restart failed lists no device"
     );
 
-    let (pairing, active) = pair_device(&active_home.data, active, joining, dial, |node| async {
+    let (pairing, active) = pair_device(&active_home.data, active, &joining, dial, |node| async {
         node.shutdown().await?;
         drop(node);
         active_home.open().await
@@ -227,6 +267,14 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     let export = pairing.deployment.record().to_vec();
     let listed = recorded_devices(&active_home.data)?;
     assert_eq!(listed, pairing.devices());
+    assert!(
+        listed
+            .iter()
+            .any(|device| device.key == pairing.device_key()
+                && device.address == listen
+                && device.node == joining_home.identity.did()),
+        "the joining device is listed where its request says it listens: {listed:?}"
+    );
     assert!(
         listed
             .iter()
@@ -345,15 +393,12 @@ async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     .await?
     .expect("deployment");
     record(&home.data, &deployment)?;
-    let joining = JoiningDevice {
-        node: home.identity.did().to_owned(),
-        listen: reserve_listen()?,
-    };
+    let joining = request(home.identity.did(), Some(reserve_listen()?));
     let node = Arc::new(node);
     let refused = pair_device(
         &home.data,
         Arc::clone(&node),
-        joining,
+        &joining,
         "127.0.0.1:9".parse()?,
         |_| async { Ok::<(), std::io::Error>(()) },
     )

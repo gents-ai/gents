@@ -139,6 +139,15 @@ theorem removing_candidate_sealing_key_changes_signed_fields (r : Request) (key 
   have hlen := congrArg List.length h
   simp [canonicalRequestFields, canonicalRequestTextFields, candidateSealingKeyFields,
     textFieldsToBytes] at hlen
+  omega
+
+theorem removing_candidate_listen_changes_signed_fields (r : Request) (listen : String) :
+    canonicalRequestFields { r with candidateListen := some listen } ≠
+      canonicalRequestFields { r with candidateListen := none } := by
+  intro h
+  have hlen := congrArg List.length h
+  simp [canonicalRequestFields, canonicalRequestTextFields, candidateListenFields,
+    textFieldsToBytes] at hlen
 
 theorem canonical_fields_exclude_signature_observation (r : Request) (value : Bool) :
     canonicalRequestFields { r with candidateSigned := value } =

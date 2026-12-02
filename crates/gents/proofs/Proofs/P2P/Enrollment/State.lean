@@ -55,6 +55,7 @@ structure Request where
   candidatePeer : PeerId
   candidateName : Option String := none
   candidateSealingKey : Option String := none
+  candidateListen : Option String := none
   observedCandidatePeer : PeerId
   resolvedCandidateDid : Did
   candidateTicketPeer : PeerId
@@ -81,11 +82,18 @@ def candidateSealingKeyFields : Option String → List String
   | none => []
   | some key => ["candidate-sealing-key-v1", key]
 
+/-- The address a candidate's node listens on; a request without one signs
+the fields it signed before the address existed. -/
+def candidateListenFields : Option String → List String
+  | none => []
+  | some listen => ["candidate-listen-v1", listen]
+
 def canonicalRequestTextFields (r : Request) : List String :=
   [r.requestId, r.offerId, r.challenge, r.networkId, r.adminDid,
    r.serverPeer, r.candidateDid, r.candidatePeer, r.ownerNode, r.profile,
    r.clientNonce, r.issuedAt, r.expiresAt] ++ candidateNameFields r.candidateName
     ++ candidateSealingKeyFields r.candidateSealingKey
+    ++ candidateListenFields r.candidateListen
 
 def textFieldsToBytes (fields : List String) : CanonicalFields := fields.map stringBytes
 

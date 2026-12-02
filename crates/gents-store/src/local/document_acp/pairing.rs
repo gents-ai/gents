@@ -17,7 +17,8 @@
 //! - The active device's node reports no address it bound, so the dial
 //!   address comes from configuration ([`pair_device`]'s `dial`). A shared
 //!   home listens on loopback, so a backup on another machine cannot reach
-//!   it yet.
+//!   it yet. The joining device states where it listens in its signed
+//!   request.
 //! - The node admits devices it was started with, so admitting the joining
 //!   device restarts the active device's node ([`admit_listed_devices`]).
 //! - A backup's first start imports the home's whole history before it
@@ -28,6 +29,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
+use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
 use vera_embedded::{DeviceKey, SoloDeployment};
 
 use super::embedded_vera;
@@ -42,13 +44,27 @@ mod sealed;
 
 pub use sealed::{open_pairing, seal_pairing, PairingKey};
 
-/// What a device asking to join a shared home tells its active device.
+/// What a device asking to join a shared home tells its active device in
+/// its signed enrolment request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JoiningDevice {
+struct JoiningDevice {
     /// The joining device's Node identity.
-    pub node: String,
+    node: String,
     /// Where the joining device's node will listen.
-    pub listen: SocketAddr,
+    listen: SocketAddr,
+}
+
+impl JoiningDevice {
+    fn from_request(request: &EnrollmentRequestRecord) -> Result<Self> {
+        let listen = request
+            .candidate_listen
+            .as_deref()
+            .ok_or(DocumentAcpError::PairingWithoutAddress)?;
+        Ok(Self {
+            node: request.candidate_did.clone(),
+            listen: decode_listen_address(listen).ok_or(DocumentAcpError::PairingWithoutAddress)?,
+        })
+    }
 }
 
 /// What the active device gives a device it pairs with: everything the
@@ -95,10 +111,14 @@ impl Pairing {
 }
 
 /// On the active device of the shared home at `data`, whose node is `node`:
-/// generate `joining`'s device key, list the device as a backup, admit it by
-/// handing `node` to `restart`, and return what the joining device needs,
-/// with what `restart` returned. The joining device dials the active device
-/// at `dial`.
+/// generate a device key for the candidate of `request`, list it as a
+/// backup at the address the request names, admit it by handing `node` to
+/// `restart`, and return what the joining device needs, with what `restart`
+/// returned. The joining device dials the active device at `dial`.
+///
+/// `request` must be the verified pending request the pairing answers; a
+/// request that names no address to reach its device is refused before
+/// anything changes.
 ///
 /// `restart` must shut `node` down, drop it, and start the home's node again
 /// from its record, as the host starts it; until the node runs again the
@@ -107,7 +127,7 @@ impl Pairing {
 pub async fn pair_device<T, E, F, Fut>(
     data: &Path,
     node: Arc<defra_node::Node>,
-    joining: JoiningDevice,
+    request: &EnrollmentRequestRecord,
     dial: SocketAddr,
     restart: F,
 ) -> Result<(Pairing, T)>
@@ -116,6 +136,7 @@ where
     Fut: Future<Output = std::result::Result<T, E>>,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let joining = JoiningDevice::from_request(request)?;
     let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
         path: data.join(DEPLOYMENT_RECORD),
     })?;

@@ -36,6 +36,8 @@ pub enum EnrollmentError {
     RequestSignatureLength,
     #[error("request sealing key is not a hexadecimal X25519 public key")]
     RequestSealingKeyMalformed,
+    #[error("request listen address is not a dialable socket address")]
+    RequestListenMalformed,
     #[error("request issuance is outside the signed offer window")]
     RequestOutsideOfferWindow,
     #[error("unsupported operator decision command version {version}")]

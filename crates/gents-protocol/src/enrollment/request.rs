@@ -50,6 +50,147 @@ pub fn decode_sealing_key(encoded: &str) -> Option<[u8; SEALING_KEY_BYTES]> {
     Some(key)
 }
 
+/// The signed fields of the address a candidate's node listens on, which
+/// the device approving it lists for the account's other devices to reach
+/// it. A request without it signs and verifies as before.
+pub fn candidate_listen_fields(listen: Option<&str>) -> Vec<&str> {
+    match listen {
+        None => Vec::new(),
+        Some(listen) => vec!["candidate-listen-v1", listen],
+    }
+}
+
+/// The address `encoded` names, when it is written exactly as Rust writes a
+/// socket address, names a port and an address another device can dial.
+pub fn decode_listen_address(encoded: &str) -> Option<std::net::SocketAddr> {
+    let address: std::net::SocketAddr = encoded.parse().ok()?;
+    (address.to_string() == encoded && address.port() != 0 && !address.ip().is_unspecified())
+        .then_some(address)
+}
+
+#[cfg(test)]
+mod candidate_listen_conformance {
+    use super::{candidate_listen_fields, decode_listen_address, EnrollmentRequestRecord};
+
+    #[test]
+    fn fields_match_the_executable_model() {
+        gents_lean_vocab::families::enrollment_candidate_listen_fields::replay(|i| {
+            candidate_listen_fields(i.listen.as_deref())
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        });
+    }
+
+    fn request(listen: Option<&str>) -> EnrollmentRequestRecord {
+        EnrollmentRequestRecord {
+            protocol_version: 2,
+            request_id: "request".into(),
+            request_digest: "digest".into(),
+            offer_id: "offer".into(),
+            offer_token: "token".into(),
+            challenge: "challenge".into(),
+            network_id: "network".into(),
+            admin_did: "admin".into(),
+            server_peer: "server".into(),
+            candidate_did: "candidate".into(),
+            candidate_peer: "peer".into(),
+            candidate_name: None,
+            candidate_sealing_key: None,
+            candidate_listen: listen.map(str::to_owned),
+            candidate_ticket: "ticket".into(),
+            owner_node_did: "owner".into(),
+            profile: "client".into(),
+            client_nonce: "nonce".into(),
+            issued_at: "issued".into(),
+            expires_at: "expires".into(),
+            candidate_sig: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_request_without_an_address_signs_what_it_signed_before() {
+        let fields = vec![
+            "2",
+            "request",
+            "digest",
+            "offer",
+            "token",
+            "challenge",
+            "network",
+            "admin",
+            "server",
+            "candidate",
+            "peer",
+            "ticket",
+            "owner",
+            "client",
+            "nonce",
+            "issued",
+            "expires",
+        ];
+        assert_eq!(
+            request(None).signing_payload(),
+            super::canonical_domain_payload(super::REQUEST_SIGNATURE_DOMAIN, fields)
+        );
+        assert_eq!(
+            request(None).computed_digest(),
+            super::canonical_enrollment_digest(vec![
+                "request",
+                "offer",
+                "challenge",
+                "network",
+                "admin",
+                "server",
+                "candidate",
+                "peer",
+                "owner",
+                "client",
+                "nonce",
+                "issued",
+                "expires",
+            ])
+        );
+    }
+
+    #[test]
+    fn the_address_binds_the_digest_and_signature_payload() {
+        let without = request(None);
+        let first = request(Some("192.0.2.1:7000"));
+        let second = request(Some("192.0.2.1:7001"));
+        for (left, right) in [(&without, &first), (&first, &second), (&without, &second)] {
+            assert_ne!(left.computed_digest(), right.computed_digest());
+            assert_ne!(left.signing_payload(), right.signing_payload());
+        }
+    }
+
+    #[test]
+    fn only_a_dialable_address_written_one_way_is_an_address() {
+        assert_eq!(
+            decode_listen_address("192.0.2.1:7000"),
+            Some("192.0.2.1:7000".parse().unwrap())
+        );
+        assert_eq!(
+            decode_listen_address("[2001:db8::1]:7000"),
+            Some("[2001:db8::1]:7000".parse().unwrap())
+        );
+        for refused in [
+            "",
+            "192.0.2.1",
+            "192.0.2.1:0",
+            "0.0.0.0:7000",
+            "[::]:7000",
+            "192.0.2.1:07000",
+            " 192.0.2.1:7000",
+            "[2001:DB8::1]:7000",
+            "[2001:db8:0::1]:7000",
+            "host.example:7000",
+        ] {
+            assert_eq!(decode_listen_address(refused), None, "{refused:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod candidate_sealing_key_conformance {
     use super::{candidate_sealing_key_fields, decode_sealing_key, EnrollmentRequestRecord};
@@ -79,6 +220,7 @@ mod candidate_sealing_key_conformance {
             candidate_peer: "peer".into(),
             candidate_name: None,
             candidate_sealing_key: sealing_key.map(str::to_owned),
+            candidate_listen: None,
             candidate_ticket: "ticket".into(),
             owner_node_did: "owner".into(),
             profile: "client".into(),
@@ -179,6 +321,7 @@ mod candidate_name_conformance {
             candidate_peer: "peer".into(),
             candidate_name: None,
             candidate_sealing_key: None,
+            candidate_listen: None,
             candidate_ticket: "ticket".into(),
             owner_node_did: "owner".into(),
             profile: "client".into(),
@@ -219,6 +362,10 @@ pub struct EnrollmentRequestRecord {
     /// approval may seal what the candidate receives to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_sealing_key: Option<String>,
+    /// The address the candidate's node listens on, written as
+    /// [`decode_listen_address`] reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_listen: Option<String>,
     pub candidate_ticket: String,
     pub owner_node_did: String,
     pub profile: String,
@@ -249,6 +396,7 @@ impl EnrollmentRequestRecord {
         fields.extend(candidate_sealing_key_fields(
             self.candidate_sealing_key.as_deref(),
         ));
+        fields.extend(candidate_listen_fields(self.candidate_listen.as_deref()));
         fields
     }
 
@@ -332,6 +480,11 @@ impl EnrollmentRequestRecord {
                 return Err(EnrollmentError::RequestSealingKeyMalformed);
             }
         }
+        if let Some(listen) = &self.candidate_listen {
+            if decode_listen_address(listen).is_none() {
+                return Err(EnrollmentError::RequestListenMalformed);
+            }
+        }
         if self.candidate_sig.len() != 64 {
             return Err(EnrollmentError::RequestSignatureLength);
         }
@@ -371,6 +524,7 @@ impl EnrollmentRequestRecord {
         fields.extend(candidate_sealing_key_fields(
             self.candidate_sealing_key.as_deref(),
         ));
+        fields.extend(candidate_listen_fields(self.candidate_listen.as_deref()));
         canonical_domain_payload(REQUEST_SIGNATURE_DOMAIN, fields)
     }
 }

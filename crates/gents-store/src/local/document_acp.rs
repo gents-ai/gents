@@ -34,9 +34,7 @@ pub use external_vera::{
 };
 pub use http_edge::HttpEdge;
 #[cfg(feature = "vera")]
-pub use pairing::{
-    join_shared_home, open_pairing, pair_device, seal_pairing, JoiningDevice, Pairing, PairingKey,
-};
+pub use pairing::{join_shared_home, open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -367,6 +365,11 @@ pub enum DocumentAcpError {
     PairingOtherAccount,
     #[error("this home is too large to add a device to in one step")]
     PairingTooLarge,
+    #[error(
+        "the device asking to join the home did not say where it can be reached; ask it to \
+         request a new invitation"
+    )]
+    PairingWithoutAddress,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
     #[error("this device could not reserve a local port for the home")]
@@ -427,6 +430,7 @@ impl DocumentAcpError {
             | Self::PairingNotFromActive
             | Self::PairingOtherAccount
             | Self::PairingTooLarge
+            | Self::PairingWithoutAddress
             | Self::Listener(_)
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)

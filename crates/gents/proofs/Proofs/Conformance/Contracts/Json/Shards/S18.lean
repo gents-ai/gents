@@ -4,6 +4,7 @@ import Proofs.Conformance.BackgroundDiagnostics
 import Proofs.Conformance.ClientShell.Contracts
 import Proofs.Conformance.ClientWindowScopeBound
 import Proofs.Conformance.Contracts.Json.SessionControl
+import Proofs.Conformance.EnrollmentCandidateListen
 import Proofs.Conformance.EnrollmentCandidateName
 import Proofs.Conformance.EnrollmentCandidateSealingKey
 import Proofs.Conformance.EventDelivery
