@@ -49,6 +49,23 @@ impl ToolSourcePolicy for ToolCeiling {
         .map(|reference| reference.id)
         .filter(|id| !id.is_empty())
     }
+
+    fn selected_surfaces(&self, node: &str, tools: &Value) -> Option<Vec<String>> {
+        let mut ids =
+            gents_documents::references_of(gents_store::collection::Collection::Tools, tools, node)
+                .ok()?
+                .into_iter()
+                .filter(|reference| {
+                    reference.collection
+                        == gents_store::collection::Collection::DatastoreToolSurface
+                })
+                .map(|reference| reference.id)
+                .filter(|id| !id.is_empty())
+                .collect::<Vec<_>>();
+        ids.sort();
+        ids.dedup();
+        Some(ids)
+    }
 }
 
 #[cfg(test)]

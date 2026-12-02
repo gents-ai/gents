@@ -102,7 +102,8 @@ impl ConfigReferences {
             !node_did.trim().is_empty(),
             "configuration requires node_did"
         );
-        let mut documents = Vec::new();
+        let escaped = escape_graphql_string(node_did);
+        let mut selections = Vec::with_capacity(Collection::ALL.len());
         for collection in Collection::ALL {
             let name = collection.graphql_type();
             let fields = if collection == Collection::InferenceBackend {
@@ -111,15 +112,21 @@ impl ConfigReferences {
                 config_projection(collection, None)?.0
             }
             .join(" ");
-            let response = txn
-                .execute(&format!(
-                    r#"{{ {name}(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ {fields} }} }}"#,
-                    escape_graphql_string(node_did)
-                ))
-                .await?;
-            let rows = response
-                .get("data")
-                .and_then(|data| data.get(name))
+            selections.push(format!(
+                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ {fields} }}"#
+            ));
+        }
+        let response = txn
+            .execute(&format!("{{ {} }}", selections.join(" ")))
+            .await?;
+        let data = response
+            .get("data")
+            .context("configuration query did not return data")?;
+        let mut documents = Vec::new();
+        for collection in Collection::ALL {
+            let name = collection.graphql_type();
+            let rows = data
+                .get(name)
                 .and_then(Value::as_array)
                 .with_context(|| format!("{name} configuration query did not return rows"))?;
             for row in rows {
@@ -273,18 +280,26 @@ impl ConfigReferences {
     /// Validate changed documents and their visible direct consumers. Native
     /// actor-scoped reads do not establish whether hidden consumers exist.
     pub(crate) fn validate_affected(&self, changed: &BTreeSet<(Collection, String)>) -> Result<()> {
+        let changed_collections: rapidhash::RapidHashSet<Collection> =
+            changed.iter().map(|(collection, _)| *collection).collect();
         for ((collection, id), document) in &self.documents {
-            let references = self.required_references(*collection, document)?;
-            if changed.contains(&(*collection, id.clone()))
-                || references.iter().any(|reference| {
-                    changed.contains(&(reference.collection, reference.id.clone()))
-                })
+            let is_changed = changed.contains(&(*collection, id.clone()));
+            if is_changed {
+                self.validate_document_as(*collection, document, true)?;
+                continue;
+            }
+            if !referenced_collections(*collection)
+                .iter()
+                .any(|target| changed_collections.contains(target))
             {
-                self.validate_document_as(
-                    *collection,
-                    document,
-                    changed.contains(&(*collection, id.clone())),
-                )?;
+                continue;
+            }
+            let references = self.required_references(*collection, document)?;
+            if references
+                .iter()
+                .any(|reference| changed.contains(&(reference.collection, reference.id.clone())))
+            {
+                self.validate_document_as(*collection, document, false)?;
             }
         }
         Ok(())
@@ -617,48 +632,54 @@ pub fn references_of(
     value: &Value,
     node_did: &str,
 ) -> Result<Vec<RequiredReference>> {
+    let declared = referenced_collections(collection);
     let mut references = Vec::new();
-    let mut push = |collection, id: &str, field| {
+    let mut push = |target, id: &str, field| -> Result<()> {
+        ensure!(
+            declared.contains(&target),
+            "{collection:?} emitted undeclared reference target {target:?} (field {field}); update referenced_collections"
+        );
         references.push(RequiredReference {
-            collection,
+            collection: target,
             id: id.to_owned(),
             field,
-        })
+        });
+        Ok(())
     };
     match collection {
         Collection::DefaultAgentSelection => {
             let doc: DefaultAgentSelection = decode(value)?;
             if let Some(id) = doc.selected() {
-                push(Collection::Agent, id, "default_agent_did");
+                push(Collection::Agent, id, "default_agent_did")?;
             }
         }
         Collection::Agent => {
             let doc: Agent = decode(value)?;
             if let Some(id) = doc.context_id.as_deref() {
-                push(Collection::AgentContext, id, "context_id");
+                push(Collection::AgentContext, id, "context_id")?;
             }
             push(
                 Collection::InferenceProfile,
                 &doc.inference_profile_id,
                 "inference_profile_id",
-            );
+            )?;
         }
         Collection::AgentContext => {
             let doc: AgentContext = decode(value)?;
             if let Some(id) = doc.tools_id.as_deref() {
-                push(Collection::Tools, id, "tools_id");
+                push(Collection::Tools, id, "tools_id")?;
             }
             if let Some(id) = doc.compaction_id.as_deref() {
-                push(Collection::Compaction, id, "compaction_id");
+                push(Collection::Compaction, id, "compaction_id")?;
             }
             for id in &doc.skill_ids {
-                push(Collection::Skill, id, "skill_ids");
+                push(Collection::Skill, id, "skill_ids")?;
             }
         }
         Collection::Compaction => {
             let doc: CompactionConfig = decode(value)?;
             if let Some(id) = doc.inference_profile_id.as_deref() {
-                push(Collection::InferenceProfile, id, "inference_profile_id");
+                push(Collection::InferenceProfile, id, "inference_profile_id")?;
             }
         }
         Collection::Tools => {
@@ -669,12 +690,12 @@ pub fn references_of(
                         Collection::ToolServiceRegistry,
                         &service.mcp_service_id,
                         "remote.services.mcp_service_id",
-                    );
+                    )?;
                 }
             }
             if let Some(agents) = &doc.agents {
                 for id in &agents.target_ids {
-                    push(Collection::AgentTarget, id, "agents.target_ids");
+                    push(Collection::AgentTarget, id, "agents.target_ids")?;
                 }
             }
             if let Some(datastore) = &doc.datastore {
@@ -683,75 +704,75 @@ pub fn references_of(
                         Collection::DatastoreToolSurface,
                         id,
                         "datastore.datastore_tool_surface_ids",
-                    );
+                    )?;
                 }
             }
         }
         Collection::AgentTarget => {
             let doc: AgentTargetDocument = decode(value)?;
             if doc.target_node_did == node_did {
-                push(Collection::Agent, &doc.agent_did, "agent_did");
+                push(Collection::Agent, &doc.agent_did, "agent_did")?;
             }
         }
         Collection::InferenceProfile => {
             let doc: InferenceProfile = decode(value)?;
-            push(Collection::InferenceBackend, &doc.backend_id, "backend_id");
+            push(Collection::InferenceBackend, &doc.backend_id, "backend_id")?;
             if let Some(id) = doc.sampling_id.as_deref() {
-                push(Collection::InferenceSampling, id, "sampling_id");
+                push(Collection::InferenceSampling, id, "sampling_id")?;
             }
             if let Some(id) = doc.execution_id.as_deref() {
-                push(Collection::InferenceExecution, id, "execution_id");
+                push(Collection::InferenceExecution, id, "execution_id")?;
             }
         }
         Collection::InferenceExecution => {
             let doc: InferenceExecution = decode(value)?;
             if let Some(id) = doc.retry_policy_id.as_deref() {
-                push(Collection::InferenceRetryPolicy, id, "retry_policy_id");
+                push(Collection::InferenceRetryPolicy, id, "retry_policy_id")?;
             }
         }
         Collection::ProjectionAcpBinding => {
             let doc: ProjectionAcpBinding = decode(value)?;
             if let Some(id) = doc.agent_did.as_deref() {
-                push(Collection::Agent, id, "agent_did");
+                push(Collection::Agent, id, "agent_did")?;
             }
         }
         Collection::Task => {
             let doc: Task = decode(value)?;
             if doc.command.is_none() {
-                push(Collection::Agent, &doc.agent_did, "agent_did");
+                push(Collection::Agent, &doc.agent_did, "agent_did")?;
             }
             for reader in &doc.outcome_readers {
                 push(
                     Collection::Agent,
                     &reader.agent_did,
                     "outcome_readers.agent_did",
-                );
+                )?;
             }
         }
         Collection::RepositoryPlacement => {
             let doc: RepositoryPlacement = decode(value)?;
             for reader in &doc.readers {
-                push(Collection::Agent, &reader.agent_did, "readers.agent_did");
+                push(Collection::Agent, &reader.agent_did, "readers.agent_did")?;
             }
         }
         Collection::Trigger => {
             let doc: Trigger = decode(value)?;
-            push(Collection::Task, &doc.task_id, "task_id");
+            push(Collection::Task, &doc.task_id, "task_id")?;
             match &doc.source {
                 TriggerSource::Schedule { schedule_id } => {
-                    push(Collection::Schedule, schedule_id, "source.schedule_id")
+                    push(Collection::Schedule, schedule_id, "source.schedule_id")?
                 }
                 TriggerSource::Event { event_source_id } => push(
                     Collection::EventSource,
                     event_source_id,
                     "source.event_source_id",
-                ),
+                )?,
             }
         }
         Collection::Callback => {
             let doc: Callback = decode(value)?;
             if let CallbackHandler::Module { module_id, .. } = &doc.handler {
-                push(Collection::CallbackModule, module_id, "handler.module_id");
+                push(Collection::CallbackModule, module_id, "handler.module_id")?;
             }
             let selection = match &doc.handler {
                 CallbackHandler::BuiltIn {
@@ -767,30 +788,30 @@ pub fn references_of(
                     Collection::Agent,
                     &selection.writer_agent_did,
                     "handler.workspace_agents.writer_agent_did",
-                );
+                )?;
                 push(
                     Collection::Agent,
                     &selection.integrator_agent_did,
                     "handler.workspace_agents.integrator_agent_did",
-                );
+                )?;
                 for reader in &selection.readers {
                     push(
                         Collection::Agent,
                         &reader.agent_did,
                         "handler.workspace_agents.readers.agent_did",
-                    );
+                    )?;
                 }
             }
         }
         Collection::CallbackBinding => {
             let doc: CallbackBinding = decode(value)?;
-            push(Collection::Agent, &doc.agent_did, "agent_did");
+            push(Collection::Agent, &doc.agent_did, "agent_did")?;
             push(
                 Collection::EventSource,
                 &doc.event_source_id,
                 "event_source_id",
-            );
-            push(Collection::Callback, &doc.callback_id, "callback_id");
+            )?;
+            push(Collection::Callback, &doc.callback_id, "callback_id")?;
         }
         Collection::Node
         | Collection::InferenceBackend
@@ -807,6 +828,54 @@ pub fn references_of(
         | Collection::CallbackModule => {}
     }
     Ok(references)
+}
+
+fn referenced_collections(collection: Collection) -> &'static [Collection] {
+    match collection {
+        Collection::DefaultAgentSelection => &[Collection::Agent],
+        Collection::Agent => &[Collection::AgentContext, Collection::InferenceProfile],
+        Collection::AgentContext => &[Collection::Tools, Collection::Compaction, Collection::Skill],
+        Collection::Compaction => &[Collection::InferenceProfile],
+        Collection::Tools => &[
+            Collection::ToolServiceRegistry,
+            Collection::AgentTarget,
+            Collection::DatastoreToolSurface,
+        ],
+        Collection::AgentTarget => &[Collection::Agent],
+        Collection::InferenceProfile => &[
+            Collection::InferenceBackend,
+            Collection::InferenceSampling,
+            Collection::InferenceExecution,
+        ],
+        Collection::InferenceExecution => &[Collection::InferenceRetryPolicy],
+        Collection::ProjectionAcpBinding => &[Collection::Agent],
+        Collection::Task => &[Collection::Agent],
+        Collection::RepositoryPlacement => &[Collection::Agent],
+        Collection::Trigger => &[
+            Collection::Task,
+            Collection::Schedule,
+            Collection::EventSource,
+        ],
+        Collection::Callback => &[Collection::CallbackModule, Collection::Agent],
+        Collection::CallbackBinding => &[
+            Collection::Agent,
+            Collection::EventSource,
+            Collection::Callback,
+        ],
+        Collection::Node
+        | Collection::InferenceBackend
+        | Collection::InferenceSampling
+        | Collection::InferenceRetryPolicy
+        | Collection::DatastoreToolSurface
+        | Collection::Schedule
+        | Collection::EventSource
+        | Collection::ToolServiceRegistry
+        | Collection::EvalDefinition
+        | Collection::Skill
+        | Collection::Page
+        | Collection::PluginSource
+        | Collection::CallbackModule => &[],
+    }
 }
 
 fn decode<T>(value: &Value) -> Result<T>

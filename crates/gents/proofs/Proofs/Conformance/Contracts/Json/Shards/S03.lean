@@ -6,6 +6,7 @@ import Proofs.Conformance.Functions.Runtime
 import Proofs.Conformance.GoalClientDelivery
 import Proofs.Conformance.Identity.ClientAgentCreation
 import Proofs.Conformance.Identity.GenesisReadAccess
+import Proofs.Conformance.Identity.KeyedProjection
 import Proofs.Conformance.Initialization
 import Proofs.Conformance.PairingOwnedDiff
 import Proofs.Conformance.PluginJob

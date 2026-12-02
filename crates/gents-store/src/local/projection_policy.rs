@@ -45,4 +45,11 @@ pub trait ToolSourcePolicy: Send + Sync {
     /// The Tools document a raw AgentContext of `node` selects. A context
     /// that does not decode, or that names an empty ID, selects none.
     fn selected_tools(&self, node: &str, context: &Value) -> Option<String>;
+
+    /// The DatastoreToolSurface IDs a raw Tools document of `node` selects.
+    /// `None` means the policy cannot narrow surfaces and depends on every
+    /// surface on `node`.
+    fn selected_surfaces(&self, _node: &str, _tools: &Value) -> Option<Vec<String>> {
+        None
+    }
 }

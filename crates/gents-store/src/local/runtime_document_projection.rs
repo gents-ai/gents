@@ -87,6 +87,26 @@ impl RuntimeDocumentProjector {
         self.tools.reset_zanzibar_read_counts();
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn agent_evaluation_count(&self) -> usize {
+        self.tools.agent_evaluation_count()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn reset_agent_evaluation_count(&self) {
+        self.tools.reset_agent_evaluation_count();
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn touched_agent_docs(&self) -> std::collections::BTreeSet<String> {
+        self.tools.touched_agent_docs()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn reset_touched_agent_docs(&self) {
+        self.tools.reset_touched_agent_docs();
+    }
+
     async fn reconcile_runtime(&self, ctx: &db::DocumentMutationContext<'_>) -> Result<()> {
         self.require_node(ctx)?;
         if let Some(installed) = &self.startup_plugins {
@@ -103,12 +123,7 @@ impl RuntimeDocumentProjector {
         doc_id: &str,
     ) -> Result<()> {
         self.require_node(ctx)?;
-        if matches!(
-            collection,
-            "Agent" | "AgentContext" | "Tools" | "DatastoreToolSurface" | "PackInstallation"
-        ) {
-            self.tools.update(ctx).await?;
-        }
+        self.tools.project(ctx, collection, doc_id).await?;
         if project_transport_document(
             ctx,
             self.ids,
