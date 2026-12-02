@@ -27,8 +27,9 @@ impl PackPlugin {
             "host_call serves ordinary tool invocations, without job, data or model bindings"
         );
         if let Some(service) = &self.service {
+            let declared_manifold = crate::plugin::authority::declared_manifold(self)?;
             anyhow::ensure!(
-                crate::plugin::authority::declared_manifold(self)?.child_process,
+                declared_manifold.child_process,
                 "plugin service requires child_process authority"
             );
             anyhow::ensure!(
@@ -41,6 +42,11 @@ impl PackPlugin {
                 !crate::pack::interpolate::substitutes(&service.argv[0]),
                 "plugin service executable argv[0] cannot use install variables"
             );
+            let net_port_vars: BTreeSet<String> =
+                crate::plugin::http_calls::net_port_variables(&declared_manifold.net)
+                    .into_iter()
+                    .map(|(_, var)| var.name)
+                    .collect();
             for arg in service.argv.iter().skip(1) {
                 for name in crate::pack::interpolate::referenced_variables(arg) {
                     crate::operations::pack::validate_variable_name(&name).with_context(|| {
@@ -49,6 +55,11 @@ impl PackPlugin {
                             self.name
                         )
                     })?;
+                    anyhow::ensure!(
+                        net_port_vars.contains(&name),
+                        "plugin {:?} service argv references install variable {name:?}, which is not a declared OutboundHttp port variable",
+                        self.name
+                    );
                 }
             }
             anyhow::ensure!(

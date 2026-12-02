@@ -27,6 +27,7 @@ const ADMITTED_BYTES_BUDGET: u64 = 512 * 1024 * 1024;
 struct Admitted {
     granted: Option<Manifold>,
     declaration: gents_pack::pack::PackPlugin,
+    install_variables: std::collections::BTreeMap<String, String>,
     runner: Arc<PluginRunner>,
     budget: PluginBudget,
     bytes: u64,
@@ -1108,6 +1109,7 @@ impl PluginExecutor {
         let admitted = Arc::new(Admitted {
             granted: record.granted.clone(),
             declaration: record.declaration.clone(),
+            install_variables: record.install_variables.clone(),
             runner: Arc::new(runner),
             budget,
             bytes: bytes.len() as u64,
@@ -1132,7 +1134,9 @@ impl PluginExecutor {
 
     fn cached_admission(&self, record: &InstalledPlugin) -> Option<Arc<Admitted>> {
         self.admitted.get(&record.digest).filter(|admitted| {
-            admitted.granted == record.granted && admitted.declaration == record.declaration
+            admitted.granted == record.granted
+                && admitted.declaration == record.declaration
+                && admitted.install_variables == record.install_variables
         })
     }
 

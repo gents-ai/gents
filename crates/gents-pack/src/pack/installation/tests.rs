@@ -4841,7 +4841,6 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         profiles: &gents_inference::resolved::ProviderProfilePolicy,
     };
 
-    // 1. Default install uses 18765 out of the box and keeps the archived declaration intact.
     let prepared_default = prepare_document_pack_archive(
         &target,
         &archive,
@@ -4874,8 +4873,6 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         Some("18765")
     );
 
-    // 2. Reconfigure to custom port 19442 within the SAME archive: refused without consent,
-    //    succeeds with consent, and updates both grant and install_variables.
     let prepared_custom = prepare_document_pack_archive(
         &target,
         &archive,
@@ -4916,7 +4913,6 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         Some("19442")
     );
 
-    // 3. Reinstall WITHOUT specifying the variable retains 19442 and needs no fresh consent.
     let prepared_reinstall = prepare_document_pack_archive(
         &target,
         &archive,

@@ -567,22 +567,10 @@ pub async fn install_documents_pack_resolved_inner(
             }))
             .map(|(manifest, preview)| install_review::PackInference::bound(manifest, preview))
             .collect();
-        let empty_vars = std::collections::BTreeMap::new();
-        let dep_var_refs: Vec<_> = dependencies
+        let dep_var_refs: Vec<_> = prepared
+            .dependencies
             .iter()
-            .map(|dependency| {
-                let coordinate = format!(
-                    "{}/{}",
-                    dependency.manifest().metadata.namespace,
-                    dependency.manifest().name
-                );
-                let vars = prepared
-                    .dependencies
-                    .iter()
-                    .find(|item| item.coordinate == coordinate)
-                    .map_or(&empty_vars, |item| item.resolved_variables());
-                (dependency.manifest(), vars)
-            })
+            .map(|dependency| (&dependency.manifest, dependency.resolved_variables()))
             .collect();
         let mut preview = review(
             install_review::documents_by_slot(

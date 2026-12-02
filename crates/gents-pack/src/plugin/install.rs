@@ -12,29 +12,15 @@ use crate::pack::{PackManifest, PackPlugin};
 /// What a consenting install grants `plugin`, described; `None` when it asks
 /// for nothing.
 pub fn authority_asked(plugin: &PackPlugin) -> Result<Option<String>> {
-    authority_asked_with_variables(plugin, &BTreeMap::new())
-}
-
-pub fn authority_asked_with_variables(
-    plugin: &PackPlugin,
-    variables: &BTreeMap<String, String>,
-) -> Result<Option<String>> {
-    let declared = super::authority::resolved_manifold(plugin, variables)?;
-    Ok(describe_plugin_authority(plugin, &declared))
+    Ok(
+        super::authority::resolved_authority_description(plugin, &BTreeMap::new())?
+            .map(|(description, _)| description),
+    )
 }
 
 /// Whether the plugin runtime admits `artifact` as `plugin`.
 pub fn admit(artifact: &[u8], plugin: &PackPlugin) -> Result<()> {
     PluginRunner::compile(artifact, plugin).map(|_| ())
-}
-
-pub fn admit_with_variables(
-    artifact: &[u8],
-    plugin: &PackPlugin,
-    variables: &BTreeMap<String, String>,
-) -> Result<()> {
-    PluginRunner::compile_within_with_variables(artifact, plugin, variables, &Manifold::sealed())
-        .map(|_| ())
 }
 
 /// The pack a plugin is installed from, as the plugin's record names it.

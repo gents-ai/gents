@@ -63,7 +63,7 @@ def main():
     (root / "plan.json").write_text(
         json.dumps(
             {
-                "comparability_version": 2,
+                "comparability_version": 3,
                 "concurrency_per_server": args.concurrency_per_server,
                 "base_archive_sha256": base_archive_sha256,
                 "trials": trials,

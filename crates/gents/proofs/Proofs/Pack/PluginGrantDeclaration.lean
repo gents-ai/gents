@@ -8,8 +8,11 @@ variable. A timeout of zero is refused.
 
 Entry text is abstracted to what decides servability: whether the entry is a
 wildcard, whether it names an IP literal, and whether its port is an
-install-time variable. Malformed entry text and invalid port templates are
-refused by the parser and are covered by the parser's own tests. -/
+install-time variable. A servable `portVariable` entry is accepted at
+declaration validation time and is enforceable by the runtime HTTP allow-list
+only after install-time resolution into a concrete port. Malformed entry text
+and invalid port templates are refused by the parser and are covered by the
+parser's own tests. -/
 
 namespace Pack.PluginGrantDeclaration
 

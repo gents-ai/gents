@@ -147,7 +147,6 @@ pub enum LocalPackError {
 pub struct DocumentsPlan {
     pub prior: Option<Value>,
     pub dependencies: Vec<Distribution>,
-    pub blockers: Vec<Value>,
     pub missing_slots: BTreeSet<String>,
     pub inspected: Vec<PackInferenceBindingPreview>,
 }
@@ -483,10 +482,6 @@ impl<'a> NodePacks<'a> {
                 .map_err(anyhow::Error::from)?,
             );
         }
-        let mut blockers = self.install_blockers(distribution.manifest());
-        for dependency in &dependencies {
-            blockers.extend(self.install_blockers(dependency.manifest()));
-        }
         let manifests = || {
             std::iter::once(distribution.manifest())
                 .chain(dependencies.iter().map(Distribution::manifest))
@@ -527,7 +522,6 @@ impl<'a> NodePacks<'a> {
         Ok(DocumentsPlan {
             prior,
             dependencies,
-            blockers,
             missing_slots,
             inspected,
         })

@@ -163,25 +163,30 @@ fn parse_declared_entry(text: &str) -> Result<DeclaredEntry, String> {
     } else {
         (false, "", trimmed)
     };
-    let (host, port) = match rest.rsplit_once(':') {
-        Some((host, port)) if !host.contains(':') || host.ends_with(']') => {
-            if port.starts_with("${") && port.ends_with('}') {
+    let (host, port) = if rest.ends_with('}') {
+        match rest.rsplit_once(":${") {
+            Some((host, _)) if !host.contains(':') || host.ends_with(']') => {
+                let port = &rest[host.len() + 1..];
                 (
                     host,
                     DeclaredPort::Variable(parse_port_variable(port, text)?),
                 )
-            } else if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) {
-                let port = port
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|port| *port > 0)
-                    .ok_or_else(|| invalid("has a port outside 1-65535"))?;
-                (host, DeclaredPort::Literal(port))
-            } else {
-                (rest, DeclaredPort::None)
             }
+            _ => (rest, DeclaredPort::None),
         }
-        _ => (rest, DeclaredPort::None),
+    } else {
+        match rest.rsplit_once(':') {
+            Some((host, port))
+                if !port.is_empty()
+                    && port.bytes().all(|byte| byte.is_ascii_digit())
+                    && (!host.contains(':') || host.ends_with(']')) =>
+            {
+                let port = parse_canonical_port(port)
+                    .map_err(|why| invalid(&format!("has invalid {why}")))?;
+                (host, DeclaredPort::Literal(port))
+            }
+            _ => (rest, DeclaredPort::None),
+        }
     };
     let lower_host = host.to_ascii_lowercase();
     let (wildcard, host_body) = match lower_host.strip_prefix("*.") {
@@ -270,10 +275,18 @@ pub(crate) fn resolve_net_access(
     net: &NetAccess,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<NetAccess> {
+    resolve_net_access_with_bindings(net, lookup).map(|(resolved, _)| resolved)
+}
+
+pub(crate) fn resolve_net_access_with_bindings(
+    net: &NetAccess,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<(NetAccess, std::collections::BTreeMap<String, String>)> {
     let NetAccess::OutboundHttp(Some(hosts)) = net else {
-        return Ok(net.clone());
+        return Ok((net.clone(), std::collections::BTreeMap::new()));
     };
     let mut resolved = Vec::with_capacity(hosts.len());
+    let mut bindings = std::collections::BTreeMap::new();
     let mut missing = Vec::new();
     for host in hosts {
         let parsed = parse_declared_entry(host).map_err(anyhow::Error::msg)?;
@@ -296,6 +309,7 @@ pub(crate) fn resolve_net_access(
                         }
                     },
                 };
+                bindings.insert(var.name, port.to_string());
                 resolved.push(format!("{}:{port}", parsed.host_prefix));
             }
             DeclaredPort::None | DeclaredPort::Literal(_) => resolved.push(host.clone()),
@@ -304,7 +318,7 @@ pub(crate) fn resolve_net_access(
     if !missing.is_empty() {
         return Err(crate::pack::interpolate::UnsetVariables { names: missing }.into());
     }
-    Ok(NetAccess::OutboundHttp(Some(resolved)))
+    Ok((NetAccess::OutboundHttp(Some(resolved)), bindings))
 }
 
 fn target_host(url: &Url) -> Option<TargetHost> {

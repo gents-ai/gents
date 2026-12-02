@@ -39,10 +39,10 @@ A runner that provisions these trials does the following:
 2. Use a fresh worker/browser state and fixture server for every trial. Start
    `../worker/tests/model_fixture.py --port 19472 --output <private-state-file>`.
    Keep the state file outside the subject workspace. Install `gents/web` with a
-   per-trial `GENTS_BROWSER_WORKER_PORT` (defaulting to `18765`) so trials do
-   not contend for a fixed worker port; the native fixture port `19472` still
-   scopes concurrent native-definition runs unless each has its own network
-   namespace.
+   per-trial `GENTS_BROWSER_WORKER_PORT` (default `18765`) so trials do not
+   contend for a fixed worker port; only the native-definition fixture port
+   `19472` remains fixed unless each trial has its own network namespace (see
+   `run_live.py` below for concurrent runs with ephemeral fixture ports).
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.

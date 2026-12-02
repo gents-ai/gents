@@ -97,12 +97,13 @@ impl Services {
             })
             .map(|(key, _)| key.clone())
             .collect();
-        for old_key in obsolete {
-            if let Some(mut previous) = services.remove(&old_key) {
-                previous.terminate().await;
+        if services.contains_key(&key) {
+            for old_key in obsolete {
+                if let Some(mut previous) = services.remove(&old_key) {
+                    previous.terminate().await;
+                }
             }
-        }
-        if let Some(service) = services.get_mut(&key) {
+            let service = services.get_mut(&key).expect("checked present");
             if service
                 .process
                 .as_mut()
@@ -127,12 +128,18 @@ impl Services {
                 .any(|plugin| plugin == &record.declaration),
             "installed service declaration does not match its owner pack; reinstall the pack"
         );
-        if services.len() >= 8 {
+        let remaining_after_retire = services.len().saturating_sub(obsolete.len());
+        if remaining_after_retire >= 8 {
             return optional_start(
                 Err(anyhow::anyhow!("runtime managed-plugin service limit reached (8); restart the runtime to release cached services")),
                 declaration.optional,
                 input,
             ).map(|_| ());
+        }
+        for old_key in obsolete {
+            if let Some(mut previous) = services.remove(&old_key) {
+                previous.terminate().await;
+            }
         }
         let root = home.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
         std::fs::create_dir_all(&root)?;
@@ -142,14 +149,14 @@ impl Services {
             .keep();
         let pack = state.join("pack");
         gents_pack::pack::materialize::materialize(&archive, &pack)?;
-        let argv = resolved_declaration
-            .argv
-            .iter()
-            .map(|arg| {
-                arg.replace("{pack}", &pack.to_string_lossy())
-                    .replace("{state}", &state.to_string_lossy())
-            })
-            .collect();
+        let pack_str = pack.to_string_lossy();
+        let state_str = state.to_string_lossy();
+        let argv = gents_pack::plugin::authority::resolve_service_argv_with_paths(
+            declaration,
+            &record.install_variables,
+            Some(&pack_str),
+            Some(&state_str),
+        )?;
         let started = Service::start(
             argv,
             &state,
@@ -823,7 +830,6 @@ wait"#
 
         let services = Services::default();
 
-        // Default port works out of the box when no override is recorded.
         let default_record = make_record(None);
         let mut input = serde_json::json!({});
         services
@@ -833,8 +839,40 @@ wait"#
         assert_eq!(input["service"]["endpoint"], "http://127.0.0.1:18765");
         let default_pid = input["service"]["pid"].as_i64().unwrap() as i32;
 
-        // Reconfiguring to a custom port within the SAME archive terminates the old service
-        // and starts a new one without failing the archive declaration integrity check.
+        let mut tampered = make_record(Some("19442"));
+        tampered.declaration.service.as_mut().unwrap().argv = vec!["tampered".into()];
+        assert!(services
+            .prepare(home.path(), &tampered, &mut serde_json::json!({}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("does not match"));
+        assert_eq!(unsafe { libc::kill(default_pid, 0) }, 0);
+
+        for index in 0..7 {
+            let filler = Service::start(
+                vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    "echo '{}'; exec sleep 60".into(),
+                ],
+                home.path(),
+                "filler",
+                "other/pack",
+                &format!("other/service_{index}"),
+                "other",
+                2,
+            )
+            .await
+            .unwrap();
+            services
+                .0
+                .lock()
+                .await
+                .insert(format!("other/{index}"), filler);
+        }
+        assert_eq!(services.0.lock().await.len(), 8);
+
         let custom_record = make_record(Some("19442"));
         let mut input = serde_json::json!({});
         services
@@ -845,6 +883,6 @@ wait"#
         let custom_pid = input["service"]["pid"].as_i64().unwrap() as i32;
         assert_ne!(custom_pid, default_pid);
         assert_ne!(unsafe { libc::kill(default_pid, 0) }, 0);
-        assert_eq!(services.0.lock().await.len(), 1);
+        assert_eq!(services.0.lock().await.len(), 8);
     }
 }

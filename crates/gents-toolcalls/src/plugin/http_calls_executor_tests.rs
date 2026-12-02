@@ -148,7 +148,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
     let worker_b = Server::start().await;
     assert_ne!(worker_a.port, worker_b.port);
 
-    // One shared plugin artifact that tries to hit BOTH workers in a single round.
     let canned = json!({
         "http_calls": {
             "requests": [
@@ -165,8 +164,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
         false,
     ));
 
-    // Build ONE pack archive whose archived declaration uses a port variable in both
-    // OutboundHttp and service.argv.
     let source = tempfile::tempdir().unwrap();
     std::fs::create_dir(source.path().join("plugins")).unwrap();
     std::fs::write(source.path().join("README.md"), "# Shared web pack").unwrap();
@@ -284,7 +281,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
         call_b.outcome.diagnostics
     );
 
-    // Runtime A received its own service endpoint, reached Worker A, and was refused Worker B.
     assert_eq!(
         call_a.outcome.output["service"]["endpoint"],
         format!("http://127.0.0.1:{}", worker_a.port)
@@ -298,7 +294,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
         call_a.outcome.output
     );
 
-    // Runtime B received its own service endpoint, reached Worker B, and was refused Worker A.
     assert_eq!(
         call_b.outcome.output["service"]["endpoint"],
         format!("http://127.0.0.1:{}", worker_b.port)
@@ -312,7 +307,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
         call_b.outcome.output
     );
 
-    // Each worker only received the single request from its own owning runtime.
     assert_eq!(worker_a.hits(), ["hello"]);
     assert_eq!(worker_b.hits(), ["hello"]);
 }

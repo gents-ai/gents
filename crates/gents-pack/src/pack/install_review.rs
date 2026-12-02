@@ -166,12 +166,8 @@ pub fn identity_and_authority_with_variables(
     let mut authority = Vec::new();
     for (pack, variables) in packs() {
         for plugin in &pack.metadata.plugins {
-            let declared =
-                crate::plugin::authority::resolved_manifold_with_lookup(plugin, &|name| {
-                    variables.get(name).cloned().flatten()
-                })?;
-            if let Some(asks) =
-                crate::plugin::authority::describe_plugin_authority(plugin, &declared)
+            if let Some((asks, _)) =
+                crate::plugin::authority::resolved_authority_description(plugin, variables)?
             {
                 authority.push(json!({ "plugin": plugin.name, "asks": asks }));
             }

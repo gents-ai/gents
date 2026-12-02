@@ -390,17 +390,14 @@ pub fn authority_asked_with_variables(
 ) -> Result<Vec<serde_json::Value>> {
     let mut asked = Vec::new();
     for plugin in &manifest.metadata.plugins {
-        let resolved = crate::plugin::authority::resolve_plugin_variables(plugin, &|name| {
-            variables.get(name).cloned().flatten()
-        })?;
-        if let Some(description) = install::authority_asked_with_variables(plugin, &resolved)? {
-            let manifold = if plugin.manifold.is_some() {
-                Some(serde_json::to_value(
-                    crate::plugin::authority::resolved_manifold(plugin, &resolved)?,
-                )?)
-            } else {
-                None
-            };
+        if let Some((description, resolved_manifold)) =
+            crate::plugin::authority::resolved_authority_description(plugin, variables)?
+        {
+            let manifold = plugin
+                .manifold
+                .is_some()
+                .then(|| serde_json::to_value(&resolved_manifold))
+                .transpose()?;
             asked.push(serde_json::json!({
                 "plugin": format!("{}/{}", manifest.metadata.namespace, plugin.name),
                 "granted": description,

@@ -163,10 +163,11 @@ gents config pack test .
 
 The live tests use a temporary managed browser and a local fixture site, never
 personal accounts. It covers form interaction, persistent state, screenshot
-content, timeout recovery, and non-destructive CDP attachment. The Gents integration test covers setup reuse and the installed WASM/host HTTP
-path (using port `18765` by default unless configured via
-`GENTS_BROWSER_WORKER_PORT`). Lifecycle and authorization tests use test doubles.
-The pack suite also verifies install/remove and plugin input validation.
+content, timeout recovery, and non-destructive CDP attachment. The Gents
+integration test covers setup reuse and the installed WASM/host HTTP path (using
+port `18765` by default unless configured via `GENTS_BROWSER_WORKER_PORT`).
+Lifecycle and authorization tests use test doubles. The pack suite also verifies
+install/remove and plugin input validation.
 
 ### Live model integration
 

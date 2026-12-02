@@ -563,20 +563,70 @@ fn port_variables_validate_at_declaration_and_resolve_to_exact_origins() {
         .expect("missing required port variable should report UnsetVariables");
     assert_eq!(unset.names, ["WORKER_PORT"]);
 
-    for bad_decl in [
-        "http://${HOST}:18765",
-        "http://127.0.0.1:${PORT:-0}",
-        "http://127.0.0.1:${PORT:-018765}",
-        "http://127.0.0.1:${PORT:-99999}",
-        "http://127.0.0.1:${lower_port:-18765}",
-        "http://127.0.0.1:${BAD_ENDPOINT:-18765}",
-        "http://127.0.0.1:${A}${B}",
-        "*.example.com:${PORT:-443}",
+    for (bad_decl, expected) in [
+        (
+            "http://${HOST}:18765",
+            "must be a host, *.domain or IP literal",
+        ),
+        ("http://127.0.0.1:${PORT:-0}", "invalid default port"),
+        ("http://127.0.0.1:${PORT:-018765}", "invalid default port"),
+        ("http://127.0.0.1:${PORT:-99999}", "invalid default port"),
+        (
+            "http://127.0.0.1:${lower_port:-18765}",
+            "invalid port variable",
+        ),
+        (
+            "http://127.0.0.1:${BAD_ENDPOINT:-18765}",
+            "invalid port variable",
+        ),
+        (
+            "http://127.0.0.1:${A}${B}",
+            "must name a single ${VAR} or ${VAR:-port}",
+        ),
+        (
+            "*.example.com:${PORT:-443}",
+            "puts a port variable on a wildcard host",
+        ),
+        ("http://127.0.0.1:018765", "invalid port"),
     ] {
         let manifold = Manifold {
             net: NetAccess::OutboundHttp(Some(vec![bad_decl.into()])),
             ..Manifold::sealed()
         };
-        assert!(validate_declared(&manifold).is_err(), "{bad_decl}");
+        let error = validate_declared(&manifold).unwrap_err();
+        assert!(
+            error.contains(expected),
+            "{bad_decl}: expected {expected:?} in {error:?}"
+        );
     }
+
+    let ipv6 = NetAccess::OutboundHttp(Some(vec!["http://[::1]:${PORT:-18765}".into()]));
+    assert!(validate_declared(&Manifold {
+        net: ipv6.clone(),
+        ..Manifold::sealed()
+    })
+    .is_ok());
+    assert_eq!(
+        resolve_net_access(&ipv6, &|_| None).unwrap(),
+        NetAccess::OutboundHttp(Some(vec!["http://[::1]:18765".into()]))
+    );
+    let ipv6_custom =
+        resolve_net_access(&ipv6, &|name| (name == "PORT").then(|| "19442".into())).unwrap();
+    assert_eq!(
+        ipv6_custom,
+        NetAccess::OutboundHttp(Some(vec!["http://[::1]:19442".into()]))
+    );
+    let ipv6_grant = net_grant(&ipv6_custom).unwrap();
+    assert!(admit(
+        &ipv6_grant,
+        &Url::parse("http://[::1]:19442/call").unwrap(),
+        PLUGIN,
+    )
+    .is_ok());
+    assert!(admit(
+        &ipv6_grant,
+        &Url::parse("http://[::1]:18765/call").unwrap(),
+        PLUGIN,
+    )
+    .is_err());
 }
