@@ -39,11 +39,8 @@ jobs:
             "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?status=completed&created=>$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=100" \
             --jq '.workflow_runs[].id')"
           for run_id in $run_ids; do
-            for name in $(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100" \
-                --jq '.artifacts[] | select(.name | startswith("ci-latency-") and (.expired | not)) | .name'); do
-              gh run download "${run_id}" --name "${name}" --dir "${RUNNER_TEMP}/samples/${run_id}/${name}" \
-                || echo "::warning::sample ${name} of run ${run_id} did not download"
-            done
+            gh run download "${run_id}" --pattern 'ci-latency-*' --dir "${RUNNER_TEMP}/samples/${run_id}" \
+              || echo "::warning::latency artifacts unavailable for run ${run_id}"
           done
           echo "collected $(find "${RUNNER_TEMP}/samples" -name record.json | wc -l) samples"
 
