@@ -271,26 +271,56 @@ impl ConfigCommandTool {
 }
 
 fn parse_pack_remove(argv: &[String], preview: bool) -> Result<(String, bool, Option<String>)> {
-    let rest = argv
-        .iter()
-        .filter(|word| *word != "--with-collections")
-        .cloned()
-        .collect::<Vec<_>>();
-    let with_collections = rest.len() < argv.len();
-    let parsed = ParsedArgs::parse(&rest)?;
     let command = if preview {
         "pack preview remove"
     } else {
         "pack remove"
     };
-    anyhow::ensure!(
-        parsed.positionals.len() == 1
-            && parsed.switches.is_empty()
-            && parsed.options.keys().all(|name| name == "edited"),
-        "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
-    );
-    let edited = parsed.one("edited")?.map(ToOwned::to_owned);
-    Ok((parsed.positionals[0].clone(), with_collections, edited))
+    let usage = || {
+        format!(
+            "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
+        )
+    };
+    let mut package: Option<String> = None;
+    let mut with_collections = false;
+    let mut edited: Option<String> = None;
+    let mut index = 0;
+    while index < argv.len() {
+        let word = &argv[index];
+        if word == "--with-collections" {
+            anyhow::ensure!(!with_collections, "--with-collections may be supplied once");
+            with_collections = true;
+            index += 1;
+            continue;
+        }
+        if let Some(raw) = word.strip_prefix("--") {
+            anyhow::ensure!(!raw.is_empty(), "empty option name");
+            let (name, inline) = raw
+                .split_once('=')
+                .map_or((raw, None), |(name, value)| (name, Some(value)));
+            anyhow::ensure!(name == "edited", "{}", usage());
+            let value = match inline {
+                Some(value) => value.to_owned(),
+                None => {
+                    index += 1;
+                    argv.get(index)
+                        .filter(|value| !value.starts_with("--"))
+                        .cloned()
+                        .context("--edited requires a value")?
+                }
+            };
+            anyhow::ensure!(
+                edited.replace(value).is_none(),
+                "--edited may be supplied once"
+            );
+            index += 1;
+            continue;
+        }
+        anyhow::ensure!(package.replace(word.clone()).is_none(), "{}", usage());
+        index += 1;
+    }
+    let package = package.with_context(usage)?;
+    Ok((package, with_collections, edited))
 }
 
 fn parse_pack_change(
@@ -414,6 +444,26 @@ mod tests {
             assert!(
                 error.contains(expected) && error.contains("--with-collections"),
                 "{error}"
+            );
+            let missing_edited_value = parse_pack_remove(
+                &words(&["acme/demo", "--edited", "--with-collections", "keep"]),
+                preview,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                missing_edited_value.contains("--edited requires a value"),
+                "{missing_edited_value}"
+            );
+            let duplicate_flag = parse_pack_remove(
+                &words(&["acme/demo", "--with-collections", "--with-collections"]),
+                preview,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                duplicate_flag.contains("--with-collections may be supplied once"),
+                "{duplicate_flag}"
             );
         }
     }

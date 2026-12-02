@@ -3867,7 +3867,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (_home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (home, plugins) = crate::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("pack-edited-documents", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let pack = "fixture/documents_fixture";
@@ -4035,6 +4035,60 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
             .unwrap()
             .contains("removable: true"),
         "{removal_with_collections}"
+    );
+    let install_doc = fixture
+        .user_access
+        .execute(&format!(
+            r#"{{ PackInstallation(filter: {{coordinate: {{_eq: "{pack}"}}}}) {{ _docID }} }}"#
+        ))
+        .await
+        .unwrap()["data"]["PackInstallation"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .user_access
+        .transact_write("test.pack.clear_collections", |txn| {
+            let install_doc = &install_doc;
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    &format!(
+                        r#"mutation($input: PackInstallationMutationInputArg!) {{ update_PackInstallation(docID: "{install_doc}", input: $input) {{ _docID }} }}"#
+                    ),
+                    &json!({"input": {"collections": Value::Null}}),
+                    gents_protocol::schemas::PACK_INSTALLATION,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    std::fs::remove_dir_all(home.path().join("packs")).unwrap();
+    let unavailable = json_of(
+        config_call(
+            &tools,
+            &["pack", "preview", "remove", pack, "--with-collections"],
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(unavailable["apply_with"], Value::Null, "{unavailable}");
+    assert!(
+        unavailable["effect"]
+            .as_str()
+            .unwrap()
+            .contains("Would be refused"),
+        "{unavailable}"
+    );
+    let still_removable = json_of(
+        config_call(&tools, &["pack", "preview", "remove", pack])
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        still_removable["apply_with"]["argv"],
+        json!(["pack", "remove", pack]),
+        "{still_removable}"
     );
 }
 
