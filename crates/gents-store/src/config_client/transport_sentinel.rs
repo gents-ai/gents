@@ -182,6 +182,32 @@ pub async fn submit(
     {
         bail!("sentinel parent is not owned by the anchored account");
     }
+    if let Some(existing_owner) = provider
+        .get_doc_owner(operation.policy_id, operation.resource, operation.object_id)
+        .await?
+    {
+        if existing_owner != account {
+            bail!(
+                "transport collection {} ({}/{}) is already bootstrapped on this Vera chain by \
+                 account {}; a Vera chain currently maps 1:1 to one fleet host account (join \
+                 additional hosts as followers with --vera-anchor and --vera-device-admission \
+                 instead of --vera-cluster-trust)",
+                approval.collection,
+                operation.resource,
+                operation.object_id,
+                existing_owner
+            );
+        }
+        bail!(
+            "transport collection {} ({}/{}) is already registered on this Vera chain by this \
+             account {} (for example from an existing host or an interrupted bootstrap); reuse \
+             the existing host home or reset the Vera chain before re-bootstrapping",
+            approval.collection,
+            operation.resource,
+            operation.object_id,
+            existing_owner
+        );
+    }
     let timer = AcpOpTimer::start("submit_transport_sentinel");
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);

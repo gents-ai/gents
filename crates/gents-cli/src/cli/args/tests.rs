@@ -328,3 +328,126 @@ fn blank_agent_is_refused() {
         assert!(Cli::try_parse_from(arguments).is_err(), "{arguments:?}");
     }
 }
+
+#[test]
+fn init_parses_repeatable_and_comma_delimited_vera_rpc_urls() {
+    let repeated = parse_init(&[
+        "--document-acp",
+        "vera",
+        "--vera-rpc-url",
+        "HTTP://MINISFORUM-1:9845/",
+        "--vera-rpc-url",
+        "http://minisforum-2:9845",
+        "--vera-cluster-trust",
+        "/tmp/trust.json",
+    ]);
+    assert_eq!(
+        repeated.vera_rpc_urls,
+        vec![
+            "http://minisforum-1:9845".to_owned(),
+            "http://minisforum-2:9845".to_owned(),
+        ]
+    );
+    assert_eq!(
+        repeated.vera_cluster_trust,
+        Some(PathBuf::from("/tmp/trust.json"))
+    );
+
+    let comma = parse_init(&[
+        "--document-acp",
+        "vera",
+        "--vera-rpc-url",
+        "http://minisforum-1:9845,http://minisforum-2:9845,http://workstation-1:9845,http://workstation-2:9845",
+        "--vera-anchor",
+        "/tmp/anchor.json",
+    ]);
+    assert_eq!(
+        comma.vera_rpc_urls,
+        vec![
+            "http://minisforum-1:9845".to_owned(),
+            "http://minisforum-2:9845".to_owned(),
+            "http://workstation-1:9845".to_owned(),
+            "http://workstation-2:9845".to_owned(),
+        ]
+    );
+    assert_eq!(comma.vera_anchor, Some(PathBuf::from("/tmp/anchor.json")));
+
+    // Standalone --vera-anchor is accepted so followers can inherit rpc_urls from an ExternalHost anchor.
+    let anchor_only = parse_init(&[
+        "--document-acp",
+        "vera",
+        "--vera-anchor",
+        "/tmp/anchor.json",
+    ]);
+    assert!(anchor_only.vera_rpc_urls.is_empty());
+    assert_eq!(anchor_only.vera_rpc_port, None);
+    assert_eq!(
+        anchor_only.vera_anchor,
+        Some(PathBuf::from("/tmp/anchor.json"))
+    );
+}
+
+#[test]
+fn init_rejects_invalid_or_conflicting_external_vera_flags() {
+    for invalid in [
+        // Invalid URL scheme or format.
+        &["gents", "init", "--vera-rpc-url", "ftp://minisforum-1:9845"][..],
+        &["gents", "init", "--vera-rpc-url", "ws://minisforum-1:9845"][..],
+        &["gents", "init", "--vera-rpc-url", "not-a-url"][..],
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845?token=secret",
+        ][..],
+        // Mutually exclusive with --vera-rpc-port and --identity-only.
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845",
+            "--vera-rpc-port",
+            "9845",
+        ][..],
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845",
+            "--identity-only",
+        ][..],
+        // --vera-cluster-trust requires --vera-rpc-url and conflicts with --vera-anchor / --create-transport-group.
+        &["gents", "init", "--vera-cluster-trust", "/tmp/trust.json"][..],
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845",
+            "--vera-cluster-trust",
+            "/tmp/trust.json",
+            "--vera-anchor",
+            "/tmp/anchor.json",
+        ][..],
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845",
+            "--vera-cluster-trust",
+            "/tmp/trust.json",
+            "--create-transport-group",
+        ][..],
+        &[
+            "gents",
+            "init",
+            "--vera-anchor",
+            "/tmp/anchor.json",
+            "--identity-only",
+        ][..],
+    ] {
+        assert!(
+            Cli::try_parse_from(invalid).is_err(),
+            "expected CLI rejection for {invalid:?}"
+        );
+    }
+}

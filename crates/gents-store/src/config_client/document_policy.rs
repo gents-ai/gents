@@ -293,7 +293,8 @@ mod vera_policy_tests {
                 DocumentAcp::Vera,
                 &node_key,
                 &VeraConnection::Solo,
-            )?
+            )
+            .await?
             .build()
             .await?,
         );
