@@ -239,7 +239,7 @@ pub(crate) struct Deployment {
     /// This device's consensus listener on a shared home, which the
     /// account's other devices dial.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    listen: Option<std::net::SocketAddr>,
+    pub(crate) listen: Option<std::net::SocketAddr>,
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     devices: Vec<HomeDevice>,
@@ -704,7 +704,7 @@ fn node_dir(data: &Path) -> PathBuf {
     vera_dir(data).join(NODE_DIR_NAME)
 }
 
-pub(super) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
+pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     let path = data.join(DEPLOYMENT_RECORD);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,

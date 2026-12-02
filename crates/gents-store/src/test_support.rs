@@ -7,6 +7,8 @@ pub mod embedded_conductor;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
+#[cfg(feature = "vera")]
+pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
