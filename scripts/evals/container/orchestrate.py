@@ -31,6 +31,7 @@ import contextlib
 import datetime
 import errno
 import hashlib
+import io
 import json
 import math
 import os
@@ -59,6 +60,9 @@ EXPORT_MARGIN_SECS = 900
 EXPORT_FILES = 200_000
 RESULT_BYTES = 64 * 1024
 REPORT_BYTES = 32 * 1024 * 1024
+EXPORT_JSONL_BYTES = 128 * 1024 * 1024
+INLINE_EXPORT_TIMEOUT_SECS = 120
+INLINE_EXPORT_MARGIN_SECS = 150
 HEALTH_RETRY_SECS = 30
 HEALTH_CHECKS = 10
 RESERVED_CPUS = 4
@@ -67,6 +71,7 @@ IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SPLITS = {"train", "validation", "held_out"}
 COMMAND_EXECUTION = {"off", "unrestricted"}
+ORDER = {"lpt", "lexical"}
 FIXTURES = str(registry.FIXTURES)
 
 
@@ -195,6 +200,64 @@ def validated_result(value):
 
 def count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def case_weight(case):
+    """Scan-derived runtime weight for LPT scheduling from a case's own stages."""
+    raw_stages = case.get("stages") if isinstance(case, dict) else None
+    stages = [stage for stage in raw_stages if isinstance(stage, dict)] if isinstance(raw_stages, list) else []
+    stage_count = len(stages)
+    prompt_turns = sum(
+        (1 if stage.get("prompt") else 0)
+        + (count(stage["continuation"].get("max")) or 0 if isinstance(stage.get("continuation"), dict) else 0)
+        for stage in stages
+    )
+    settle_count = sum(1 for stage in stages if stage.get("settle") is True)
+    deadline_secs = sum(count(stage.get("deadline_secs")) or 0 for stage in stages)
+    check_count = sum(len(stage["checks"]) for stage in stages if isinstance(stage.get("checks"), list))
+    score = (
+        stage_count * 100
+        + prompt_turns * 150
+        + settle_count * 50
+        + (deadline_secs // 60) * 10
+        + check_count * 10
+    )
+    return (score, stage_count, prompt_turns, deadline_secs, check_count)
+
+
+def validated_jsonl(raw, expected_run_id=None):
+    """Ensure an exported JSONL payload is UTF-8 with at least one JSON object line.
+
+    Splits strictly on LF (b"\\n") rather than str.splitlines(), because JSON
+    strings may contain raw U+0085/U+2028/U+2029 characters.
+    """
+    records = 0
+    stream = io.BytesIO(raw)
+    line_no = 0
+    while True:
+        raw_line = stream.readline()
+        if not raw_line:
+            break
+        line_no += 1
+        raw_line = raw_line.rstrip(b"\r\n")
+        if not raw_line.strip():
+            continue
+        try:
+            line = raw_line.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise Untrusted(f"export.jsonl line {line_no} is not UTF-8: {error}") from None
+        try:
+            value = json.loads(line)
+        except ValueError as error:
+            raise Untrusted(f"export.jsonl line {line_no} is not JSON: {error}") from None
+        if not isinstance(value, dict):
+            raise Untrusted(f"export.jsonl line {line_no} is not a JSON object")
+        if expected_run_id is not None and value.get("run_id") != expected_run_id:
+            raise Untrusted(f"export.jsonl line {line_no} run_id does not match {expected_run_id}")
+        records += 1
+    if records == 0:
+        raise Untrusted("export.jsonl has no records")
+    return raw
 
 
 def validated_report(report, case_id):
@@ -349,10 +412,17 @@ class Run:
             raise ValueError(f"per_trial {per_trial!r} must be a positive number of calls")
         if self.config["cpuset_pool"] not in ("auto", "off"):
             cpu_list(self.config["cpuset_pool"])
+        self.order = self.config.get("order", "lpt")
+        if not isinstance(self.order, str) or self.order not in ORDER:
+            raise ValueError(f"order must be one of {sorted(ORDER)}")
+        self.export_jsonl = self.config.get("export_jsonl", False)
+        if not isinstance(self.export_jsonl, bool):
+            raise ValueError("export_jsonl must be a boolean")
         self.replicas = [Replica(self.dir, name) for name in self.config["replicas"]]
         self.stopping = threading.Event()
         self.running = {}
         self.tries = {}
+        self.slot_weights = {}
         self.lock = threading.Lock()
         self.cpusets = None
 
@@ -403,14 +473,15 @@ class Run:
                 if split not in SPLITS:
                     raise SystemExit(f"case {case_id} has unknown split {split!r}")
                 if split in self.config["splits"] and (not self.cases or case_id in self.cases):
-                    eligible.append((suite_id, case_id, split))
-        missing = self.cases - {case_id for _, case_id, _ in eligible}
+                    eligible.append((suite_id, case_id, split, case_weight(case)))
+        missing = self.cases - {case_id for _, case_id, _, _ in eligible}
         if missing:
             raise SystemExit(f"cases absent from the selected suite and splits: {', '.join(sorted(missing))}")
         if not eligible:
             raise SystemExit("the selected suites and splits contain no cases")
-        slots = []
-        for suite_id, case_id, split in eligible:
+        planned = []
+        self.slot_weights = {}
+        for suite_id, case_id, split, weight in eligible:
             for trial_index in range(self.config["trials"]):
                 slot_id = checked("slot", f"{suite_id}.{case_id}.t{trial_index}")
                 control = self.dir / "slots" / slot_id / "control"
@@ -421,8 +492,17 @@ class Run:
                         "trial_index": trial_index,
                         "seed_base": self.config["seed_base"] + trial_index,
                     })
-                slots.append(slot_id)
-        return slots, suites
+                self.slot_weights[slot_id] = weight
+                planned.append((slot_id, weight, trial_index, suite_id, case_id))
+        if self.order == "lpt":
+            planned.sort(key=lambda item: (*(-value for value in item[1]), item[2], item[3], item[4]))
+        return [item[0] for item in planned], suites
+
+    def slot_priority(self, slot_id, tries, index):
+        if self.order == "lpt":
+            weight = self.slot_weights.get(slot_id, (0, 0, 0, 0, 0))
+            return (*(-value for value in weight), tries, index)
+        return (tries, index)
 
     def state(self, slot_id):
         path = self.dir / "slots" / slot_id / "state.json"
@@ -498,11 +578,15 @@ class Run:
             raise ValueError(f"{socket_path} is too long for a unix socket; use a shorter run name or root")
         limits = self.config["limits"]
         timeout = int(limits["trial_secs"])
+        exec_timeout = timeout + (INLINE_EXPORT_MARGIN_SECS if self.export_jsonl else 0)
         environment = {"HOME": "/eval/user", "NVIDIA_VISIBLE_DEVICES": "void", "GENTS_EVAL_TARGET": replica.name}
         environment["GENTS_EVAL_COMMAND_EXECUTION"] = self.config["command_execution"]
         environment["GENTS_EVAL_PER_TRIAL"] = str(self.config["per_trial"])
         if self.config["command_execution"] == "unrestricted":
             environment["GENTS_EVAL_ALLOW_HOST_BASH"] = "1"
+        if self.export_jsonl:
+            environment["GENTS_EVAL_EXPORT_JSONL"] = "1"
+            environment["GENTS_EVAL_EXPORT_TIMEOUT_SECS"] = str(INLINE_EXPORT_TIMEOUT_SECS)
         uid, gid = os.getuid(), os.getgid()
         start = [
             "docker", "run", "-d", "--rm", "--pull=never", "--name", name,
@@ -521,7 +605,7 @@ class Run:
             "--mount", f"type=bind,src={mount_path(self.dir / 'launcher')},dst=/launcher,readonly",
             "--mount", f"type=bind,src={mount_path(suite['view'])},dst=/opt/gents/src/{FIXTURES},readonly",
             *self.overrides(),
-            self.config["image_id"], "sleep", str(timeout + EXPORT_MARGIN_SECS),
+            self.config["image_id"], "sleep", str(exec_timeout + EXPORT_MARGIN_SECS),
         ]
         if not self.register(slot_id, name):
             return
@@ -537,10 +621,10 @@ class Run:
             with open(logs / f"attempt-{attempt}.log", "wb") as output:
                 try:
                     status = subprocess.run(["docker", "exec", name, "bash", "/launcher/entrypoint.sh"],
-                                            stdout=output, stderr=subprocess.STDOUT, timeout=timeout).returncode
+                                            stdout=output, stderr=subprocess.STDOUT, timeout=exec_timeout).returncode
                 except subprocess.TimeoutExpired:
                     outcome = "timed out"
-                    log(f"{slot_id}: attempt {attempt} passed its {timeout}s limit")
+                    log(f"{slot_id}: attempt {attempt} passed its {exec_timeout}s limit")
             if self.stopping.is_set():
                 outcome = "stopped"
             subprocess.run(["docker", "exec", name, "bash", "-c",
@@ -570,6 +654,25 @@ class Run:
         append(logs / "exports.jsonl", {"at": now(), "destination": str(destination), **note})
         return destination / "eval"
 
+    def collect_jsonl(self, slot_id, export, run_id):
+        """Copy a finished trial's optional inline JSONL export into run_dir/exports/<slot>.jsonl."""
+        destination = self.dir / "exports" / f"{checked('slot', slot_id)}.jsonl"
+        try:
+            raw = validated_jsonl(read_untrusted(export, ["export.jsonl"], EXPORT_JSONL_BYTES), expected_run_id=run_id)
+        except (Untrusted, OSError):
+            destination.unlink(missing_ok=True)
+            raise
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".tmp")
+        try:
+            temporary.write_bytes(raw)
+            os.replace(temporary, destination)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            destination.unlink(missing_ok=True)
+            raise
+        return f"exports/{destination.name}"
+
     def settle(self, slot_id, attempt, status, outcome, export):
         state = {"attempt": attempt, "exit_code": status, "outcome": outcome, "export": str(export) if export else None}
         try:
@@ -579,6 +682,12 @@ class Run:
             state["run_id"] = result["run_id"]
             if status == 0 and result["exit_code"] == 0 and result["run_id"]:
                 state["state"] = "done"
+                if self.export_jsonl:
+                    try:
+                        state["export_jsonl"] = self.collect_jsonl(slot_id, export, result["run_id"])
+                    except (Untrusted, OSError) as error:
+                        state["export_jsonl_error"] = relay.clipped(str(error))
+                        log(f"{slot_id}: inline export unavailable ({state['export_jsonl_error']})")
             elif status == NOTHING_RAN:
                 state["state"] = "refused"
             else:
@@ -602,14 +711,16 @@ class Run:
     def worker(self, replica, work, relays, suites):
         while not self.stopping.is_set():
             try:
-                slot_id = work.get_nowait()
+                _, index, slot_id = work.get_nowait()
             except queue.Empty:
                 return
             with self.admission:
                 if self.stopping.is_set():
                     return
                 if not self.replica_ready(replica):
-                    work.put(slot_id)
+                    with self.lock:
+                        prior_tries = self.tries.get(slot_id, 0)
+                    work.put((self.slot_priority(slot_id, prior_tries, index), index, slot_id))
                     log(f"replica {replica.name} takes no more slots this pass")
                     return
                 with self.lock:
@@ -626,7 +737,7 @@ class Run:
             if state in ("done", "refused") or self.stopping.is_set():
                 continue
             if tries < MAX_ATTEMPTS:
-                work.put(slot_id)
+                work.put((self.slot_priority(slot_id, tries, index), index, slot_id))
             else:
                 log(f"{slot_id}: {MAX_ATTEMPTS} attempts this pass did not finish it; see logs/{slot_id}/")
 
@@ -681,10 +792,11 @@ class Run:
             log(f"run {self.name}: {len(slots)} slots, {len(pending)} to run on "
                 f"{', '.join(r.name for r in self.replicas)} x {self.config['per_replica']}, "
                 f"at most {at_once} at once, {self.config['per_trial']} call(s) per trial, "
+                f"order {self.order}, export_jsonl {'on' if self.export_jsonl else 'off'}, "
                 f"cpusets {' '.join(slices) if slices else 'off'}")
-            work = queue.Queue()
-            for slot_id in pending:
-                work.put(slot_id)
+            work = queue.PriorityQueue()
+            for index, slot_id in enumerate(pending):
+                work.put((self.slot_priority(slot_id, 0, index), index, slot_id))
             relays = Relays()
             threads = [
                 threading.Thread(target=self.worker, args=(replica, work, relays, suites))
@@ -710,7 +822,7 @@ def slot_summary(run, slot_id):
     if ledger.exists():
         entry["replicas"] = [json.loads(line).get("replica") for line in ledger.read_text().splitlines()
                              if '"started"' in line]
-    for key in ("outcome", "error", "run_id"):
+    for key in ("outcome", "error", "run_id", "export_jsonl", "export_jsonl_error"):
         if key in state:
             entry[key] = state[key]
     if entry["state"] != "done":
