@@ -453,6 +453,42 @@ class HostileRun(unittest.TestCase):
         self.assertEqual(run.state(slot_id)["state"], "done")
         self.assertFalse((run.dir / "exports").exists())
 
+    def test_stage_usage_counts_follow_ups_and_keeps_unreported_usage_unknown(self):
+        write(self.run_dir / "run.json", {**self.config, "export_jsonl": True})
+        run = orchestrate.Run(self.run_dir)
+        (slot_id,), _ = run.plan()
+        (run.dir / "logs" / slot_id).mkdir(parents=True)
+        export = self.run_dir / "slots" / slot_id / "attempts" / "1" / "eval"
+        write(export / "result.json", {"exit_code": 0, "run_ids": ["run-1"]})
+        write(export / "home/eval/runs/run-1/report.json", {"report": {"cells": [
+            {"counts": {}, "usage": {"input_tokens": 250}, "slots": [
+                {"case_id": "s1-case", "class": "pass", "score_bp": 10000}]}
+        ]}})
+
+        def request(request_id, calls, input_tokens, output_tokens, children=()):
+            return {"request_id": request_id, "tool_calls": {"total": calls},
+                    "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+                    "child_requests": [{"transcript": child} for child in children]}
+
+        child = request("child", 3, 50, None)
+        record = {"run_id": "run-1", "case_id": "s1-case", "split": "train", "stages": [
+            {"stage_id": "build", "transcript": request("build", 2, 100, 40, [child, child])},
+            {"stage_id": "exercise", "transcript": request("exercise", 0, 0, 0)},
+            {"stage_id": "missing", "transcript": request("missing", 2, 100, 40, [None])},
+        ]}
+        expected = [
+            {"stage_id": "build", "tool_calls": 5, "input_tokens": 150, "output_tokens": None},
+            {"stage_id": "exercise", "tool_calls": 0, "input_tokens": 0, "output_tokens": 0},
+            {"stage_id": "missing", "tool_calls": None, "input_tokens": None, "output_tokens": None},
+        ]
+        for case, usage in (("s1-case", expected), ("another-case", None)):
+            write(export / "export.jsonl", {**record, "case_id": case})
+            run.settle(slot_id, 1, 0, "exited", export)
+            slot = orchestrate.summarize(run, [slot_id])["slots"][0]
+            self.assertEqual(slot["class"], "pass")
+            self.assertEqual(slot["input_tokens"], 250)
+            self.assertEqual(slot.get("stage_usage"), usage)
+
     def test_start_records_order_and_export_jsonl_flags(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
         repo = pathlib.Path(__file__).resolve().parents[3]
