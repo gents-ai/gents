@@ -181,9 +181,35 @@ def classifyDbArgv (argv : List String) : DbVerb :=
   | "p2p" :: _ => .p2p
   | _ => .unknown
 
+/-- Read-only `db schema` inspection aliases rewritten to their canonical
+`collection` / `version` read forms before dispatch and read-footprint
+classification. Intentionally covers only the common plural/inspection forms
+(`collections`, `collections list|get|describe|show`, `collection describe|show`,
+`versions list`); other mistakes (`collection inspect`, bare `versions`,
+`versions get`) stay on the argument-correction path. Every mutation (`create`,
+`update`, `materialize`, `empty`, `remove`, `activate`, `view`, `migration`,
+`batch`) stays strictly unrewritten. -/
+def normalizeSchemaReadAlias : List String → List String
+  | ["collections"] => ["collection", "list"]
+  | ["collections", "list"] => ["collection", "list"]
+  | ["collections", "get"] => ["collection", "get"]
+  | ["collections", "get", name] => ["collection", "get", name]
+  | ["collections", "describe"] => ["collection", "get"]
+  | ["collections", "describe", name] => ["collection", "get", name]
+  | ["collections", "show"] => ["collection", "get"]
+  | ["collections", "show", name] => ["collection", "get", name]
+  | ["collection", "describe"] => ["collection", "get"]
+  | ["collection", "describe", name] => ["collection", "get", name]
+  | ["collection", "show"] => ["collection", "get"]
+  | ["collection", "show", name] => ["collection", "get", name]
+  | ["versions", "list"] => ["version", "list"]
+  | ["versions", "list", name] => ["version", "list", name]
+  | rest => rest
+
 /-- Read-only `db schema` subcommands (listing, inspecting, or previewing without
 mutating schema state). All schema mutations and `batch` stay barrier-scoped. -/
-def schemaSubcommandIsRead : List String → Bool
+def schemaSubcommandIsRead (rest : List String) : Bool :=
+  match normalizeSchemaReadAlias rest with
   | "collection" :: "list" :: _ => true
   | "collection" :: "get" :: _ => true
   | "version" :: "list" :: _ => true
@@ -193,6 +219,16 @@ def schemaSubcommandIsRead : List String → Bool
   | "view" :: "preview" :: _ => true
   | "migration" :: "preview" :: _ => true
   | _ => false
+
+theorem schema_read_alias_is_idempotent (rest : List String) :
+    normalizeSchemaReadAlias (normalizeSchemaReadAlias rest) = normalizeSchemaReadAlias rest := by
+  fun_cases normalizeSchemaReadAlias rest <;> simp [normalizeSchemaReadAlias]
+
+theorem schema_read_alias_only_produces_reads (rest : List String)
+    (h : normalizeSchemaReadAlias rest ≠ rest) :
+    schemaSubcommandIsRead rest = true := by
+  fun_cases normalizeSchemaReadAlias rest
+  all_goals first | rfl | exact absurd (by simp [normalizeSchemaReadAlias, *]) h
 
 /-- Read-only `db p2p` subcommands (status, discovery, pairing inspection/preview,
 enrollment observation). Every mutating P2P verb stays barrier-scoped. -/

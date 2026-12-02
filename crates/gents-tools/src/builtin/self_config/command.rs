@@ -237,16 +237,21 @@ impl ConfigCommandParams {
                     target.collection_name(), misplaced.iter().map(|name| format!("set.{name}")).collect::<Vec<_>>().join(", "));
             }
         }
+        let argv_len_before_options = argv.len();
+        let mut seen_options = BTreeSet::new();
         for (name, value) in self.options {
+            let normalized = normalize_option_key(&name).with_context(|| {
+                format!(
+                    "invalid options key {name:?}; argv, target_id, set, clear and experience belong at the top level beside options. Option names use lowercase letters, digits, hyphens or underscores, without --"
+                )
+            })?;
+            let flag = format!("--{normalized}");
             anyhow::ensure!(
-                name.bytes().next().is_some_and(|c| c.is_ascii_lowercase())
-                    && name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
-                    && !matches!(name.as_str(), "set" | "clear"),
-                "invalid options key {name:?}; argv, target_id, set and clear belong at the top level beside options. Option names use lowercase letters and hyphens, without --"
+                seen_options.insert(normalized),
+                "duplicate option {flag} in options; supply either snake_case or kebab-case, not both"
             );
-            let flag = format!("--{name}");
             anyhow::ensure!(
-                !argv.contains(&flag),
+                !argv_has_flag(&argv[..argv_len_before_options], &flag),
                 "option {flag} supplied in both argv and options"
             );
             let values = match value {
@@ -323,6 +328,40 @@ impl ConfigCommandParams {
             Value::Object(call)
         })
     }
+}
+
+fn normalize_option_key(name: &str) -> Option<String> {
+    let bytes = name.as_bytes();
+    let first = *bytes.first()?;
+    let last = *bytes.last()?;
+    if !first.is_ascii_lowercase() || !(last.is_ascii_lowercase() || last.is_ascii_digit()) {
+        return None;
+    }
+    let mut prev_sep = false;
+    for &byte in bytes {
+        match byte {
+            b'a'..=b'z' | b'0'..=b'9' => prev_sep = false,
+            b'-' | b'_' if !prev_sep => prev_sep = true,
+            _ => return None,
+        }
+    }
+    let normalized = name.replace('_', "-");
+    if matches!(
+        normalized.as_str(),
+        "argv" | "target-id" | "set" | "clear" | "experience"
+    ) {
+        return None;
+    }
+    Some(normalized)
+}
+
+fn argv_has_flag(argv: &[String], flag: &str) -> bool {
+    argv.iter().any(|arg| {
+        arg == flag
+            || arg
+                .strip_prefix(flag)
+                .is_some_and(|rest| rest.starts_with('='))
+    })
 }
 
 fn config_help_resource(argv: &[String]) -> Option<Option<&str>> {

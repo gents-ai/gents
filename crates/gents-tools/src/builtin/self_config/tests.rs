@@ -1600,3 +1600,185 @@ async fn selected_agent_reads_scope_automation_to_selected_agent_under_invoker_a
         "{self_automation}"
     );
 }
+
+#[tokio::test]
+async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_duplicate_keys() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-snake-options").await;
+    let node_did = agent_home.node_identity.did().to_owned();
+    let engineer_did = agent_home.agent_did().to_owned();
+    agent_home
+        .user_access
+        .transact_write("test.grant_node_administration", move |txn| {
+            let node_did = node_did.clone();
+            let engineer_did = engineer_did.clone();
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, &node_did, &engineer_did).await
+            })
+        })
+        .await
+        .expect("grant node administration");
+    let mut cfg = config(&["node", "agent", "tools", "profile", "automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.preview = true;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let call = |args: Value| async move {
+        tool.call(
+            args.to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+    };
+
+    call(json!({
+        "argv": ["tools", "update"],
+        "set": {"built_ins": {"enable_schema_tool": true, "enable_p2p_tool": true}}
+    }))
+    .await
+    .expect("enable schema and p2p tools");
+
+    let refused = call(json!({
+        "argv": ["tools", "update"],
+        "set": {"built_ins": {"enable_schema_tool": true}}
+    }))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(refused.contains("allow-drop"), "{refused}");
+
+    call(json!({
+        "argv": ["tools", "update"],
+        "options": {"allow_drop": ["built_ins"]},
+        "set": {"built_ins": {"enable_schema_tool": true}}
+    }))
+    .await
+    .expect("snake_case allow_drop accepted");
+
+    call(json!({
+        "argv": ["tools", "update"],
+        "options": {"allow-drop": ["built_ins"]},
+        "set": {"built_ins": {}}
+    }))
+    .await
+    .expect("kebab-case allow-drop continues to work");
+
+    let profiles: Value = serde_json::from_str(
+        &call(json!({"argv": ["profile", "list"]}))
+            .await
+            .expect("list profiles"),
+    )
+    .expect("profile list json");
+    let profile_id = profiles["items"][0]["profile_id"]
+        .as_str()
+        .expect("published profile_id")
+        .to_owned();
+    let preview: Value = serde_json::from_str(
+        &call(json!({
+            "argv": ["agent", "preview", "create"],
+            "options": {
+                "display_name": "Snake Helper",
+                "system_prompt": "Help cleanly.",
+                "profile": profile_id
+            }
+        }))
+        .await
+        .expect("snake_case agent preview create options"),
+    )
+    .expect("agent preview json");
+    assert_eq!(preview["committed"], false, "{preview}");
+
+    let duplicate_err = call(json!({
+        "argv": ["tools", "update"],
+        "options": {"allow_drop": ["built_ins"], "allow-drop": ["host"]},
+        "set": {"built_ins": {}}
+    }))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        duplicate_err.contains("duplicate option --allow-drop"),
+        "{duplicate_err}"
+    );
+
+    for conflicting_argv in [
+        json!(["tools", "update", "--allow-drop", "built_ins"]),
+        json!(["tools", "update", "--allow-drop=built_ins"]),
+    ] {
+        let conflict_err = call(json!({
+            "argv": conflicting_argv,
+            "options": {"allow_drop": ["built_ins"]},
+            "set": {"built_ins": {}}
+        }))
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            conflict_err.contains("option --allow-drop supplied in both argv and options"),
+            "{conflicting_argv}: {conflict_err}"
+        );
+    }
+
+    for invalid_key in [
+        "",
+        "_allow_drop",
+        "-allow-drop",
+        "allow_drop_",
+        "allow-drop-",
+        "allow__drop",
+        "allow--drop",
+        "allow_-drop",
+        "allow-_drop",
+        "AllowDrop",
+        "--allow-drop",
+        "1option",
+        "set",
+        "clear",
+        "target_id",
+        "target-id",
+        "argv",
+        "experience",
+    ] {
+        let err = call(json!({
+            "argv": ["agent", "list"],
+            "options": {invalid_key: "value"}
+        }))
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("invalid options key"),
+            "{invalid_key:?}: {err}"
+        );
+    }
+
+    for (argv, key) in [
+        (json!(["context", "update"]), "display_name"),
+        (json!(["context", "update"]), "system_prompt"),
+        (json!(["execution", "create"]), "display_name"),
+    ] {
+        let err = call(json!({
+            "argv": argv,
+            "target_id": "doc-1",
+            "options": {key: "Value"}
+        }))
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("fields belong in set, not options")
+                && err.contains(&format!("set.{key}")),
+            "{key}: {err}"
+        );
+    }
+}

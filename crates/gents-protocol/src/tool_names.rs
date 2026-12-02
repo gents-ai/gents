@@ -204,9 +204,30 @@ impl DbVerb {
     }
 }
 
+/// Lean `ToolPolicy.CommandVerbs.normalizeSchemaReadAlias`.
+pub fn normalize_schema_read_alias(rest: &[String]) -> Vec<String> {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["collections"] | ["collections", "list"] => vec!["collection".into(), "list".into()],
+        ["collections", "get" | "describe" | "show"] | ["collection", "describe" | "show"] => {
+            vec!["collection".into(), "get".into()]
+        }
+        ["collections", "get" | "describe" | "show", name]
+        | ["collection", "describe" | "show", name] => {
+            vec!["collection".into(), "get".into(), (*name).to_owned()]
+        }
+        ["versions", "list"] => vec!["version".into(), "list".into()],
+        ["versions", "list", name] => {
+            vec!["version".into(), "list".into(), (*name).to_owned()]
+        }
+        _ => rest.to_vec(),
+    }
+}
+
 /// Lean `ToolPolicy.CommandVerbs.schemaSubcommandIsRead`.
 fn schema_subcommand_is_read(rest: &[String]) -> bool {
-    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let normalized = normalize_schema_read_alias(rest);
+    let words: Vec<&str> = normalized.iter().map(String::as_str).collect();
     matches!(
         words.as_slice(),
         ["collection", "list" | "get" | "preview", ..]
