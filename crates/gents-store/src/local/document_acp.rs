@@ -15,6 +15,8 @@ mod embedded_vera;
 mod enrollment;
 mod external_vera;
 mod http_edge;
+#[cfg(feature = "vera")]
+mod pairing;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +31,8 @@ pub use external_vera::{
     CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 pub use http_edge::HttpEdge;
+#[cfg(feature = "vera")]
+pub use pairing::{join_shared_home, pair_device, JoiningDevice, Pairing};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -133,10 +137,11 @@ pub enum VeraConnection {
 pub enum SharedDevice {
     /// Validates the home with the signing material it keeps.
     Active,
-    /// Follows the active device it reaches at `active`, holding the home's
-    /// genesis `record` and no signing material. Only pairing with the active
-    /// device gives a device this part, with the account-signed
-    /// `registration` of its Node.
+    /// Follows the active device it reaches at `active`, from the home's
+    /// genesis `record`, signing nothing. Only pairing with the active device
+    /// gives a device this part (`pair_device`, `join_shared_home`), with
+    /// the account-signed `registration` of its Node; the pairing's signing
+    /// material, kept for a later takeover, stays with the store key.
     Backup {
         record: String,
         active: std::net::SocketAddr,
@@ -329,6 +334,12 @@ pub enum DocumentAcpError {
     PairingRequired,
     #[error("this home is not shared with other devices")]
     NotShared,
+    #[error("only the device this home currently runs on can add another device")]
+    NotActive,
+    #[error("this device could not be added to the home; try again")]
+    NotPaired(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("what this device received to join the home is damaged; pair it again")]
+    PairingDamaged,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
     #[error("this device could not reserve a local port for the home")]
@@ -379,6 +390,9 @@ impl DocumentAcpError {
             | Self::TransportGrantsAwaitProvider
             | Self::PairingRequired
             | Self::NotShared
+            | Self::NotActive
+            | Self::NotPaired(_)
+            | Self::PairingDamaged
             | Self::Listener(_)
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)

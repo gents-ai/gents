@@ -27,7 +27,7 @@ pub(in super::super) struct Held {
     /// in term certificates.
     pub(in super::super) device: DeviceKey,
     /// The deployment's genesis record and signing material, on a device that
-    /// validates the home; none on a backup.
+    /// validates the home or a paired backup that may take it over later.
     pub(in super::super) deployment: Option<SoloDeployment>,
 }
 
@@ -92,7 +92,7 @@ fn sealed(key: &StoreKey, root: &Path) -> Result<FileKeyring> {
 
 /// The device key's seed, then on a validating device the validator key and
 /// share, each after its four-byte big-endian length, then the genesis
-/// record. A backup's material ends after the device key.
+/// record. Material without a deployment ends after the device key.
 fn encode(held: &Held) -> Zeroizing<Vec<u8>> {
     let mut encoded = Zeroizing::new(Vec::new());
     put(&mut encoded, &held.device.encode());

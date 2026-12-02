@@ -56,5 +56,15 @@ pub fn list_device(data: &Path, device: HomeDevice) -> Result<()> {
     super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
 }
 
+/// Put `devices` back as the list of the shared home at `data`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(super) fn replace_devices(data: &Path, devices: Vec<HomeDevice>) -> Result<()> {
+    let path = data.join(DEPLOYMENT_RECORD);
+    let mut deployment = recorded_deployment(data)?
+        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+    deployment.devices = devices;
+    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+}
+
 #[cfg(test)]
 mod tests;

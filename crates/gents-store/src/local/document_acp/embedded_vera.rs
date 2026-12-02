@@ -448,3 +448,32 @@ pub(super) async fn keep_keys(
         .await
         .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
 }
+
+/// Keep what a paired backup holds of its home: its `device` key and the
+/// home's `deployment`, so it can take the home over later.
+pub(super) async fn keep_paired(
+    device: DeviceKey,
+    deployment: vera_embedded::SoloDeployment,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<super::HeldKeys, super::DocumentAcpError> {
+    let held = held_keys::Held {
+        device,
+        deployment: Some(deployment),
+    };
+    let place = held_keys::Place::of(key, root)?;
+    tokio::task::spawn_blocking(move || place.keep(&held))
+        .await
+        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+}
+
+/// What the home keeps in `held`, as [`keep_keys`] or [`keep_paired`] kept it.
+#[cfg(test)]
+pub(super) fn load_held(
+    held: super::HeldKeys,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<(DeviceKey, Option<vera_embedded::SoloDeployment>), super::DocumentAcpError> {
+    let held = held_keys::load(held, key, root)?;
+    Ok((held.device, held.deployment))
+}

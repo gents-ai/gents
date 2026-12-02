@@ -68,8 +68,19 @@ By default a Vera home runs in process with its Node as the sole operator.
 To create a home its account's devices will share, pass `--document-acp vera
 --shared` to `gents init`. Administrative changes then require signatures from
 both the account and this device's Node, and this device starts as the
-active one. Every device of a shared home runs its own embedded node; pairing
-another device as a backup is not available yet.
+active one. Every device of a shared home runs its own embedded node.
+
+Pairing makes another device a backup (`pair_device` on the active device,
+`join_shared_home` on the joining one, in `gents_store::local::document_acp`).
+The active device generates the joining device's key, lists the device,
+restarts its node so the node admits it, and hands over the key, the
+deployment's export (genesis record, validator key and share), the device
+list and its dial address. The joining device keeps the key and the export
+with its store key, records itself as a backup and follows the active
+device. No command pairs devices yet: the enrolment exchange agrees no key
+with the joining device, so nothing seals the pairing for transfer, and the
+active device listens on loopback, so a backup on another machine cannot
+reach it.
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
