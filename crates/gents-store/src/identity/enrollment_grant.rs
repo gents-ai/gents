@@ -33,10 +33,15 @@ impl EnrollmentGrantTuple {
         }
     }
 
+    /// A tuple a receipt names: one this build derives, or a native node
+    /// permission the enrolled-User set no longer contains (Lean `retired`).
+    /// A name that is no native node permission is refused, so a permission
+    /// dropped from the native set fails the receipt's load.
     pub fn parse(name: &str) -> Option<Self> {
-        Self::derived()
-            .into_iter()
-            .find(|tuple| tuple.name() == name)
+        if name == Self::NodeAdministrator.name() {
+            return Some(Self::NodeAdministrator);
+        }
+        NodePermission::parse(name).map(Self::Permission)
     }
 
     /// Exactly the authority one grant derives (Lean `derived`).
@@ -126,18 +131,34 @@ pub fn plan_withdrawal(
 }
 
 /// The tuples revoking `member`'s membership withdraws (Lean `revokeMember`):
-/// every tuple any of its live receipts recorded.
+/// every tuple any of its live receipts recorded, retired ones included.
 pub fn plan_membership_withdrawal(
     member: &str,
     receipts: &[EnrollmentGrantReceipt],
 ) -> Vec<EnrollmentGrantTuple> {
-    EnrollmentGrantTuple::derived()
-        .into_iter()
-        .filter(|tuple| {
-            receipts
-                .iter()
-                .any(|receipt| receipt.accounts(member, *tuple))
-        })
+    let mut tuples = Vec::new();
+    for tuple in receipts
+        .iter()
+        .filter(|receipt| !receipt.withdrawn && receipt.member_did == member)
+        .flat_map(|receipt| receipt.tuples.iter().copied())
+    {
+        if !tuples.contains(&tuple) {
+            tuples.push(tuple);
+        }
+    }
+    tuples
+}
+
+/// The tuples a repeated grant of a live receipt issues again (Lean
+/// `reissued`): those it recorded that this build still derives. Lean also
+/// skips tuples the member holds; issuing a held native tuple changes nothing.
+pub fn plan_reissue(receipt: &EnrollmentGrantReceipt) -> Vec<EnrollmentGrantTuple> {
+    let derived = EnrollmentGrantTuple::derived();
+    receipt
+        .tuples
+        .iter()
+        .copied()
+        .filter(|tuple| derived.contains(tuple))
         .collect()
 }
 
@@ -231,7 +252,8 @@ fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentGrantOutcome {
     pub recorded: Vec<EnrollmentGrantTuple>,
-    /// The request already had a live receipt; its tuples were reissued.
+    /// The request already had a live receipt; its still-derived tuples were
+    /// reissued.
     pub reissued: bool,
 }
 
@@ -262,7 +284,7 @@ pub enum EnrollmentGrantError {
     },
     #[error(
         "issuing {tuple} failed, and removing {removing} afterwards failed too; the receipt \
-         is kept, so approving the request again reissues every tuple and denying or revoking \
+         is kept, so approving the request again reissues its tuples and denying or revoking \
          it withdraws them"
     )]
     IssueNotAbandoned {
@@ -314,7 +336,7 @@ impl From<ConfigClientError> for EnrollmentGrantError {
 /// the owning User's own client. The receipt is committed before any tuple is
 /// issued, so an interrupted grant never leaves authority that revocation
 /// cannot find; a repeated grant of a request with a live receipt reissues
-/// exactly its tuples.
+/// its still-derived tuples.
 pub async fn grant_enrollment_authority(
     owner: &ConfigAccess,
     runtime: &ConfigAccess,
@@ -491,10 +513,11 @@ where
     })
 }
 
-/// Issue `receipt`'s tuples one at a time. When one fails, remove every
+/// Issue the tuples of `receipt` this build derives (Lean `reissued`), one at
+/// a time; a retired one is never issued again. When one fails, remove every
 /// tuple the receipt alone accounts for and keep the receipt live (Lean
 /// `Identity.EnrollmentGrant.abandon`), so a failed grant leaves no authority it
-/// issued and a retried grant reissues all of it. When a removal fails too, the
+/// issued and a retried grant reissues every still-derived tuple. When a removal fails too, the
 /// receipt still accounts for whatever remains, which approving the request again
 /// reissues and denying or revoking it withdraws.
 async fn issue_or_abandon<T>(
@@ -505,7 +528,7 @@ async fn issue_or_abandon<T>(
 where
     T: TupleChanges,
 {
-    for tuple in &receipt.tuples {
+    for tuple in &plan_reissue(receipt) {
         if let Err(source) = tuples.issue(*tuple).await {
             for removed in plan_withdrawal(receipt, receipts) {
                 if let Err(removal) = tuples.remove(removed).await {
