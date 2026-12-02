@@ -2,7 +2,7 @@
 """Run live Engineer evals against a served model and judge them.
 
   live_engineer_eval.py probe --out DIR
-  live_engineer_eval.py run --out DIR --scope case|suites --image TAG [--container-root DIR]
+  live_engineer_eval.py run --out DIR --scope case|smoke|suites --image TAG [--container-root DIR]
   live_engineer_eval.py run --out DIR --scope ladder --gents BIN [--home DIR]
 
 Both read GENTS_CI_LIVE_MODEL_BASE_URL (OpenAI-compatible vLLM, including
@@ -20,8 +20,9 @@ Every scope runs the shipped Engineer: the one `gents init --engineer`
 makes at this revision, every core pack installed. Scopes `case` and
 `suites` run it with the bash and background processes init gives it, each
 trial in its own container (scripts/evals/run-container.sh on this machine,
-image TAG); the endpoint must be a loopback URL. `case` runs engineer-mailbox
-kiln-flag-and-question. `suites` runs the train and validation cases of
+image TAG); the endpoint must be a loopback URL. `case` runs the kiln
+flag-and-question case. `smoke` runs fixed inference, delegating agent, and
+pack-plugin cases with at least three trials each and a per-case majority. `suites` runs the train and validation cases of
 every suite outside the ladder's default list and fails only when a trial
 does not finish with a grade.
 
@@ -61,6 +62,12 @@ import suites
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUITE = "hygiene-smoke"
 CASE = "kiln-flag-and-question"
+SMOKE_CASES = (
+    ("inference-config", "val-minimal-limits"),
+    ("agent-config", "cursor-no-host-tools"),
+    ("native-packs", "native-local-sealed-install-select-call"),
+)
+SMOKE_TRIALS = 3
 SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
@@ -74,6 +81,7 @@ RUN_CONTAINER = ROOT / "scripts/evals/run-container.sh"
 POLL_SECS = float(os.environ.get("LIVE_EVAL_POLL_SECS", "15"))
 STOP_WAIT_SECS = 300
 MODES = {
+    "smoke": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "case": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "suites": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "ladder": {"command_execution": "off", "isolation": "embedded trials on the runner"},
@@ -134,16 +142,16 @@ def redact_tree(out, base_url):
                 path.write_bytes(redacted)
 
 
-def one_case_definition(destination, suite_id=SUITE):
-    """Copies the suite's definition with only CASE, so another case added to the suite does not join the run."""
+def one_case_definition(destination, suite_id=SUITE, case_id=CASE):
+    """Copies exactly the selected case from a suite's native definition."""
     suite = suites.suite(ROOT, suite_id)
     shutil.copytree(ROOT / suites.FIXTURES / suite["path"], destination)
     config = json.loads((destination / "pack_config.json").read_text())
     definition = config["eval_definitions"][0]
     cases = [path for path in definition["cases"]
-             if json.loads((destination / path).read_text())["case_id"] == CASE]
+             if json.loads((destination / path).read_text())["case_id"] == case_id]
     if len(cases) != 1:
-        raise SystemExit(f"{SUITE} has {len(cases)} cases named {CASE}")
+        raise SystemExit(f"{suite_id} has {len(cases)} cases named {case_id}")
     definition["cases"] = cases
     (destination / "pack_config.json").write_text(json.dumps(config, indent=2) + "\n")
     return json.loads((destination / cases[0]).read_text())["split"]
@@ -397,7 +405,7 @@ def keep_run_record(run_dir, out, summary):
     return views
 
 
-def run_contained(args, out, work, result, selected, definition=None, split=None):
+def run_contained(args, out, work, result, selected, definition=None, split=None, deadline=None):
     """Runs SELECTED suites' train and validation cases, each trial in its own container, and
     returns the run's summary, or None when it left none."""
     if urllib.parse.urlparse(work_endpoint(work)).hostname != "127.0.0.1":
@@ -420,7 +428,7 @@ def run_contained(args, out, work, result, selected, definition=None, split=None
         if status != 0:
             result.update(outcome="error", reason=f"run-container.sh start exited {status}; see container.log")
             return None
-        finished = wait_for_orchestrator(args, name, run_dir, started + args.eval_timeout, log)
+        finished = wait_for_orchestrator(args, name, run_dir, min(started + args.eval_timeout, deadline) if deadline else started + args.eval_timeout, log)
     result["stopped_at_deadline"] = not finished
     summary_path = run_dir / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.is_file() else None
@@ -464,6 +472,48 @@ def run_case(args, out, home, work, result):
                   reason=f"{stats['passes']} of {stats['finished']} graded trials passed; "
                          f"{args.min_pass_rate:.0%} of {args.trials} required"
                          + (f"; {unfinished} of {args.trials} planned trials have no grade" if unfinished else ""))
+
+
+def run_smoke(args, out, home, work, result):
+    deadline = time.monotonic() + args.eval_timeout
+    rows = []
+    runs = []
+    revisions = set()
+    cases = {}
+    for suite_id, case_id in SMOKE_CASES:
+        if time.monotonic() >= deadline:
+            runs.append({"suite": suite_id, "case_id": case_id, "reason": "smoke deadline reached"})
+            continue
+        case_out = out / suite_id
+        case_out.mkdir()
+        definition = work / suite_id
+        split = one_case_definition(definition, suite_id, case_id)
+        case_result = {}
+        summary = run_contained(args, case_out, work, case_result, [suite_id],
+                                definition=definition, split=split, deadline=deadline)
+        runs.append({"suite": suite_id, "case_id": case_id, **case_result})
+        if summary is None:
+            continue
+        members = summary["rows"]
+        rows.extend(members)
+        revisions.add(case_result["gents_revision"])
+        stats = case_stats(members, args.trials, args.min_pass_rate)
+        complete = (len(members) == args.trials and stats["finished"] == args.trials
+                    and {row["trial_index"] for row in members} == set(range(args.trials))
+                    and all((row["suite"], row["case_id"], row["split"], row["state"])
+                            == (suite_id, case_id, split, "done") for row in members))
+        stats["verdict"] = ("incomplete" if not complete else
+                            "pass" if stats["passes"] > args.trials // 2 else "fail")
+        cases[f"{suite_id}/{case_id}"] = dict(suite=suite_id, case_id=case_id, split=split, **stats)
+    complete = len(revisions) == 1 and None not in revisions and all(
+        cases.get(f"{suite_id}/{case_id}", {}).get("verdict") == "pass"
+        for suite_id, case_id in SMOKE_CASES
+    )
+    result.update(cases=cases, trials_detail=rows, smoke_runs=runs, image=args.image,
+                  gents_revision=next(iter(revisions)) if len(revisions) == 1 else None,
+                  outcome="pass" if complete else "fail",
+                  reason=("every smoke case had a passing majority" if complete else
+                          "a smoke case was incomplete, fell below a passing majority, or used a different revision"))
 
 
 def run_suites(args, out, home, work, result):
@@ -582,7 +632,7 @@ def run(args):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     target_file(work / f"{TARGET}.json", base_url, model)
-    {"case": run_case, "suites": run_suites, "ladder": run_full_ladder}[args.scope](args, out, home, work, result)
+    {"case": run_case, "smoke": run_smoke, "suites": run_suites, "ladder": run_full_ladder}[args.scope](args, out, home, work, result)
     return finish(result, out, base_url, started, args)
 
 
@@ -592,7 +642,7 @@ def base_result(args, model):
               **MODES[args.scope]}
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
-    elif args.scope == "suites":
+    elif args.scope in ("smoke", "suites"):
         result.update(subject=SHIPPED_SUBJECT)
     else:
         result.update(rung_floor=args.rung_floor, min_finished=MIN_FINISHED,
@@ -609,13 +659,19 @@ def revision():
 
 def render_summary(result):
     scope = result.get("scope", "case")
-    title = {"case": "Live Engineer eval", "suites": "Live Engineer suites"}.get(scope, "Live Engineer ladder")
+    title = {"case": "Live Engineer eval", "smoke": "Live Engineer smoke", "suites": "Live Engineer suites"}.get(scope, "Live Engineer ladder")
     lines = [f"## {title}: {result['outcome'].upper()}", ""]
     if result.get("divergences") is not None:
         lines += ["```", suites.banner(result["divergences"]), "```", ""]
     if scope == "case":
         lines += [f"- Case: `{result['suite']}` / `{result['case_id']}` on the shipped Engineer (`{result['subject']}`, every core pack)",
                   f"- Rule: pass when at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader"]
+    elif scope == "smoke":
+        lines += [f"- Scope: {len(SMOKE_CASES)} fixed cases with {result['trials']} trials each",
+                  "- Rule: requires a passing majority of completed grades in each case"]
+        for run in result.get("smoke_runs", []):
+            if run.get("reason"):
+                lines.append(f"- {run['suite']} / {run['case_id']}: {run['reason']}")
     elif scope == "suites":
         lines += [f"- Scope: train and validation cases of every suite outside the ladder on the shipped Engineer (`{result['subject']}`), "
                   f"{result['trials']} trial(s) each",
@@ -703,15 +759,18 @@ def main():
     parser.add_argument("--shards", type=int, default=4)
     parser.add_argument("--stagger", type=float, default=10.0, help="seconds between ladder launcher starts")
     parser.add_argument("--rung-floor", type=float, default=0.5)
-    parser.add_argument("--eval-timeout", type=int, help="deadline in seconds (case 1800, suites 14400, ladder 6000)")
+    parser.add_argument("--eval-timeout", type=int, help="deadline in seconds (case/smoke 1800, suites 14400, ladder 6000)")
     parser.add_argument("--job-started", type=float)
     parser.add_argument("--require-model", action="store_true",
                         help="fail when the configured model cannot be reached or is not served")
     args = parser.parse_args()
     if args.trials < 1 or args.concurrency < 1 or not 0 < args.min_pass_rate <= 1:
         parser.error("--trials and --concurrency must be positive and --min-pass-rate in (0, 1]")
+    if args.scope == "smoke":
+        args.trials = max(args.trials, SMOKE_TRIALS)
+        args.min_pass_rate = (args.trials // 2 + 1) / args.trials
     if args.eval_timeout is None:
-        args.eval_timeout = {"case": 1800, "suites": 14400, "ladder": 6000}[args.scope]
+        args.eval_timeout = {"case": 1800, "smoke": 1800, "suites": 14400, "ladder": 6000}[args.scope]
     if args.command == "probe":
         base_url, model = endpoint()
         blocked = probe(base_url, model)
