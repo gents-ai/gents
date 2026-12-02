@@ -453,7 +453,7 @@ fn snake(name: &str) -> String {
 }
 
 fn file_name(name: &str) -> String {
-    if matches!(name, "README.md" | "SKILL.md" | "Cargo.toml" | "Cargo.lock") {
+    if gents_pack::pack::is_canonical_asset_file_name(name) {
         return name.to_owned();
     }
     match name.rsplit_once('.') {
@@ -606,5 +606,13 @@ mod tests {
             .await
             .unwrap_err();
         assert!(format!("{error:#}").contains("--from"), "{error:#}");
+    }
+
+    #[test]
+    fn canonical_asset_file_names_keep_their_case() {
+        for name in gents_pack::pack::CANONICAL_ASSET_FILE_NAMES {
+            assert_eq!(file_name(name), *name);
+        }
+        assert_eq!(file_name("Prompt.md"), "prompt.md");
     }
 }

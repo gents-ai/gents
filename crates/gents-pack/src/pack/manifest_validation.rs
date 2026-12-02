@@ -58,7 +58,7 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         anyhow::ensure!(
             asset_path::has_canonical_asset_spelling(path),
             "non-canonical pack asset spelling: {path}; {}",
-            asset_path::CANONICAL_ASSET_SPELLING_RULE
+            asset_path::canonical_asset_spelling_rule()
         );
         anyhow::ensure!(unique.insert(path), "duplicate asset {path}");
     }

@@ -127,6 +127,17 @@ const __PROTO_PROPS = new Set([
 ]);
 const __TOOL_META_KEYS = ['name', 'description', 'parameters', 'signature', 'example'];
 const __RESERVED_PROPS = new Set([...__TOOL_META_KEYS, 'then', 'toJSON', ...__PROTO_PROPS]);
+const __isPrimitive = arg => {
+    const kind = typeof arg;
+    return kind === 'string' || kind === 'number' || kind === 'boolean';
+};
+const __isPrimitiveArray = arr => {
+    if (!Array.isArray(arr)) return false;
+    for (let i = 0; i < arr.length; i++) {
+        if (!(i in arr) || !__isPrimitive(arr[i])) return false;
+    }
+    return true;
+};
 const tools = __tools_enabled ? (() => {
     let names;
     const surfaceNames = () => names ??= __discover({op: 'names'});
@@ -144,9 +155,14 @@ const tools = __tools_enabled ? (() => {
                 if (prop === 'example') return describe().example;
                 return undefined;
             };
-            const isPrimitive = arg => {
-                const kind = typeof arg;
-                return kind === 'string' || kind === 'number' || kind === 'boolean';
+            const describeHint = () => {
+                try {
+                    const info = describe();
+                    return `; expected ${info.signature} | Example: ${info.example}`;
+                } catch (err) {
+                    if (err?.name === 'ScriptHostProtocolMismatch') throw err;
+                    return '';
+                }
             };
             const buildCommandPayload = (argv, options) => {
                 if (options === undefined) return {argv};
@@ -169,34 +185,38 @@ const tools = __tools_enabled ? (() => {
             const call = async (...callArgs) => {
                 __last_missing_tool = null;
                 __last_missing_member = null;
-                const args = callArgs.length === 0 || callArgs[0] === undefined ? {} : callArgs[0];
+                if (callArgs.length === 0 || (callArgs.length === 1 && callArgs[0] === undefined)) {
+                    return invoke({tool_name: name, arguments: {}});
+                }
+                const args = callArgs[0];
                 if (Array.isArray(args)) {
                     let isCommand = false;
                     try {
                         isCommand = Boolean(describe().command);
-                    } catch {}
-                    if (isCommand && args.every(isPrimitive)) {
-                        if (callArgs.length === 1 || (callArgs.length === 2 && callArgs[1] === undefined)) {
-                            return invoke({tool_name: name, arguments: buildCommandPayload(args.map(String), undefined)});
-                        }
-                        if (
-                            callArgs.length === 2
+                    } catch (err) {
+                        if (err?.name === 'ScriptHostProtocolMismatch') throw err;
+                    }
+                    if (isCommand) {
+                        const hasNoOptions = callArgs.length === 1 || (callArgs.length === 2 && callArgs[1] === undefined);
+                        const hasValidOptions = callArgs.length === 2
                             && callArgs[1] !== null
                             && typeof callArgs[1] === 'object'
-                            && !Array.isArray(callArgs[1])
-                        ) {
-                            return invoke({tool_name: name, arguments: buildCommandPayload(args.map(String), callArgs[1])});
+                            && !Array.isArray(callArgs[1]);
+                        if (__isPrimitiveArray(args) && (hasNoOptions || hasValidOptions)) {
+                            return invoke({
+                                tool_name: name,
+                                arguments: buildCommandPayload(args.map(String), hasValidOptions ? callArgs[1] : undefined),
+                            });
                         }
+                        throw new TypeError(`tools.${name} array form expects an array of primitive arguments and an optional options object${describeHint()}`);
                     }
                 } else if (args !== null && typeof args === 'object') {
-                    return invoke({tool_name: name, arguments: args});
+                    if (callArgs.length === 1 || (callArgs.length === 2 && callArgs[1] === undefined)) {
+                        return invoke({tool_name: name, arguments: args});
+                    }
+                    throw new TypeError(`a tool call accepts a single arguments object (got ${callArgs.length} arguments)${describeHint()}`);
                 }
-                let hint = '';
-                try {
-                    const info = describe();
-                    hint = `; expected ${info.signature} | Example: ${info.example}`;
-                } catch {}
-                throw new TypeError(`a tool call expects an object of arguments${hint}`);
+                throw new TypeError(`a tool call expects an object of arguments${describeHint()}`);
             };
             const makeChain = prefix => {
                 const displayName = `${name}.${prefix.join('.')}`;
@@ -206,19 +226,14 @@ const tools = __tools_enabled ? (() => {
                     for (let i = 0; i < args.length; i++) {
                         const arg = args[i];
                         if (arg === undefined && i === args.length - 1) continue;
-                        if (isPrimitive(arg)) {
+                        if (__isPrimitive(arg)) {
                             argv.push(String(arg));
-                        } else if (Array.isArray(arg) && arg.every(isPrimitive)) {
+                        } else if (__isPrimitiveArray(arg)) {
                             for (const item of arg) argv.push(String(item));
                         } else if (i === args.length - 1 && arg !== null && typeof arg === 'object' && !Array.isArray(arg)) {
                             options = arg;
                         } else {
-                            let hint = '';
-                            try {
-                                const info = describe();
-                                hint = `; expected ${info.signature} | Example: ${info.example}`;
-                            } catch {}
-                            throw new TypeError(`tools.${displayName} expects leading primitive arguments and an optional trailing options object${hint}`);
+                            throw new TypeError(`tools.${displayName} expects leading primitive arguments and an optional trailing options object${describeHint()}`);
                         }
                     }
                     return call(buildCommandPayload(argv, options));
@@ -1361,13 +1376,22 @@ mod tests {
             await tools.db(['query', 'find'], {collection: 'Order', fields: ['id']});
             await tools.config(['schedule', 'create', 's-1'], {set: {cron: '*/5 * * * *'}, dry_run: true});
             await tools.config.agent.get([7, true]);
+            await tools.read_file({path: 'a.txt'}, undefined);
             let flatArrErr;
             try { await tools.read_file(['a.txt']); } catch (e) { flatArrErr = e.message; }
             let badElemErr;
             try { await tools.db.help([{bad: 1}]); } catch (e) { badElemErr = e.message; }
+            let badRootElem;
+            try { await tools.db([{x: 1}]); } catch (e) { badRootElem = e.message; }
             let badRootTrailing;
             try { await tools.db(['help'], 'not-an-object'); } catch (e) { badRootTrailing = e.message; }
-            return {flatArrErr, badElemErr, badRootTrailing};
+            let sparseRootErr;
+            try { await tools.db(['help', , 'schema']); } catch (e) { sparseRootErr = e.message; }
+            let sparseChainErr;
+            try { await tools.db.help(['schema', , 'collection']); } catch (e) { sparseChainErr = e.message; }
+            let extraObjArgErr;
+            try { await tools.read_file({path: 'a.txt'}, 'extra'); } catch (e) { extraObjArgErr = e.message; }
+            return {flatArrErr, badElemErr, badRootElem, badRootTrailing, sparseRootErr, sparseChainErr, extraObjArgErr};
         "#}),
             host,
         )
@@ -1386,11 +1410,27 @@ mod tests {
                 .contains("expects leading primitive arguments"),
             "{answer}"
         );
+        for key in ["badRootElem", "badRootTrailing", "sparseRootErr"] {
+            assert!(
+                answer[key]
+                    .as_str()
+                    .unwrap()
+                    .contains("tools.db array form expects an array of primitive arguments and an optional options object"),
+                "{key}: {answer}"
+            );
+        }
         assert!(
-            answer["badRootTrailing"]
+            answer["sparseChainErr"]
                 .as_str()
                 .unwrap()
-                .contains("a tool call expects an object of arguments"),
+                .contains("expects leading primitive arguments"),
+            "{answer}"
+        );
+        assert!(
+            answer["extraObjArgErr"]
+                .as_str()
+                .unwrap()
+                .contains("a tool call accepts a single arguments object"),
             "{answer}"
         );
         assert_eq!(
@@ -1402,6 +1442,7 @@ mod tests {
                 json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order", "fields": ["id"]}}}),
                 json!({"tool_name": "config", "arguments": {"argv": ["schedule", "create", "s-1"], "set": {"cron": "*/5 * * * *"}, "options": {"dry_run": true}}}),
                 json!({"tool_name": "config", "arguments": {"argv": ["agent", "get", "7", "true"]}}),
+                json!({"tool_name": "read_file", "arguments": {"path": "a.txt"}}),
             ]
         );
 
@@ -1424,6 +1465,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(with_console, json!({"result": null, "console": ["hi"]}));
+
+        let protocol_err = run(
+            &json!({"tool_calls": true, "script": "return await tools.db(['help']);"}),
+            |request| {
+                let req: Value = serde_json::from_str(&request).unwrap();
+                if req.get("describe") == Some(&Value::Null) {
+                    Ok(json!({"result": ["db"]}).to_string())
+                } else {
+                    Ok(json!({"unexpected": true}).to_string())
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(
+            protocol_err.contains("ScriptHostProtocolMismatch"),
+            "{protocol_err}"
+        );
+    }
+
+    #[test]
+    fn js_reserved_proxy_props_match_discover_constant() {
+        let js_props = run(
+            &json!({"script": "return [...__RESERVED_PROPS].sort();"}),
+            |_| panic!("unexpected host call"),
+        )
+        .unwrap();
+        let mut rust_props: Vec<&str> = discover::RESERVED_PROXY_PROPS.to_vec();
+        rust_props.sort_unstable();
+        assert_eq!(js_props, json!(rust_props));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "input": {
-    "script": "const helpArr = await tools.db.help(['schema', 'collection']); const rootArr = await tools.db(['query', 'find'], {collection: 'Order', limit: 5}); const cfgArr = await tools.config(['schedule', 'create', 's-1'], {set: {cron: '*/5 * * * *'}, dry_run: true}); let flatRejected = false; try { await tools.read_file(['a.txt']); } catch (e) { flatRejected = e.message.includes('a tool call expects an object of arguments'); } return {helpArr, rootArr, cfgArr, flatRejected};"
+    "script": "const helpArr = await tools.db.help(['schema', 'collection']); const rootArr = await tools.db(['query', 'find'], {collection: 'Order', limit: 5}); const cfgArr = await tools.config(['schedule', 'create', 's-1'], {set: {cron: '*/5 * * * *'}, dry_run: true}); let flatRejected = false; try { await tools.read_file(['a.txt']); } catch (e) { flatRejected = e.message.includes('a tool call expects an object of arguments'); } let cmdArrRejected = false; try { await tools.db([{x: 1}]); } catch (e) { cmdArrRejected = e.message.includes('tools.db array form expects an array of primitive arguments'); } let extraObjArgRejected = false; try { await tools.read_file({path: 'a.txt'}, 'extra'); } catch (e) { extraObjArgRejected = e.message.includes('a tool call accepts a single arguments object'); } return {helpArr, rootArr, cfgArr, flatRejected, cmdArrRejected, extraObjArgRejected};"
   },
   "tools": {
     "definitions": [
@@ -131,6 +131,8 @@
     "cfgArr": {
       "ok": true
     },
+    "cmdArrRejected": true,
+    "extraObjArgRejected": true,
     "flatRejected": true,
     "helpArr": {
       "help": "collection"

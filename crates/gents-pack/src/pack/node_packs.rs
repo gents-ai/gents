@@ -1012,7 +1012,7 @@ impl<'a> NodePacks<'a> {
 
 fn stored_archive_open_error(error: &anyhow::Error) -> String {
     format!(
-        "the stored archive could not be opened: {error:#}; pass a local ./dir or built .pack path, or build the archive with `pack build` first"
+        "the stored archive could not be opened: {error:#}; repair or reinstall it with `pack install ./dir` or a built `.pack` path (build with `pack build` first if the pack has plugin source)"
     )
 }
 
@@ -1044,7 +1044,7 @@ mod tests {
         let message = stored_archive_open_error(&error);
         assert!(
             message.contains("the stored archive could not be opened")
-                && message.contains("./dir")
+                && message.contains("pack install ./dir")
                 && message.contains(".pack")
                 && message.contains("pack build"),
             "{message}"

@@ -178,13 +178,27 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
 
 #[tokio::test]
 async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
-    let (home, plugins) = crate::test_support::home_with_fixture_pack("documents_fixture");
-    let (_fixture, tools) = signed_pack_tool("pack-list-damaged", plugins).await;
+    let (workspace, pack_dir) =
+        gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
+    let home = tempfile::tempdir().expect("home");
+    gents_pack::pack::local::open(
+        &gents_pack::pack::local::LocalName::Path(&pack_dir),
+        home.path(),
+    )
+    .unwrap();
+    let plugins = std::sync::Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+        home.path().to_path_buf(),
+    )));
+    let (fixture, tools) =
+        pack_tool_with_local_read("pack-list-damaged", plugins, workspace.path()).await;
     let page: Value =
         serde_json::from_str(&config_call(&tools, &["pack", "list"]).await.unwrap()).unwrap();
-    let digest = page["items"][0]["artifact_digest"].as_str().unwrap();
+    let digest = page["items"][0]["artifact_digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let path = gents_pack::pack::store::PackStore::new(home.path())
-        .path(digest)
+        .path(&digest)
         .unwrap();
     std::fs::write(path, b"not a pack archive").unwrap();
     std::fs::remove_dir_all(home.path().join("packs").join("unpacked")).unwrap();
@@ -198,6 +212,33 @@ async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
         .as_str()
         .unwrap()
         .contains("could not be opened"));
+
+    let slot = format!("worker={}:inference", fixture.agent_did());
+    let installed: Value = serde_json::from_str(
+        &config_call(
+            &tools,
+            &[
+                "pack",
+                "install",
+                pack_dir.to_str().unwrap(),
+                "--inference-slot",
+                &slot,
+                "--digest",
+                &digest,
+            ],
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(installed["effective"]["digest"], digest, "{installed}");
+
+    let repaired: Value =
+        serde_json::from_str(&config_call(&tools, &["pack", "list"]).await.unwrap()).unwrap();
+    assert_eq!(repaired["page"]["returned"], 1);
+    assert_eq!(repaired["items"][0]["name"], "fixture/documents_fixture");
+    assert_eq!(repaired["items"][0]["installable"], true, "{repaired}");
+    assert_eq!(repaired["items"][0]["error"], Value::Null, "{repaired}");
 }
 
 #[tokio::test]
@@ -3867,7 +3908,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest.as_object_mut().unwrap().remove("schemas");
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    let (home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (_home, plugins) = crate::test_support::home_with_pack_dir(&directory);
     let (fixture, tools) = signed_pack_tool("pack-edited-documents", plugins).await;
     let slot = format!("worker={}:inference", fixture.agent_did());
     let pack = "fixture/documents_fixture";
@@ -4036,26 +4077,77 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
             .contains("removable: true"),
         "{removal_with_collections}"
     );
-    let install_doc = fixture
-        .user_access
-        .execute(&format!(
-            r#"{{ PackInstallation(filter: {{coordinate: {{_eq: "{pack}"}}}}) {{ _docID }} }}"#
-        ))
+}
+
+#[tokio::test]
+async fn pack_preview_remove_omits_apply_with_when_declared_collections_are_unavailable() {
+    use gents_protocol::document_query::{
+        fields::pack_installation as fields, Filter, Query, Selection,
+    };
+
+    let (_guard, directory) =
+        gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
+    let manifest_path = directory.join("manifest.json");
+    let mut manifest: Value =
+        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("schemas");
+    std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let (home, plugins) = crate::test_support::home_with_pack_dir(&directory);
+    let (fixture, tools) = signed_pack_tool("pack-preview-unavailable-collections", plugins).await;
+    let slot = format!("worker={}:inference", fixture.agent_did());
+    let pack = "fixture/documents_fixture";
+    let json_of = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let preview = json_of(
+        config_call(
+            &tools,
+            &[
+                "pack",
+                "preview",
+                "install",
+                pack,
+                "--inference-slot",
+                &slot,
+            ],
+        )
         .await
-        .unwrap()["data"]["PackInstallation"][0]["_docID"]
+        .unwrap(),
+    );
+    let digest = preview["artifact_digest"].as_str().unwrap().to_owned();
+    config_call(
+        &tools,
+        &[
+            "pack",
+            "install",
+            pack,
+            "--inference-slot",
+            &slot,
+            "--digest",
+            &digest,
+        ],
+    )
+    .await
+    .unwrap();
+
+    let lookup = Query::select(Selection::doc_id())
+        .filter(Filter::eq(fields::COORDINATE, pack))
+        .render();
+    let install_doc = fixture.user_access.read(&lookup).await.unwrap()["data"]["PackInstallation"]
+        [0]["_docID"]
         .as_str()
         .unwrap()
         .to_owned();
+    let clear = format!(
+        r#"mutation($input: PackInstallationMutationInputArg!) {{ update_PackInstallation(docID: "{}", input: $input) {{ _docID }} }}"#,
+        gents_store::graphql::escape_graphql_string(&install_doc)
+    );
     fixture
         .user_access
         .transact_write("test.pack.clear_collections", |txn| {
-            let install_doc = &install_doc;
+            let clear = &clear;
             Box::pin(async move {
                 txn.execute_client_signed_update(
-                    &format!(
-                        r#"mutation($input: PackInstallationMutationInputArg!) {{ update_PackInstallation(docID: "{install_doc}", input: $input) {{ _docID }} }}"#
-                    ),
-                    &json!({"input": {"collections": Value::Null}}),
+                    clear,
+                    &json!({ "input": { "collections": Value::Null } }),
                     gents_protocol::schemas::PACK_INSTALLATION,
                 )
                 .await
@@ -4064,6 +4156,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         .await
         .unwrap();
     std::fs::remove_dir_all(home.path().join("packs")).unwrap();
+
     let unavailable = json_of(
         config_call(
             &tools,

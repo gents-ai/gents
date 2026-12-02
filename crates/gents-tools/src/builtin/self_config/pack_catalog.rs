@@ -179,10 +179,14 @@ impl PackInstaller {
             .await?
             .with_context(|| format!("{coordinate} is not installed; see pack list"))?;
         let is_home_pack = packs.home_pack(&coordinate)?.is_some();
-        let edited = self.edited_documents(&coordinate, true).await?;
-        let (collections_available, collections) = if is_home_pack {
+        let edited = if is_home_pack {
+            None
+        } else {
+            self.edited_documents(&coordinate, true).await?
+        };
+        let (preview_kind, collections) = if is_home_pack {
             (
-                true,
+                RemovePreviewKind::HomePack,
                 json!({
                     "note": "Assets and plugins packs declare no collections; --with-collections has no additional collections to remove.",
                     "collections": [],
@@ -198,7 +202,10 @@ impl PackInstaller {
             .await;
             match pack {
                 Ok(pack) => (
-                    true,
+                    RemovePreviewKind::Documents {
+                        collections_available: true,
+                        has_edited_documents: edited.is_some(),
+                    },
                     json!({
                         "note": "What --with-collections would do to each collection the pack declares. removable: true is emptied and removed with the documents counted here, which are only the ones you can read. A user that is one of this pack's own documents goes with the pack; whatever still names a collection after that keeps it.",
                         "collections": gents_pack::pack::collection_ownership::collection_cleanup_plan(
@@ -211,20 +218,18 @@ impl PackInstaller {
                     }),
                 ),
                 Err(error) => (
-                    false,
+                    RemovePreviewKind::Documents {
+                        collections_available: false,
+                        has_edited_documents: edited.is_some(),
+                    },
                     json!({
                         "unavailable": format!("the pack's declared collections cannot be read ({error:#}), so --with-collections would be refused and remove nothing"),
                     }),
                 ),
             }
         };
-        let (apply_with, effect) = preview_remove_plan(
-            &coordinate,
-            with_collections,
-            collections_available,
-            edited_decision,
-            edited.is_some(),
-        );
+        let (apply_with, effect) =
+            preview_remove_plan(&coordinate, preview_kind, with_collections, edited_decision);
         ordered! {
             "committed": false,
             "operation": "remove",
@@ -359,36 +364,54 @@ impl PackInstaller {
     }
 }
 
+enum RemovePreviewKind {
+    HomePack,
+    Documents {
+        collections_available: bool,
+        has_edited_documents: bool,
+    },
+}
+
 fn preview_remove_plan(
     coordinate: &str,
+    kind: RemovePreviewKind,
     with_collections: bool,
-    collections_available: bool,
     edited_decision: EditedDocuments,
-    has_edited_documents: bool,
 ) -> (Option<Value>, &'static str) {
-    let apply_with = (!with_collections || collections_available).then(|| {
-        let mut apply_argv = vec!["pack", "remove", coordinate];
-        if with_collections {
-            apply_argv.push("--with-collections");
+    match kind {
+        RemovePreviewKind::HomePack => (
+            Some(json!({"argv": ["pack", "remove", coordinate]})),
+            "Removes the installed home pack, its plugins and cached assets, and any archive nothing else uses; --with-collections and --edited apply only to documents packs.",
+        ),
+        RemovePreviewKind::Documents {
+            collections_available,
+            has_edited_documents,
+        } => {
+            let apply_with = (!with_collections || collections_available).then(|| {
+                let mut apply_argv = vec!["pack", "remove", coordinate];
+                if with_collections {
+                    apply_argv.push("--with-collections");
+                }
+                let apply_edited = match edited_decision {
+                    EditedDocuments::Keep => Some("keep"),
+                    EditedDocuments::Overwrite => Some("overwrite"),
+                    EditedDocuments::Refuse => has_edited_documents.then_some("keep"),
+                };
+                match apply_edited {
+                    Some(decision) => json!({"argv": apply_argv, "options": {"edited": decision}}),
+                    None => json!({"argv": apply_argv}),
+                }
+            });
+            let effect = if !with_collections {
+                "Removes the documents the pack created; its collections and their documents stay unless --with-collections is added, which does what with_collections lists."
+            } else if collections_available {
+                "Removes the documents the pack created and empties and removes each removable: true collection listed in with_collections; collections still referenced elsewhere stay."
+            } else {
+                "Would be refused and remove nothing because the pack's declared collections cannot be read; remove without --with-collections to delete only the pack's documents."
+            };
+            (apply_with, effect)
         }
-        let apply_edited = match edited_decision {
-            EditedDocuments::Keep => Some("keep"),
-            EditedDocuments::Overwrite => Some("overwrite"),
-            EditedDocuments::Refuse => has_edited_documents.then_some("keep"),
-        };
-        match apply_edited {
-            Some(decision) => json!({"argv": apply_argv, "options": {"edited": decision}}),
-            None => json!({"argv": apply_argv}),
-        }
-    });
-    let effect = if !with_collections {
-        "Removes the documents the pack created; its collections and their documents stay unless --with-collections is added, which does what with_collections lists."
-    } else if collections_available {
-        "Removes the documents the pack created and empties and removes each removable: true collection listed in with_collections; collections still referenced elsewhere stay."
-    } else {
-        "Would be refused and remove nothing because the pack's declared collections cannot be read; remove without --with-collections to delete only the pack's documents."
-    };
-    (apply_with, effect)
+    }
 }
 
 #[cfg(test)]
@@ -397,20 +420,41 @@ mod tests {
 
     #[test]
     fn preview_remove_plan_omits_apply_with_when_with_collections_is_unavailable() {
-        let (apply_with, effect) =
-            preview_remove_plan("acme/demo", true, false, EditedDocuments::Refuse, false);
+        let (apply_with, effect) = preview_remove_plan(
+            "acme/demo",
+            RemovePreviewKind::Documents {
+                collections_available: false,
+                has_edited_documents: false,
+            },
+            true,
+            EditedDocuments::Refuse,
+        );
         assert_eq!(apply_with, None);
         assert!(effect.contains("Would be refused"), "{effect}");
 
-        let (apply_without, _) =
-            preview_remove_plan("acme/demo", false, false, EditedDocuments::Refuse, false);
+        let (apply_without, _) = preview_remove_plan(
+            "acme/demo",
+            RemovePreviewKind::Documents {
+                collections_available: false,
+                has_edited_documents: false,
+            },
+            false,
+            EditedDocuments::Refuse,
+        );
         assert_eq!(
             apply_without,
             Some(json!({"argv": ["pack", "remove", "acme/demo"]}))
         );
 
-        let (apply_with_ready, effect_ready) =
-            preview_remove_plan("acme/demo", true, true, EditedDocuments::Overwrite, true);
+        let (apply_with_ready, effect_ready) = preview_remove_plan(
+            "acme/demo",
+            RemovePreviewKind::Documents {
+                collections_available: true,
+                has_edited_documents: true,
+            },
+            true,
+            EditedDocuments::Overwrite,
+        );
         assert_eq!(
             apply_with_ready,
             Some(json!({
@@ -419,5 +463,23 @@ mod tests {
             }))
         );
         assert!(effect_ready.contains("removable: true"), "{effect_ready}");
+
+        let (home_apply, home_effect) = preview_remove_plan(
+            "acme/demo",
+            RemovePreviewKind::HomePack,
+            true,
+            EditedDocuments::Keep,
+        );
+        assert_eq!(
+            home_apply,
+            Some(json!({"argv": ["pack", "remove", "acme/demo"]}))
+        );
+        assert!(
+            home_effect.contains("home pack")
+                && home_effect.contains("--with-collections")
+                && home_effect.contains("--edited")
+                && !home_effect.contains("empties and removes"),
+            "{home_effect}"
+        );
     }
 }

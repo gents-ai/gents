@@ -33,7 +33,7 @@
     "description": "Unified DefraDB tool.",
     "example": "await tools.db.help()",
     "name": "db",
-    "note": "db is a single command tool; for subcommand help run script: return await tools.db.schema.help(); (or await tools.db.help(\"schema\");)",
+    "note": "db is a single command tool; for subcommand help run script: return await tools.db.help(\"schema\"); (or await tools.db.schema.help();)",
     "parameters": {
       "properties": {
         "argv": {
