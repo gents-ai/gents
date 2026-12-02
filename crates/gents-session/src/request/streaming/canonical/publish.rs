@@ -12,9 +12,6 @@ use gents_protocol::output::rows::{
     decode_transcript_message_row, AGENT_MESSAGE_FIELDS, CREATE_AGENT_MESSAGE_MUTATION,
     CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
-use gents_store::config_client::session_children::{
-    output_segment_bound_variables, transcript_message_bound_variables,
-};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::{created_doc_id, mutation_documents};
 
@@ -236,11 +233,28 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
             }
             let mut closing = prepared.clone();
             closing.close = Some(derived_close);
-            let variables = output_segment_bound_variables(txn, &closing).await?;
+            let (variables, seg_session_doc_id, seg_inline) =
+                gents_store::config_client::session_children::output_segment_inline_bound_variables(
+                    txn, &closing,
+                )
+                .await?;
             let created = txn.execute_with_variables(
                 CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &variables,
             ).await?;
             let close_doc_id = created_doc_id(&created, "AgentOutputSegment")?;
+            let mut targets = Vec::new();
+            if let Some(target) =
+                gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                    txn,
+                    gents_store::config_client::session_children::SessionChildCollection::AgentOutputSegment,
+                    &close_doc_id,
+                    &seg_session_doc_id,
+                    seg_inline,
+                )
+                .await?
+            {
+                targets.push(target);
+            }
             let sequence = crate::request::lifecycle::queue::next_append_sequence_in_transaction(
                 txn, &prepared.node_did, &prepared.session_id,
             ).await?;
@@ -255,6 +269,8 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
             let (session_doc_id, agent_did) = gents_store::config_client::session_children::agent_session_child_binding_in_txn(
                 txn, &prepared.node_did, &prepared.session_id, prepared.requester_did.as_deref(),
             ).await?;
+            let inline_linked =
+                gents_store::config_client::session_children::inline_child_publication_enabled();
             for tool in &encoded.tool_calls {
                 let await_mode = if background_calls.contains(&tool.id) {
                     gents_protocol::tool_call::AwaitMode::Background
@@ -271,7 +287,7 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                         "session_doc_id": session_doc_id,
                         "agent_did": agent_did,
                         "creator_did": agent_did,
-                        "parent_linked": false,
+                        "parent_linked": inline_linked,
                         "node_did": prepared.node_did,
                         "requester_did": prepared.requester_did,
                         "message_sequence": sequence,
@@ -289,7 +305,22 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                     "mutation($input: [AgentToolCallMutationInputArg!]!) { create_AgentToolCall(input: $input) { _docID tool_call_key } }",
                     &serde_json::json!({"input": tool_inputs}),
                 ).await?;
-                created_tool_call_doc_ids(&created, &tool_call_keys)?
+                let doc_ids = created_tool_call_doc_ids(&created, &tool_call_keys)?;
+                for doc_id in &doc_ids {
+                    if let Some(target) =
+                        gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                            txn,
+                            gents_store::config_client::session_children::SessionChildCollection::AgentToolCall,
+                            doc_id,
+                            &session_doc_id,
+                            inline_linked,
+                        )
+                        .await?
+                    {
+                        targets.push(target);
+                    }
+                }
+                doc_ids
             };
             let blocks = encoded.build_blocks(&close_doc_id, &tool_doc_ids)?;
             let message = TranscriptMessage {
@@ -307,10 +338,27 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                 blocks,
                 created_at: prepared.created_at.clone(),
             };
+            let (msg_variables, msg_session_doc_id, msg_inline) =
+                gents_store::config_client::session_children::transcript_message_inline_bound_variables(
+                    txn, &message,
+                )
+                .await?;
             let created = txn.execute_with_variables(
-                CREATE_AGENT_MESSAGE_MUTATION, &transcript_message_bound_variables(txn, &message).await?,
+                CREATE_AGENT_MESSAGE_MUTATION, &msg_variables,
             ).await?;
             let message_doc_id = created_doc_id(&created, "AgentMessage")?;
+            if let Some(target) =
+                gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                    txn,
+                    gents_store::config_client::session_children::SessionChildCollection::AgentMessage,
+                    &message_doc_id,
+                    &msg_session_doc_id,
+                    msg_inline,
+                )
+                .await?
+            {
+                targets.push(target);
+            }
             let (_, reconstructed) = Box::pin(reader.load_created_message(&message_doc_id, &close_doc_id)).await?;
             anyhow::ensure!(
                 &reconstructed == expected.as_ref(),
@@ -349,21 +397,6 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                     },
                 }
             }).collect();
-            let mut targets = vec![
-                gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                    &close_doc_id,
-                ),
-                gents_store::config_client::session_children::SessionChildTarget::message(
-                    &message_doc_id,
-                ),
-            ];
-            for tool in &accepted_tools {
-                targets.push(
-                    gents_store::config_client::session_children::SessionChildTarget::tool_call(
-                        &tool.tool_call_doc_id,
-                    ),
-                );
-            }
             Ok((
                 PublishedProviderTurn {
                     message_doc_id,

@@ -4,7 +4,10 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION;
 use gents_protocol::output::{OutputSource, OutputWriter, PayloadPresentation};
 use gents_protocol::tool_call::ToolCallState;
-use gents_store::config_client::session_children::output_segment_bound_variables;
+use gents_store::config_client::session_children::{
+    output_segment_inline_bound_variables, stage_inline_session_child_in_txn,
+    SessionChildCollection,
+};
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 
@@ -241,35 +244,41 @@ pub(super) async fn terminalize_transaction(
     )
     .await?;
 
+    let (segment_variables, session_doc_id, inline_linked) =
+        output_segment_inline_bound_variables(txn, &segment).await?;
     let segment_response = txn
-        .execute_with_variables(
-            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-            &output_segment_bound_variables(txn, &segment).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &segment_variables)
         .await?;
     let close_doc_id = created_doc_id(&segment_response, "AgentOutputSegment")?;
+    let mut children = Vec::new();
+    if let Some(target) = stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentOutputSegment,
+        &close_doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await?
+    {
+        children.push(target);
+    }
 
     publish::bind_plugin_terminal_output(terminalization, &close_doc_id, &delivered_presentation)
         .await?;
 
-    let mut children = vec![
-        gents_store::config_client::session_children::SessionChildTarget::output_segment(
-            &close_doc_id,
-        ),
-    ];
     if spawned_by_tool_call_doc_id.is_some() || !publish_native_result {
         return Ok((true, children));
     }
 
-    let message_doc_id = publish::publish_delivery(
+    if let Some(target) = publish::publish_delivery(
         terminalization,
         close_doc_id,
         delivered_presentation,
         completed_at,
     )
-    .await?;
-    children.push(
-        gents_store::config_client::session_children::SessionChildTarget::message(message_doc_id),
-    );
+    .await?
+    {
+        children.push(target);
+    }
     Ok((true, children))
 }

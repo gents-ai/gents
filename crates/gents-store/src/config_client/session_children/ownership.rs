@@ -24,6 +24,10 @@ pub enum SessionChildCollection {
     GoalCreationClaim,
 }
 
+/// Matches `defradb.rs` `acp::external::drain::MAX_CHANGES_PER_REQUEST` so each
+/// recovery write transaction fits within a single Vera `batchCalls` tx.
+const MAX_RECOVERY_RELATIONSHIPS_PER_TXN: usize = 16;
+
 impl SessionChildCollection {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -32,6 +36,24 @@ impl SessionChildCollection {
             Self::AgentToolCall => "AgentToolCall",
             Self::Goal => "Goal",
             Self::GoalCreationClaim => "GoalCreationClaim",
+        }
+    }
+
+    fn from_str(name: &str) -> Option<Self> {
+        match name {
+            "AgentMessage" => Some(Self::AgentMessage),
+            "AgentOutputSegment" => Some(Self::AgentOutputSegment),
+            "AgentToolCall" => Some(Self::AgentToolCall),
+            "Goal" => Some(Self::Goal),
+            "GoalCreationClaim" => Some(Self::GoalCreationClaim),
+            _ => None,
+        }
+    }
+
+    const fn relationship_weight(self) -> usize {
+        match self {
+            Self::Goal | Self::GoalCreationClaim => 2,
+            Self::AgentMessage | Self::AgentOutputSegment | Self::AgentToolCall => 1,
         }
     }
 }
@@ -111,6 +133,73 @@ struct Target<'a> {
     session_doc_id: Option<&'a str>,
 }
 
+/// Whether session child creations should inline their `parent` relationship
+/// staging and `parent_linked: true` in the creation transaction itself.
+/// Returns `false` inside `without_child_relationship_repair` test scopes.
+pub fn inline_child_publication_enabled() -> bool {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    if SKIP_CHILD_REPAIR.try_with(|()| ()).is_ok() {
+        return false;
+    }
+    true
+}
+
+/// Stages the native `parent` relationship for an agent-owned session child
+/// document (`AgentMessage`, `AgentOutputSegment`, `AgentToolCall`) just
+/// created inside `txn`, matching `Identity.SessionChild.commitAgentChild`.
+///
+/// Rejects `Goal` and `GoalCreationClaim`, which also require an explicit
+/// `working_agent` grant to the session's selected agent (which may differ
+/// from a user creator).
+pub async fn stage_created_session_child_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: SessionChildCollection,
+    doc_id: &str,
+    session_doc_id: &str,
+) -> Result<()> {
+    anyhow::ensure!(
+        !doc_id.is_empty() && !session_doc_id.is_empty(),
+        "inline session child staging requires physical document IDs"
+    );
+    anyhow::ensure!(
+        !matches!(
+            collection,
+            SessionChildCollection::Goal | SessionChildCollection::GoalCreationClaim
+        ),
+        "inline session child staging without an explicit working_agent does not support Goal or GoalCreationClaim"
+    );
+    let _actor = txn
+        .actor_did()
+        .context("inline session child staging requires an actor")?;
+    txn.add_resource_relationship(
+        collection.as_str(),
+        doc_id,
+        "parent",
+        "sessions",
+        session_doc_id,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Stages an inline child relationship when `inline_linked` is `true`, or
+/// returns a deferred [`SessionChildTarget`] when `inline_linked` is `false`
+/// (e.g., under `without_child_relationship_repair`).
+pub async fn stage_inline_session_child_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: SessionChildCollection,
+    doc_id: &str,
+    session_doc_id: &str,
+    inline_linked: bool,
+) -> Result<Option<SessionChildTarget>> {
+    if inline_linked {
+        stage_created_session_child_in_txn(txn, collection, doc_id, session_doc_id).await?;
+        Ok(None)
+    } else {
+        Ok(Some(SessionChildTarget::new(collection, doc_id)))
+    }
+}
+
 /// The child is created before its relationships; each pending grant and its
 /// marker commit together, so completed publication cannot restore a revocation.
 pub async fn recover_agent_session_child_relationships_with_access(
@@ -160,146 +249,162 @@ pub async fn publish_session_children_with_access(
         .transact_write("session.publish_child_relationships", |txn| {
             let by_collection = &by_collection;
             Box::pin(async move {
-                let mut candidates = Vec::new();
-                for (&collection, doc_ids) in by_collection {
-                    let collection_name = collection.as_str();
-                    let fields = if collection == SessionChildCollection::AgentOutputSegment {
-                        "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked request_doc_id source"
-                    } else {
-                        "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked"
-                    };
-                    for chunk in doc_ids.chunks(64) {
-                        let escaped = chunk
-                            .iter()
-                            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        let response = txn
-                            .execute(&format!(
-                                "{{ {collection_name}(docIDs: [{escaped}]) {{ {fields} }} }}"
-                            ))
-                            .await?;
-                        let rows = response
-                            .get("data")
-                            .and_then(|data| data.get(collection_name))
-                            .and_then(serde_json::Value::as_array)
-                            .with_context(|| {
-                                format!("{collection_name} targeted publication omitted its rows")
-                            })?;
-                        let mut decoded = Vec::new();
-                        for row in rows {
-                            match serde_json::from_value::<Child>(row.clone()) {
-                                Ok(child)
-                                    if child.parent_linked == Some(false)
-                                        && child.node_did == node_did
-                                        && child.agent_did == agent.as_str()
-                                        && child.creator_did == agent.as_str()
-                                        && child.session_id == session_id =>
-                                {
-                                    decoded.push(child);
-                                }
-                                Ok(_) => {}
-                                Err(error) => {
-                                    tracing::warn!(
-                                        collection = collection_name,
-                                        %error,
-                                        "invalid session child publication metadata"
-                                    );
-                                }
-                            }
-                        }
-                        if decoded.is_empty() {
-                            continue;
-                        }
-                        let ids = decoded
-                            .iter()
-                            .map(|child| child.doc_id.clone())
-                            .collect::<Vec<_>>();
-                        let owners = txn.document_owners(collection_name, &ids).await?;
-                        anyhow::ensure!(
-                            owners.len() == decoded.len(),
-                            "child ownership observation is incomplete"
-                        );
-                        let mut owner_by_id = RapidHashMap::default();
-                        for owner in owners {
-                            anyhow::ensure!(
-                                owner_by_id.insert(owner.doc_id.clone(), owner).is_none(),
-                                "duplicate child ownership observation"
-                            );
-                        }
-                        for child in decoded {
-                            let Some(owner) = owner_by_id.get(&child.doc_id) else {
-                                continue;
-                            };
-                            if owner.visible
-                                && owner
-                                    .owner
-                                    .as_ref()
-                                    .is_some_and(|did| did.as_str() == agent.as_str())
-                            {
-                                candidates.push((collection, child));
-                            }
-                        }
-                    }
-                }
-                if candidates.is_empty() {
-                    return Ok::<usize, anyhow::Error>(0);
-                }
-                let session_doc_ids = candidates
-                    .iter()
-                    .map(|(_, child)| child.session_doc_id.clone())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                let mut sessions: RapidHashMap<String, Session> = RapidHashMap::default();
-                for chunk in session_doc_ids.chunks(64) {
-                    let escaped = chunk
-                        .iter()
-                        .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let response = txn
-                        .execute(&format!(
-                            "{{ AgentSession(docIDs: [{escaped}]) {{ _docID node_did session_id requester_did agent_did }} }}"
-                        ))
-                        .await?;
-                    let parents = response["data"]["AgentSession"]
-                        .as_array()
-                        .context("child parent query omitted rows")?;
-                    for row in parents {
-                        let session: Session = serde_json::from_value(row.clone())?;
-                        sessions.insert(session.doc_id.clone(), session);
-                    }
-                }
-                let mut published = 0usize;
-                for (collection, child) in candidates {
-                    let Some(session) = sessions.get(&child.session_doc_id) else {
-                        continue;
-                    };
-                    if session.doc_id != child.session_doc_id
-                        || session.node_did != child.node_did
-                        || session.session_id != child.session_id
-                        || session.agent_did != child.agent_did
-                    {
-                        continue;
-                    }
-                    if !child_binding_matches(txn, collection.as_str(), &child, session, agent.as_str()).await {
-                        continue;
-                    }
-                    publish_validated_child(
-                        txn,
-                        collection.as_str(),
-                        &child.doc_id,
-                        &child.session_doc_id,
-                        agent,
-                    )
-                    .await?;
-                    published += 1;
-                }
-                Ok(published)
+                publish_targets_in_txn(txn, node_did, agent, Some(session_id), by_collection, None)
+                    .await
             })
         })
         .await
+}
+
+async fn publish_targets_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    agent: &identity::Did,
+    session_id: Option<&str>,
+    by_collection: &BTreeMap<SessionChildCollection, Vec<String>>,
+    expected_sessions: Option<&RapidHashMap<(SessionChildCollection, String), String>>,
+) -> Result<usize> {
+    let mut candidates = Vec::new();
+    for (&collection, doc_ids) in by_collection {
+        let collection_name = collection.as_str();
+        let fields = if collection == SessionChildCollection::AgentOutputSegment {
+            "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked request_doc_id source"
+        } else {
+            "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked"
+        };
+        for chunk in doc_ids.chunks(64) {
+            let escaped = chunk
+                .iter()
+                .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let response = txn
+                .execute(&format!(
+                    "{{ {collection_name}(docIDs: [{escaped}]) {{ {fields} }} }}"
+                ))
+                .await?;
+            let rows = response
+                .get("data")
+                .and_then(|data| data.get(collection_name))
+                .and_then(serde_json::Value::as_array)
+                .with_context(|| {
+                    format!("{collection_name} targeted publication omitted its rows")
+                })?;
+            let mut decoded = Vec::new();
+            for row in rows {
+                match serde_json::from_value::<Child>(row.clone()) {
+                    Ok(child)
+                        if child.parent_linked == Some(false)
+                            && child.node_did == node_did
+                            && child.agent_did == agent.as_str()
+                            && child.creator_did == agent.as_str()
+                            && session_id.is_none_or(|expected| child.session_id == expected)
+                            && expected_sessions.is_none_or(|map| {
+                                map.get(&(collection, child.doc_id.clone()))
+                                    .is_none_or(|expected| expected == &child.session_doc_id)
+                            }) =>
+                    {
+                        decoded.push(child);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            collection = collection_name,
+                            %error,
+                            "invalid session child publication metadata"
+                        );
+                    }
+                }
+            }
+            if decoded.is_empty() {
+                continue;
+            }
+            let ids = decoded
+                .iter()
+                .map(|child| child.doc_id.clone())
+                .collect::<Vec<_>>();
+            let owners = txn.document_owners(collection_name, &ids).await?;
+            anyhow::ensure!(
+                owners.len() == decoded.len(),
+                "child ownership observation is incomplete"
+            );
+            let mut owner_by_id = RapidHashMap::default();
+            for owner in owners {
+                anyhow::ensure!(
+                    owner_by_id.insert(owner.doc_id.clone(), owner).is_none(),
+                    "duplicate child ownership observation"
+                );
+            }
+            for child in decoded {
+                let Some(owner) = owner_by_id.get(&child.doc_id) else {
+                    continue;
+                };
+                if owner.visible
+                    && owner
+                        .owner
+                        .as_ref()
+                        .is_some_and(|did| did.as_str() == agent.as_str())
+                {
+                    candidates.push((collection, child));
+                }
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(0);
+    }
+    let session_doc_ids = candidates
+        .iter()
+        .map(|(_, child)| child.session_doc_id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let mut sessions: RapidHashMap<String, Session> = RapidHashMap::default();
+    for chunk in session_doc_ids.chunks(64) {
+        let escaped = chunk
+            .iter()
+            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let response = txn
+            .execute(&format!(
+                "{{ AgentSession(docIDs: [{escaped}]) {{ _docID node_did session_id requester_did agent_did }} }}"
+            ))
+            .await?;
+        let parents = response["data"]["AgentSession"]
+            .as_array()
+            .context("child parent query omitted rows")?;
+        for row in parents {
+            let session: Session = serde_json::from_value(row.clone())?;
+            sessions.insert(session.doc_id.clone(), session);
+        }
+    }
+    let mut published = 0usize;
+    for (collection, child) in candidates {
+        let Some(session) = sessions.get(&child.session_doc_id) else {
+            continue;
+        };
+        if session.doc_id != child.session_doc_id
+            || session.node_did != child.node_did
+            || session.session_id != child.session_id
+            || session.agent_did != child.agent_did
+        {
+            continue;
+        }
+        if !child_binding_matches(txn, collection.as_str(), &child, session, agent.as_str()).await {
+            continue;
+        }
+        publish_validated_child(
+            txn,
+            collection.as_str(),
+            &child.doc_id,
+            &child.session_doc_id,
+            agent,
+        )
+        .await?;
+        published += 1;
+    }
+    Ok(published)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -342,16 +447,97 @@ async fn recover_agent_children(
             })
         })
         .await?;
-    let mut repaired = 0;
+    // Pack pending children into write transactions sized to fit within a
+    // single Vera `batchCalls` tx (`MAX_RECOVERY_RELATIONSHIPS_PER_TXN`), so
+    // recovery takes `ceil(N / 16)` Vera commits instead of `N`.
+    let mut batches: Vec<Vec<PendingChild>> = Vec::new();
+    let mut current_batch: Vec<PendingChild> = Vec::new();
+    let mut current_weight = 0usize;
     for child in pending {
-        let target = Target {
-            collection: child.collection,
-            doc_id: &child.doc_id,
-            session_doc_id: Some(&child.session_doc_id),
-        };
-        let published =
-            publish_child(access, &node_did, agent, session_id.as_deref(), &target).await?;
-        repaired += usize::from(published);
+        let weight = SessionChildCollection::from_str(child.collection)
+            .map_or(1, SessionChildCollection::relationship_weight);
+        if !current_batch.is_empty() && current_weight + weight > MAX_RECOVERY_RELATIONSHIPS_PER_TXN
+        {
+            batches.push(std::mem::take(&mut current_batch));
+            current_weight = 0;
+        }
+        current_weight += weight;
+        current_batch.push(child);
+    }
+    if !current_batch.is_empty() {
+        batches.push(current_batch);
+    }
+
+    let mut repaired = 0;
+    for batch in batches {
+        if batch.len() == 1 {
+            let child = &batch[0];
+            let target = Target {
+                collection: child.collection,
+                doc_id: &child.doc_id,
+                session_doc_id: Some(&child.session_doc_id),
+            };
+            let published =
+                publish_child(access, &node_did, agent, session_id.as_deref(), &target).await?;
+            repaired += usize::from(published);
+            continue;
+        }
+        let mut by_collection: BTreeMap<SessionChildCollection, Vec<String>> = BTreeMap::new();
+        let mut expected_sessions: RapidHashMap<(SessionChildCollection, String), String> =
+            RapidHashMap::default();
+        for child in &batch {
+            let Some(collection) = SessionChildCollection::from_str(child.collection) else {
+                continue;
+            };
+            by_collection
+                .entry(collection)
+                .or_default()
+                .push(child.doc_id.clone());
+            expected_sessions.insert(
+                (collection, child.doc_id.clone()),
+                child.session_doc_id.clone(),
+            );
+        }
+        let batch_result = access
+            .transact_write("session.publish_child_relationships", |txn| {
+                let by_collection = &by_collection;
+                let expected_sessions = &expected_sessions;
+                let node_did = &node_did;
+                let session_id = session_id.as_deref();
+                Box::pin(async move {
+                    publish_targets_in_txn(
+                        txn,
+                        node_did,
+                        agent,
+                        session_id,
+                        by_collection,
+                        Some(expected_sessions),
+                    )
+                    .await
+                })
+            })
+            .await;
+        match batch_result {
+            Ok(published) => repaired += published,
+            Err(error) => {
+                tracing::warn!(
+                    count = batch.len(),
+                    %error,
+                    "batched session child recovery failed; retrying individually"
+                );
+                for child in &batch {
+                    let target = Target {
+                        collection: child.collection,
+                        doc_id: &child.doc_id,
+                        session_doc_id: Some(&child.session_doc_id),
+                    };
+                    let published =
+                        publish_child(access, &node_did, agent, session_id.as_deref(), &target)
+                            .await?;
+                    repaired += usize::from(published);
+                }
+            }
+        }
     }
 
     Ok(repaired)

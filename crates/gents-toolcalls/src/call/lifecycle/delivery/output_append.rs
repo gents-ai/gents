@@ -18,7 +18,10 @@ use gents_protocol::output::{
     OutputSegment, OutputSource, OutputWriter, SegmentRun, StreamDeclaration, StreamPayload,
 };
 use gents_protocol::tool_call::ToolCallState;
-use gents_store::config_client::session_children::output_segment_bound_variables;
+use gents_store::config_client::session_children::{
+    output_segment_inline_bound_variables, stage_inline_session_child_in_txn,
+    SessionChildCollection, SessionChildTarget,
+};
 use gents_store::config_client::{ConfigAccess, IdempotentTransactionRetry};
 use gents_store::graphql::created_doc_id;
 
@@ -163,7 +166,7 @@ async fn append_tool_output_with_time(
         binding.actor.clone(),
         binding.agent_signer.clone(),
     )?;
-    let result = access
+    let (result, deferred) = access
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "tool_call.append_output_segment",
@@ -371,10 +374,13 @@ async fn append_tool_output_with_time(
                             recorded.segment == segment,
                             "canonical tool output retry conflicts with the recorded segment"
                         );
-                        return Ok(ToolOutputAppendReceipt {
-                            range: plan.start_byte..plan.end_byte,
-                            segment_doc_id: doc_id,
-                        });
+                        return Ok((
+                            ToolOutputAppendReceipt {
+                                range: plan.start_byte..plan.end_byte,
+                                segment_doc_id: doc_id.clone(),
+                            },
+                            Some(SessionChildTarget::output_segment(doc_id)),
+                        ));
                     }
                     let deadline = tools[0]["deadline_at"]
                         .as_str()
@@ -385,31 +391,40 @@ async fn append_tool_output_with_time(
                     if now > deadline {
                         return Err(ToolOutputAppendRejection::DeadlineExceeded.into());
                     }
+                    let (variables, session_doc_id, inline_linked) =
+                        output_segment_inline_bound_variables(txn, &segment).await?;
                     let response = txn
-                        .execute_with_variables(
-                            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                            &output_segment_bound_variables(txn, &segment).await?,
-                        )
+                        .execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &variables)
                         .await?;
-                    Ok(ToolOutputAppendReceipt {
-                        range: plan.start_byte..plan.end_byte,
-                        segment_doc_id: created_doc_id(&response, "AgentOutputSegment")?,
-                    })
+                    let segment_doc_id = created_doc_id(&response, "AgentOutputSegment")?;
+                    let deferred = stage_inline_session_child_in_txn(
+                        txn,
+                        SessionChildCollection::AgentOutputSegment,
+                        &segment_doc_id,
+                        &session_doc_id,
+                        inline_linked,
+                    )
+                    .await?;
+                    Ok((
+                        ToolOutputAppendReceipt {
+                            range: plan.start_byte..plan.end_byte,
+                            segment_doc_id,
+                        },
+                        deferred,
+                    ))
                 })
             },
         )
         .await?;
-    gents_store::config_client::session_children::publish_session_children_with_access(
-        &access,
-        &repair_node_did,
-        &repair_actor,
-        &repair_session_id,
-        std::slice::from_ref(
-            &gents_store::config_client::session_children::SessionChildTarget::output_segment(
-                &result.segment_doc_id,
-            ),
-        ),
-    )
-    .await?;
+    if let Some(target) = deferred {
+        gents_store::config_client::session_children::publish_session_children_with_access(
+            &access,
+            &repair_node_did,
+            &repair_actor,
+            &repair_session_id,
+            std::slice::from_ref(&target),
+        )
+        .await?;
+    }
     Ok(result)
 }

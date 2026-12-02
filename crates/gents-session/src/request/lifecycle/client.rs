@@ -425,23 +425,55 @@ fn new_request_session(create: &AgentRequestCreate) -> crate::session::NewAgentS
     }
 }
 
-pub async fn ensure_request_session_in_txn(
+async fn load_session_owner_with_pending_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> anyhow::Result<Option<(gents_protocol::session::SessionOwnerRow, Option<bool>)>> {
+    use gents_protocol::document_query::{
+        fields::agent_session as session_fields, Filter, Query, Selection,
+    };
+    let read = Query::select(
+        Selection::owned(gents_protocol::session::SESSION_SCOPE_FIELDS)
+            .field(session_fields::RELATIONSHIPS_PENDING),
+    )
+    .filter(
+        Filter::eq(session_fields::NODE_DID, node_did)
+            .and(Filter::eq(session_fields::SESSION_ID, session_id)),
+    )
+    .limit(2)
+    .render();
+    let mut response = txn.run(&read).await?;
+    let relationships_pending = response
+        .pointer_mut("/data/AgentSession/0")
+        .and_then(serde_json::Value::as_object_mut)
+        .and_then(|row| row.remove(session_fields::RELATIONSHIPS_PENDING.name()))
+        .and_then(|value| value.as_bool());
+    let gents_store::config_client::agent_session::AgentSessionRowRead::Present(existing) =
+        gents_store::config_client::agent_session::decode_agent_session_read(
+            &response, session_id,
+        )?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((*existing, relationships_pending)))
+}
+
+async fn ensure_request_session_with_pending_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &AgentRequestCreate,
     actor: &str,
-) -> anyhow::Result<(String, String, bool)> {
-    let existing = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-        txn,
-        &create.node_did,
-        &create.session_id,
-    )
-    .await?;
-    check_request_session_scope(existing.as_ref(), create, actor)?;
+) -> anyhow::Result<(String, String, bool, Option<bool>)> {
+    let existing =
+        load_session_owner_with_pending_in_txn(txn, &create.node_did, &create.session_id).await?;
+    let relationships_pending = existing.as_ref().and_then(|(_, pending)| *pending);
+    let existing_row = existing.map(|(row, _)| row);
+    check_request_session_scope(existing_row.as_ref(), create, actor)?;
     /* an existing session is the row just read in this transaction: reading
     it again to reserve it, and again for its document, reads the same rows
     and adds nothing the store validates at commit (Lean
     `TransactionFence.reading_the_same_rows_again_adds_no_conflict`) */
-    let (session, created) = match existing {
+    let (session, created) = match existing_row {
         Some(existing) => {
             gents_protocol::session::validate_agent_session(&existing.session)?;
             (existing.doc_id, false)
@@ -479,6 +511,16 @@ pub async fn ensure_request_session_in_txn(
         )
         .await?;
     }
+    Ok((session, agent, created, relationships_pending))
+}
+
+pub async fn ensure_request_session_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    create: &AgentRequestCreate,
+    actor: &str,
+) -> anyhow::Result<(String, String, bool)> {
+    let (session, agent, created, _) =
+        ensure_request_session_with_pending_in_txn(txn, create, actor).await?;
     Ok((session, agent, created))
 }
 
@@ -505,10 +547,12 @@ pub async fn reserve_client_targets(
     // and the User's configuration keep writing; the callback re-reads them
     // and is transaction-only, so a confirmed conflict is rebuilt and an
     // existing session is bound again (ClientSubmissionContention.tla).
-    let (session, agent, created) = access
+    let (session, agent, created, relationships_pending) = access
         .transact_signed_conflict_rebuild_with_finality("request.client.reserve_session", |txn| {
             let actor = &actor;
-            Box::pin(async move { ensure_request_session_in_txn(txn, create, actor).await })
+            Box::pin(
+                async move { ensure_request_session_with_pending_in_txn(txn, create, actor).await },
+            )
         })
         .await
         .map_err(|failure| {
@@ -518,7 +562,7 @@ pub async fn reserve_client_targets(
                 ClientSubmissionError::Rejected(failure.error)
             }
         })?;
-    if !created {
+    if !created && relationships_pending != Some(false) {
         crate::session::grant_created_session_relationships(
             access,
             &session,
@@ -545,13 +589,12 @@ async fn prepare_client_targets(
     let (existing, agent) = access
         .transact_readonly("request.client.prepare_targets", |txn| {
             Box::pin(async move {
-                let existing =
-                    gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-                        txn,
-                        &create.node_did,
-                        &create.session_id,
-                    )
-                    .await?;
+                let existing = load_session_owner_with_pending_in_txn(
+                    txn,
+                    &create.node_did,
+                    &create.session_id,
+                )
+                .await?;
                 let (agent, _) = gents_documents::read_desired_state_record_in_txn(
                     txn,
                     gents_store::collection::Collection::Agent,
@@ -565,6 +608,8 @@ async fn prepare_client_targets(
         })
         .await
         .map_err(ClientSubmissionError::Rejected)?;
+    let relationships_pending = existing.as_ref().and_then(|(_, pending)| *pending);
+    let existing = existing.map(|(row, _)| row);
     check_request_session_scope(existing.as_ref(), create, &actor)
         .map_err(ClientSubmissionError::Rejected)?;
     let Some(existing) = existing else {
@@ -577,14 +622,16 @@ async fn prepare_client_targets(
             .map_err(|error| ClientSubmissionError::Rejected(error.into()))?;
         return Ok((session, agent));
     };
-    crate::session::grant_created_session_relationships(
-        access,
-        &existing.doc_id,
-        &agent,
-        &create.agent_did,
-    )
-    .await
-    .map_err(ClientSubmissionError::Unconfirmed)?;
+    if relationships_pending != Some(false) {
+        crate::session::grant_created_session_relationships(
+            access,
+            &existing.doc_id,
+            &agent,
+            &create.agent_did,
+        )
+        .await
+        .map_err(ClientSubmissionError::Unconfirmed)?;
+    }
     Ok((existing.doc_id, agent))
 }
 
@@ -2864,5 +2911,68 @@ mod tests {
             .collect::<rapidhash::RapidHashSet<_>>();
         assert_eq!(observed_ids, expected_ids);
         home.store.node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn existing_session_turn_skips_redundant_session_relationship_publish() {
+        let home = tempfile::tempdir().unwrap();
+        let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
+        let (db, runtime) = serve_client_node(
+            "existing-session-skips-redundant-publish",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = db.node.clone();
+        grant_operator_user(&node, &runtime, &user).await;
+        let agent = gents_store::identity::provision_agent_identity(&runtime).unwrap();
+        let access = db.client_access(&user);
+        seed_owned_agent(&access, runtime.did(), &agent).await;
+
+        let make_create = |request_id: &'static str, created_at: &'static str| {
+            let mut create = AgentRequestCreate::base(
+                RequestPurpose::Normal,
+                request_id,
+                RequestScope::new(
+                    runtime.did(),
+                    user.did(),
+                    &agent.agent_did,
+                    "steady-session",
+                ),
+                "hello",
+                "interactive",
+                created_at,
+                AgentRequestAdmissionRecord::client(user.did()),
+            );
+            create.retry_key = Some(client_request_key(user.did(), request_id));
+            create
+        };
+
+        let mut turn1 = make_create("turn-1", "2026-11-04T00:00:00Z");
+        let (session1, agent_doc1) = reserve_client_targets(&access, &turn1).await.unwrap();
+        turn1.session_doc_id = Some(session1.clone());
+        turn1.agent_doc_id = Some(agent_doc1.clone());
+        crate::request::admission::sign_agent_request_create(&user, &mut turn1)
+            .await
+            .unwrap();
+        assert_eq!(
+            send_client_request(&access, &turn1).await.unwrap(),
+            "turn-1"
+        );
+
+        let turn2 = make_create("turn-2", "2026-11-04T00:01:00Z");
+        let (targets2, trace) =
+            gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+                None,
+                reserve_client_targets(&access, &turn2),
+            )
+            .await;
+        let (session2, agent_doc2) = targets2.unwrap();
+        assert_eq!(session2, session1);
+        assert_eq!(agent_doc2, agent_doc1);
+        assert!(
+            !trace.contains(&Some("session.relationships_published")),
+            "Turn 2 on a published session must skip redundant session.relationships_published write txn: {trace:?}"
+        );
+        db.node.shutdown().await.unwrap();
     }
 }

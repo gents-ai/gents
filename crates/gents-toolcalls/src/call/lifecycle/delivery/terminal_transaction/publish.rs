@@ -10,7 +10,10 @@ use gents_protocol::output::{
     StreamDeclaration, StreamPayload, TranscriptMessage,
 };
 use gents_session::request::lifecycle::queue::next_append_sequence_in_transaction;
-use gents_store::config_client::session_children::transcript_message_bound_variables;
+use gents_store::config_client::session_children::{
+    stage_inline_session_child_in_txn, transcript_message_inline_bound_variables,
+    SessionChildCollection, SessionChildTarget,
+};
 use gents_store::graphql::escape_graphql_string;
 
 pub(super) fn plan_source_close(
@@ -254,7 +257,7 @@ pub(super) async fn publish_delivery(
     close_doc_id: String,
     delivered_presentation: PayloadPresentation,
     completed_at: String,
-) -> Result<String> {
+) -> Result<Option<SessionChildTarget>> {
     let Terminalization {
         txn,
         tool_doc_id,
@@ -297,14 +300,18 @@ pub(super) async fn publish_delivery(
         }],
         created_at: completed_at,
     };
+    let (message_variables, session_doc_id, inline_linked) =
+        transcript_message_inline_bound_variables(txn, &message).await?;
     let created = txn
-        .execute_with_variables(
-            CREATE_AGENT_MESSAGE_MUTATION,
-            &transcript_message_bound_variables(txn, &message).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &message_variables)
         .await?;
-    Ok(gents_store::graphql::created_doc_id(
-        &created,
-        "AgentMessage",
-    )?)
+    let message_doc_id = gents_store::graphql::created_doc_id(&created, "AgentMessage")?;
+    stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentMessage,
+        &message_doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await
 }

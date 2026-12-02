@@ -123,7 +123,7 @@ async fn persist_background_completion_with_message_canonical_inner(
     let agent_did = &agent_did;
     let queue = &queue;
 
-    let (mut enqueued, notification_doc_id) = access
+    let (mut enqueued, deferred_target) = access
         .transact_idempotent(
             gents_store::config_client::IdempotentTransactionRetry::Standard,
             "lifecycle.enqueue_background_completion",
@@ -151,18 +151,16 @@ async fn persist_background_completion_with_message_canonical_inner(
         )
         .await?;
 
-    gents_store::config_client::session_children::publish_session_children_with_access(
-        access,
-        &parent.node_did,
-        &identity::Did::new(parent.agent_did.clone())?,
-        &parent.session_id,
-        std::slice::from_ref(
-            &gents_store::config_client::session_children::SessionChildTarget::message(
-                notification_doc_id,
-            ),
-        ),
-    )
-    .await?;
+    if let Some(target) = deferred_target {
+        gents_store::config_client::session_children::publish_session_children_with_access(
+            access,
+            &parent.node_did,
+            &identity::Did::new(parent.agent_did.clone())?,
+            &parent.session_id,
+            std::slice::from_ref(&target),
+        )
+        .await?;
+    }
 
     if let Some(created) = enqueued
         .request
@@ -391,7 +389,10 @@ async fn background_completion_transaction_attempt(
     txn: &ConfigApplyTxn<'_>,
     parent: &AgentRequest,
     attempt: CompletionAttempt<'_>,
-) -> Result<(EnqueuedBackgroundCompletionInput, String)> {
+) -> Result<(
+    EnqueuedBackgroundCompletionInput,
+    Option<gents_store::config_client::session_children::SessionChildTarget>,
+)> {
     use sha2::{Digest, Sha256};
 
     let CompletionAttempt {
@@ -553,7 +554,11 @@ async fn background_completion_transaction_attempt(
                 message_sequence: row.message.sequence,
                 created_request: false,
             },
-            row.doc_id,
+            Some(
+                gents_store::config_client::session_children::SessionChildTarget::message(
+                    row.doc_id,
+                ),
+            ),
         ));
     }
 
@@ -735,7 +740,7 @@ async fn background_completion_transaction_attempt(
             )
         }
     };
-    let notification_doc_id = publish_native_tool_notification(
+    let deferred_target = publish_native_tool_notification(
         txn,
         parent,
         &request.doc_id,
@@ -753,7 +758,7 @@ async fn background_completion_transaction_attempt(
             message_sequence,
             created_request,
         },
-        notification_doc_id,
+        deferred_target,
     ))
 }
 
@@ -785,13 +790,16 @@ async fn publish_native_tool_notification(
     message_key: &str,
     expected_content: &str,
     native: &ToolNotificationPublication,
-) -> Result<String> {
+) -> Result<Option<gents_store::config_client::session_children::SessionChildTarget>> {
     use gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION;
     use gents_protocol::output::{
         MessageBlock, MessagePublication, MessageRole, OutputSource, OutputWriter,
         PayloadPresentation, PayloadRef, PresentedPayload, SourceClose, TranscriptMessage,
     };
-    use gents_store::config_client::session_children::transcript_message_bound_variables;
+    use gents_store::config_client::session_children::{
+        stage_inline_session_child_in_txn, transcript_message_inline_bound_variables,
+        SessionChildCollection,
+    };
 
     use gents_protocol::document_query::{fields::agent_tool_call, Filter, Query, Selection};
     let facts = txn
@@ -905,16 +913,20 @@ async fn publish_native_tool_notification(
         }],
         created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
     };
+    let (variables, session_doc_id, inline_linked) =
+        transcript_message_inline_bound_variables(txn, &message).await?;
     let created = txn
-        .execute_with_variables(
-            CREATE_AGENT_MESSAGE_MUTATION,
-            &transcript_message_bound_variables(txn, &message).await?,
-        )
+        .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &variables)
         .await?;
-    Ok(gents_store::graphql::created_doc_id(
-        &created,
-        "AgentMessage",
-    )?)
+    let doc_id = gents_store::graphql::created_doc_id(&created, "AgentMessage")?;
+    stage_inline_session_child_in_txn(
+        txn,
+        SessionChildCollection::AgentMessage,
+        &doc_id,
+        &session_doc_id,
+        inline_linked,
+    )
+    .await
 }
 
 pub(super) async fn steering_transaction_attempt(
