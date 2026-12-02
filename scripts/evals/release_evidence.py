@@ -40,7 +40,10 @@ def check(expected, reports, configuration, trials, minimum):
         for field, required in configuration.items():
             if report.get(field) != required:
                 raise ValueError(f"report {field} does not match the required value")
-        if any(item.get("kind") == "binary_not_checkout" for item in report.get("divergences") or []):
+        if any(
+            isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
+            for item in report.get("divergences") or []
+        ):
             raise ValueError("report binary does not match the checkout")
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
