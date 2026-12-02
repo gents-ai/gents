@@ -197,9 +197,23 @@ fn decode_receipts(response: &Value) -> Result<Vec<EnrollmentGrantReceipt>, Enro
         .collect()
 }
 
-/// Every receipt recorded for `member`, as `access`'s actor reads them.
+/// Every receipt the runtime `runtime` reads for `member`. Only receipts the
+/// runtime principal owns count: any actor admitted to create documents can
+/// create a row in this collection, and only the runtime writes receipts.
 pub async fn load_enrollment_grant_receipts(
+    runtime: &ConfigAccess,
+    member: &str,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    load_enrollment_grant_receipts_owned_by(runtime, &principal(runtime)?, member).await
+}
+
+/// [`load_enrollment_grant_receipts`] read as `access`'s actor, keeping the
+/// receipts `runtime` owns.
+/// Over HTTP the store answers ownership only for the endpoint's own
+/// principal, so a reader other than the runtime must be embedded access.
+pub async fn load_enrollment_grant_receipts_owned_by(
     access: &ConfigAccess,
+    runtime: &identity::Did,
     member: &str,
 ) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
     let rendered = receipt_query(member);
@@ -207,7 +221,84 @@ pub async fn load_enrollment_grant_receipts(
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    decode_receipts(&response)
+    keep_runtime_owned(access, runtime, decode_receipts(&response)?).await
+}
+
+pub(crate) fn principal(access: &ConfigAccess) -> Result<identity::Did, EnrollmentGrantError> {
+    access
+        .actor_did()
+        .ok_or(EnrollmentGrantError::UnnamedRuntime)
+        .and_then(|did| identity::Did::new(&did).map_err(EnrollmentGrantError::RuntimeIdentity))
+}
+
+fn owned_by(
+    owners: &[query::owners::DocumentOwnerObservation],
+    runtime: &identity::Did,
+    doc_id: &str,
+) -> bool {
+    owners.iter().any(|owner| {
+        owner.doc_id == doc_id && owner.visible && owner.owner.as_ref() == Some(runtime)
+    })
+}
+
+/// The documents of `collection` among `doc_ids` that `runtime` owns. A
+/// document's owner never changes, so owners observed in a later snapshot than
+/// the rows still decide which rows the runtime wrote.
+pub(crate) async fn runtime_owned_ids(
+    access: &ConfigAccess,
+    runtime: &identity::Did,
+    collection: &'static str,
+    doc_ids: Vec<String>,
+) -> Result<Vec<String>, ConfigClientError> {
+    if doc_ids.is_empty() {
+        return Ok(doc_ids);
+    }
+    let owners = access
+        .transact_readonly("enrollment_grant.owners", |txn| {
+            let doc_ids = &doc_ids;
+            Box::pin(async move { txn.document_owners_as(runtime, collection, doc_ids).await })
+        })
+        .await?;
+    Ok(doc_ids
+        .into_iter()
+        .filter(|doc_id| owned_by(&owners, runtime, doc_id))
+        .collect())
+}
+
+pub(crate) async fn keep_runtime_owned(
+    access: &ConfigAccess,
+    runtime: &identity::Did,
+    mut receipts: Vec<EnrollmentGrantReceipt>,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    let ids = receipts
+        .iter()
+        .map(|receipt| receipt.doc_id.clone())
+        .collect();
+    let owned = runtime_owned_ids(access, runtime, RECEIPT_COLLECTION, ids)
+        .await
+        .map_err(EnrollmentGrantError::Read)?;
+    receipts.retain(|receipt| owned.contains(&receipt.doc_id));
+    Ok(receipts)
+}
+
+async fn keep_runtime_owned_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    runtime: &identity::Did,
+    mut receipts: Vec<EnrollmentGrantReceipt>,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    if receipts.is_empty() {
+        return Ok(receipts);
+    }
+    let ids: Vec<String> = receipts
+        .iter()
+        .map(|receipt| receipt.doc_id.clone())
+        .collect();
+    let owners = txn
+        .document_owners_as(runtime, RECEIPT_COLLECTION, &ids)
+        .await
+        .map_err(EnrollmentGrantError::Read)?;
+    receipts.retain(|receipt| owned_by(&owners, runtime, &receipt.doc_id));
+    Ok(receipts)
 }
 
 fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
@@ -243,6 +334,10 @@ pub enum EnrollmentGrantError {
     MalformedReceipt(String),
     #[error("enrollment grant receipt names an invalid member")]
     MemberIdentity(#[source] identity::Error),
+    #[error("the runtime access names no principal, so its receipts cannot be told from others")]
+    UnnamedRuntime,
+    #[error("the runtime access names an invalid principal")]
+    RuntimeIdentity(#[source] identity::Error),
     #[error("reading enrollment grant receipts failed")]
     Read(#[source] ConfigClientError),
     #[error("observing what the enrollment member already holds failed; nothing was granted")]
@@ -437,11 +532,14 @@ where
     let accounted = plan_grant(member.as_str(), &held, &receipts);
     held.retain(|tuple| !accounted.contains(tuple));
     let query = receipt_query(member.as_str());
+    let runtime_did = principal(runtime)?;
     let (doc_id, recorded, mut receipts) = runtime
         .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {
-            let (query, held) = (&query, &held);
+            let (query, held, runtime_did) = (&query, &held, &runtime_did);
             Box::pin(async move {
-                let receipts = decode_receipts(&txn.run(query).await?)?;
+                let receipts =
+                    keep_runtime_owned_in_txn(txn, runtime_did, decode_receipts(&txn.run(query).await?)?)
+                        .await?;
                 let recorded = plan_grant(member.as_str(), held, &receipts);
                 let names: Vec<&str> = recorded.iter().map(|tuple| tuple.name()).collect();
                 let input = json!({

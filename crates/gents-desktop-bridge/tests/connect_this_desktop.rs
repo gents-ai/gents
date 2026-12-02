@@ -213,12 +213,22 @@ fn node_records(
                 .filter(|request| request.client_did == member)
                 .map(|request| request.request_id)
                 .collect();
-        let receipts = gents_store::identity::load_enrollment_grant_receipts(&owner, member)
-            .await
-            .unwrap()
-            .into_iter()
-            .filter(|receipt| !receipt.withdrawn)
-            .count();
+        let runtime = gents_service::enrollment_admin::resolve_home_identity(Some(home)).unwrap();
+        let runtime_access = gents_store::config_client::ConfigAccess::Graphql(
+            gents_store::config_client::GraphqlEndpoint::as_principal(
+                served.graphql.clone(),
+                runtime.did(),
+            )
+            .with_client_signing_capability(runtime.client_signing_capability().unwrap())
+            .unwrap(),
+        );
+        let receipts =
+            gents_store::identity::load_enrollment_grant_receipts(&runtime_access, member)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|receipt| !receipt.withdrawn)
+                .count();
         (requests, receipts)
     })
 }
