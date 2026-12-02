@@ -1038,7 +1038,7 @@ impl RequestLifecycle {
             self.node.clone(),
             self.actor_did()?,
             self.agent_signer.clone(),
-            self.request.doc_id.clone(),
+            &self.request,
             receipt.execution_generation,
             receipt.lease_ms,
             receipt.execution_lease_expires_at.timestamp_millis(),

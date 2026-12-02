@@ -270,7 +270,7 @@ impl super::RequestLifecycle {
             self.node.clone(),
             self.actor_did()?,
             self.agent_signer.clone(),
-            self.request.doc_id.clone(),
+            &self.request,
             generation,
             lease_ms,
             lease_expires_at.timestamp_millis(),

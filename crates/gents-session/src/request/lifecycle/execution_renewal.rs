@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
-use gents_protocol::row::AgentRequestRow;
+use gents_protocol::row::{AgentRequest, AgentRequestRow};
 
 use super::execution_policy::{authorize_renewal, is_live, renewable_lifecycle, LeaseObservation};
 use gents_store::graphql::response_has_documents;
@@ -29,7 +29,7 @@ impl RenewalTask {
         node: Arc<EmbeddedNode>,
         actor: identity::Did,
         signer: Option<gents_store::identity::ManagedAgentSigner>,
-        request_doc_id: String,
+        request: &AgentRequest,
         generation: String,
         duration_ms: u64,
         initial_deadline_ms: i64,
@@ -38,12 +38,18 @@ impl RenewalTask {
         let observed_lost = lost.clone();
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let task_gate = Arc::clone(&gate);
+        let request = RenewalRequest {
+            doc_id: request.doc_id.clone(),
+            request_id: request.request_id.clone(),
+            node_did: request.node_did.clone(),
+            execution_origin: request.execution_origin.clone(),
+        };
         let task = tokio::spawn(async move {
             run_renewal_loop(
                 node,
                 actor,
                 signer,
-                request_doc_id,
+                request,
                 generation,
                 duration_ms,
                 initial_deadline_ms,
@@ -64,46 +70,74 @@ impl RenewalTask {
     }
 }
 
+struct RenewalRequest {
+    doc_id: String,
+    request_id: String,
+    node_did: String,
+    execution_origin: Option<String>,
+}
+
 #[expect(clippy::too_many_arguments, reason = "internal renewal task runner")]
 async fn run_renewal_loop(
     node: Arc<EmbeddedNode>,
     actor: identity::Did,
     signer: Option<gents_store::identity::ManagedAgentSigner>,
-    request_doc_id: String,
+    request: RenewalRequest,
     generation: String,
     duration_ms: u64,
     initial_deadline_ms: i64,
     observed_lost: tokio_util::sync::CancellationToken,
     task_gate: Arc<tokio::sync::Mutex<()>>,
 ) {
+    let request_doc_id = &request.doc_id;
+    let process_id = std::process::id();
     let error_backoff = Duration::from_millis((duration_ms / 4).max(1));
     let mut next_due_ms = i64::try_from(duration_ms)
         .ok()
         .and_then(|dur| super::execution_policy::renewal_due_ms(dur, initial_deadline_ms));
     let mut min_backoff_ms = 0u64;
     loop {
-        sleep_until_renewal_due(
+        let poll_delay_ms = sleep_until_renewal_due(
             next_due_ms,
             duration_ms,
             error_backoff,
             min_backoff_ms,
-            &request_doc_id,
+            request_doc_id,
             &generation,
         )
         .await;
         min_backoff_ms = 0;
-        let started = std::time::Instant::now();
+        tracing::debug!(
+            process_id, %request_doc_id, %generation,
+            request_id = %request.request_id,
+            node_did = %request.node_did,
+            execution_origin = request.execution_origin.as_deref(),
+            due_at_ms = next_due_ms,
+            poll_delay_ms,
+            lease_duration_ms = duration_ms,
+            "execution lease renewal poll started"
+        );
+        let started = Instant::now();
+        let mut gate_wait = Duration::ZERO;
         let result = renew_once_observed(
             &node,
             Some(actor.clone()),
             signer.clone(),
-            &request_doc_id,
+            request_doc_id,
             &generation,
             RenewalTimeOverride::default(),
-            Some(&task_gate),
+            Some((&task_gate, &mut gate_wait)),
         )
         .await;
         let elapsed = started.elapsed();
+        tracing::debug!(
+            process_id, %request_doc_id, %generation,
+            outcome = ?result.as_ref().ok().map(|observed| observed.outcome),
+            deadline_at_ms = result.as_ref().ok().and_then(|observed| observed.deadline_ms),
+            gate_wait_ms = gate_wait.as_millis() as u64,
+            elapsed_ms = elapsed.as_millis() as u64,
+            "execution lease renewal poll finished"
+        );
         if elapsed >= error_backoff {
             tracing::warn!(
                 %request_doc_id, %generation,
@@ -159,10 +193,10 @@ async fn sleep_until_renewal_due(
     min_backoff_ms: u64,
     request_doc_id: &str,
     generation: &str,
-) {
+) -> Option<u64> {
     let Some(due_ms) = due_ms else {
         tokio::time::sleep(error_backoff).await;
-        return;
+        return None;
     };
     let wait_ms = ((due_ms - Utc::now().timestamp_millis()).max(0) as u64).max(min_backoff_ms);
     if wait_ms > 0 {
@@ -178,6 +212,7 @@ async fn sleep_until_renewal_due(
             "execution lease renewal wake was delayed"
         );
     }
+    Some(delay_ms)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,7 +257,6 @@ pub async fn renew_once_at_with_access(
             expected_deadline: Some(expected_deadline),
             now: Some(now),
         },
-        None,
     )
     .await
 }
@@ -280,7 +314,6 @@ async fn renew_once_with_time(
     request_doc_id: &str,
     generation: &str,
     time_override: RenewalTimeOverride,
-    gate: Option<&tokio::sync::Mutex<()>>,
 ) -> Result<RenewalAttemptOutcome> {
     renew_once_observed(
         node,
@@ -289,7 +322,7 @@ async fn renew_once_with_time(
         request_doc_id,
         generation,
         time_override,
-        gate,
+        None,
     )
     .await
     .map(|observed| observed.outcome)
@@ -302,12 +335,17 @@ async fn renew_once_observed(
     request_doc_id: &str,
     generation: &str,
     time_override: RenewalTimeOverride,
-    gate: Option<&tokio::sync::Mutex<()>>,
+    mut gate: Option<(&tokio::sync::Mutex<()>, &mut Duration)>,
 ) -> Result<ObservedRenewal> {
     loop {
         let attempt = {
-            let _guard = match gate {
-                Some(gate) => Some(gate.lock().await),
+            let _guard = match gate.as_mut() {
+                Some((gate, gate_wait)) => {
+                    let started = Instant::now();
+                    let guard = gate.lock().await;
+                    **gate_wait += started.elapsed();
+                    Some(guard)
+                }
                 None => None,
             };
             gents_store::config_client::ConfigAccess::renew_execution_lease_with_signer(

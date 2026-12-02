@@ -212,7 +212,18 @@ impl EmbeddedExecutor {
         };
         let stages = observed_live(spec, &home, &locator, run_stages(spec, &environment)).await;
 
-        if let Err(error) = runtime.shutdown().await {
+        let process_id = std::process::id();
+        tracing::debug!(
+            process_id, trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+            "eval trial runtime shutdown started"
+        );
+        let shutdown = runtime.shutdown().await;
+        tracing::debug!(
+            process_id, trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+            succeeded = shutdown.is_ok(),
+            "eval trial runtime shutdown finished"
+        );
+        if let Err(error) = shutdown {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 trial_id = %spec.trial_id,
