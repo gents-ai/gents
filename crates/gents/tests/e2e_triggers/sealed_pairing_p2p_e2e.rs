@@ -1,9 +1,10 @@
 //! A device joins a shared home through the enrolment exchange itself: its
-//! signed request names a one-time key, the active device seals the pairing
-//! into its signed approval, and the joining device opens it, starts as a
-//! backup, catches up and verifies the active device's writes.
+//! signed request names a one-time key and where it listens, the active
+//! device, whose client holds the account's key, registers the joining
+//! device's Node, seals the pairing with that registration into its signed
+//! approval, and the joining device opens it, checks the registration,
+//! starts as a backup, catches up and verifies the active device's writes.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use acp::{DocumentPermission, Identity};
@@ -17,13 +18,12 @@ use gents_store::local::document_acp::{
     join_shared_home, open_pairing, pair_device, seal_pairing, PairingKey,
 };
 use gents_store::local::store_key::StoreKey;
-use gents_store::test_support::shared_home;
+use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 use tokio::time::Instant;
 
 use crate::support::test_p2p_db;
 
 const NETWORK_ID: &str = "net-sealed-pairing";
-const ACCOUNT: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
 const PATIENCE: Duration = Duration::from_secs(150);
 const POLICY: &str = "\
@@ -107,18 +107,18 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await;
 
     let homes = tempfile::tempdir().unwrap();
-    let account = identity::Did::new(ACCOUNT).unwrap();
-    let active_data = homes.path().join("active");
+    let (account_signer, account_secret) = account_key(homes.path(), "account.key").await.unwrap();
+    let account = identity::Did::new(account_signer.did()).unwrap();
+    let active_home = DeviceHome::new(homes.path(), "active", 41, host.node_identity.clone())
+        .await
+        .unwrap();
+    active_home.create_active(&account_signer).await.unwrap();
+    let (active, url) = active_home.serve().await.unwrap();
+    let owner = account_access(&url, &account_signer, &active).unwrap();
+    let dial = active_home.listen().unwrap();
     let joining_data = homes.path().join("joining");
-    std::fs::create_dir_all(&active_data).unwrap();
     std::fs::create_dir_all(&joining_data).unwrap();
-    let active_key = StoreKey::from_host(&[41; 32]).unwrap();
     let joining_key = StoreKey::from_host(&[43; 32]).unwrap();
-    let active =
-        shared_home::create_active(&active_data, &active_key, &host.node_identity, &account)
-            .await
-            .unwrap();
-    let dial = shared_home::listen(&active_data).unwrap();
 
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
@@ -159,16 +159,17 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await;
     assert_eq!(pending, request, "the request arrives as it was signed");
 
-    let (pairing, active) = pair_device(&active_data, Arc::new(active), &pending, dial, |node| {
-        let (data, key, identity) = (&active_data, &active_key, &host.node_identity);
-        async move {
-            node.shutdown().await?;
-            drop(node);
-            shared_home::open(data, key, identity).await
-        }
-    })
-    .await
-    .unwrap();
+    let (pairing, (active, _)) =
+        pair_device(&active_home.data, active, &owner, &pending, dial, |node| {
+            let active_home = &active_home;
+            async move {
+                node.shutdown().await?;
+                drop(node);
+                active_home.serve().await
+            }
+        })
+        .await
+        .unwrap();
     let device_key = pairing.device_key();
     let sealed = seal_pairing(pairing, &pending).unwrap();
     eprintln!("the sealed pairing takes {} characters", sealed.len());
@@ -213,10 +214,17 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         &joining_data,
         &joining_key,
         pairing,
-        serde_json::Value::Null,
+        guest.node_identity.did(),
     )
     .await
     .unwrap();
+    for data in [&active_home.data, &joining_data] {
+        let holding = shared_home::files_holding(data, &account_secret);
+        assert!(
+            holding.is_empty(),
+            "the account's key in files: {holding:?}"
+        );
+    }
 
     let backup = shared_home::open(&joining_data, &joining_key, &guest.node_identity)
         .await

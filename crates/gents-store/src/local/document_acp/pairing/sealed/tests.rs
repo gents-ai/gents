@@ -12,24 +12,36 @@ use gents_protocol::enrollment::{
 use vera_embedded::DeviceKey;
 
 use super::super::super::embedded_vera::{self, transport_key};
-use super::super::{DevicePart, DocumentAcpError, HomeDevice, Pairing};
+use super::super::{encoding, DevicePart, DocumentAcpError, HomeDevice, Pairing};
 use super::{associated_data, open_pairing, seal_pairing, Header, PairingKey};
+use crate::config_client::{signed_registration, ClientSigningCapability};
 use crate::identity::{KeyIdentity, NodeIdentity};
+use crate::schema::catalog::SharedTransportHome;
 
-const ACCOUNT: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
 const OTHER_ACCOUNT: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
 
 struct Devices {
     active: KeyIdentity,
     joining: KeyIdentity,
+    account: ClientSigningCapability,
+    account_secret: Vec<u8>,
 }
 
 impl Devices {
     fn new() -> Self {
+        let account =
+            identity::RawIdentity::from_private_key(crypto::generate_ed25519().unwrap()).unwrap();
+        let account_secret = account.private_key_bytes().to_vec();
         Self {
             active: KeyIdentity::generate().unwrap(),
             joining: KeyIdentity::generate().unwrap(),
+            account: ClientSigningCapability::from_ed25519_key(&account_secret).unwrap(),
+            account_secret,
         }
+    }
+
+    fn account_did(&self) -> identity::Did {
+        identity::Did::new(self.account.did()).unwrap()
     }
 
     /// What the active device would pair the joining device with.
@@ -38,8 +50,12 @@ impl Devices {
         let deployment = embedded_vera::deployment(self.active.did(), None)
             .deal(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
             .unwrap();
+        let (registration, device_node) = signed_registration(
+            &self.account,
+            &identity::Did::new(self.joining.did()).unwrap(),
+        );
         Pairing {
-            account: identity::Did::new(ACCOUNT).unwrap(),
+            account: self.account_did(),
             consensus_key: "c0".repeat(48),
             devices: vec![
                 HomeDevice {
@@ -60,6 +76,13 @@ impl Devices {
             device,
             deployment,
             active: "127.0.0.1:4100".parse().unwrap(),
+            registration,
+            transport: SharedTransportHome {
+                account: self.account_did(),
+                group: "group".into(),
+                host_node: "host-node".into(),
+                device_node,
+            },
         }
     }
 
@@ -128,14 +151,7 @@ impl Devices {
         request: &EnrollmentRequestRecord,
         decision: &EnrollmentDecisionRecord,
     ) -> Result<Pairing, DocumentAcpError> {
-        open_pairing(
-            key,
-            request,
-            decision,
-            &identity::Did::new(ACCOUNT).unwrap(),
-            &self.joining,
-        )
-        .await
+        open_pairing(key, request, decision, &self.account_did(), &self.joining).await
     }
 }
 
@@ -156,6 +172,7 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
     let share = pairing.deployment.keys().share().to_vec();
     let record = pairing.deployment.record().to_vec();
     let listed = pairing.devices.clone();
+    let (registration, transport) = (pairing.registration.clone(), pairing.transport.clone());
 
     let sealed = seal_pairing(pairing, &request).unwrap();
     assert!(sealed.len() <= MAX_SEALED_ANSWER_CHARACTERS);
@@ -176,7 +193,10 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
     assert_eq!(&*opened.deployment.keys().share(), share.as_slice());
     assert_eq!(opened.deployment.record(), record.as_slice());
     assert_eq!(opened.devices, listed);
-    assert_eq!(opened.account.as_str(), ACCOUNT);
+    assert_eq!(opened.account, devices.account_did());
+    assert_eq!(opened.registration, registration);
+    assert_eq!(opened.transport, transport);
+    opened.verified_registration(devices.joining.did()).unwrap();
     assert_eq!(opened.active, "127.0.0.1:4100".parse().unwrap());
 }
 
@@ -190,7 +210,17 @@ async fn the_sealed_answer_alone_reveals_nothing() {
         pairing.device.encode().to_vec(),
         pairing.deployment.keys().validator_key().to_vec(),
         pairing.deployment.keys().share().to_vec(),
+        devices.account_secret.clone(),
     ];
+    let plaintext = encoding::encode(&pairing).unwrap();
+    assert!(
+        !holds(&plaintext, &devices.account_secret),
+        "the pairing carries the account's signature, never its key"
+    );
+    let debug = format!("{pairing:?}");
+    for secret in &secrets {
+        assert!(!holds(debug.as_bytes(), hex::encode(secret).as_bytes()));
+    }
     let sealed = seal_pairing(pairing, &request).unwrap();
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&sealed)
@@ -319,5 +349,61 @@ async fn only_the_active_devices_answer_for_this_account_opens() {
     assert!(matches!(
         seal_pairing(devices.pairing(), &unkeyed),
         Err(DocumentAcpError::PairingUnsealed)
+    ));
+}
+
+#[test]
+fn the_joining_device_keeps_only_a_registration_of_its_own_node_by_the_account() {
+    let devices = Devices::new();
+    let own = devices.joining.did().to_owned();
+    devices.pairing().verified_registration(&own).unwrap();
+
+    let refused = |pairing: Pairing, node: &str| {
+        assert!(
+            matches!(
+                pairing.verified_registration(node),
+                Err(DocumentAcpError::PairingNotRegistered)
+            ),
+            "{pairing:?}"
+        );
+    };
+    refused(devices.pairing(), devices.active.did());
+
+    let mut missing = devices.pairing();
+    missing.registration = serde_json::Value::Null;
+    refused(missing, &own);
+
+    let mut by_another_account = devices.pairing();
+    let other = Devices::new();
+    by_another_account.registration =
+        signed_registration(&other.account, &identity::Did::new(&own).unwrap()).0;
+    refused(by_another_account, &own);
+
+    let mut another_node = devices.pairing();
+    another_node.transport.device_node = "another-node".into();
+    refused(another_node, &own);
+
+    let mut another_scope = devices.pairing();
+    another_scope.transport.account = other.account_did();
+    refused(another_scope, &own);
+}
+
+#[test]
+fn a_pairing_encodes_its_registration_and_scope_and_refuses_the_first_version() {
+    let devices = Devices::new();
+    let pairing = devices.pairing();
+    let mut encoded = encoding::encode(&pairing).unwrap();
+    let decoded = encoding::decode(&encoded).unwrap();
+    assert_eq!(decoded.registration, pairing.registration);
+    assert_eq!(decoded.transport, pairing.transport);
+    eprintln!(
+        "a pairing encodes to {} bytes, its registration {} of them",
+        encoded.len(),
+        serde_json::to_vec(&pairing.registration).unwrap().len()
+    );
+    encoded[0] = 1;
+    assert!(matches!(
+        encoding::decode(&encoded),
+        Err(DocumentAcpError::PairingDamaged)
     ));
 }

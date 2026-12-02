@@ -72,10 +72,16 @@ active one. Every device of a shared home runs its own embedded node.
 
 Pairing makes another device a backup (`pair_device` on the active device,
 `join_shared_home` on the joining one, in `gents_store::local::document_acp`).
-The active device generates the joining device's key, lists the device,
-restarts its node so the node admits it, and hands over the key, the
-deployment's export (genesis record, validator key and share), the device
-list and its dial address. The joining device keeps the key and the export
+Pairing runs in the account's own client, which holds the account's key; a
+client without it is refused (`AccountKeyElsewhere`). The active device
+registers the joining device's Node and admits it to the account's device
+group as `gents p2p enrollment admit-device` does (`set_shared_device_membership`,
+`device_registration_evidence`), generates the joining device's key, lists
+the device at the address its signed request names, restarts its node so the
+node admits it, and hands over the key, the deployment's export (genesis
+record, validator key and share), the device list, its dial address, the
+account-signed registration and the transport scope. The joining device
+checks that the account registered its own Node, keeps the key and the export
 with its store key, records itself as a backup and follows the active
 device. The pairing travels in the enrolment exchange: the joining
 device's signed request names a one-time X25519 key whose private half it

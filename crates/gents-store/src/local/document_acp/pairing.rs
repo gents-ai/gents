@@ -8,6 +8,15 @@
 //! it lists only the key's public half, and the private half leaves with the
 //! [`Pairing`] and is erased when that is dropped.
 //!
+//! The active device holds the account's key, through the account's own
+//! client ([`pair_device`]'s `owner`): it registers the joining device's
+//! Node and admits the device to the account's device group, as admitting a
+//! device by hand does, and the pairing carries that account-signed
+//! registration and the transport scope it defines. The joining device
+//! checks the registration against the account and its own Node before it
+//! keeps it, and every later open of its home checks it again. A device
+//! whose client does not hold the account's key cannot pair another.
+//!
 //! The active device seals a [`Pairing`] to the one-time key the joining
 //! device names in its enrolment request ([`seal_pairing`]), and the
 //! approval carries it; the joining device opens it ([`open_pairing`]). The
@@ -37,7 +46,9 @@ use super::{
     recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice, Result,
     SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
+use crate::config_client::ConfigAccess;
 use crate::local::store_key::StoreKey;
+use crate::schema::catalog::SharedTransportHome;
 
 mod encoding;
 mod sealed;
@@ -78,6 +89,11 @@ pub struct Pairing {
     deployment: SoloDeployment,
     devices: Vec<HomeDevice>,
     active: SocketAddr,
+    /// The account-signed registration of the joining device's Node.
+    registration: serde_json::Value,
+    /// The account, device group and Nodes the joining device publishes
+    /// under.
+    transport: SharedTransportHome,
 }
 
 impl std::fmt::Debug for Pairing {
@@ -89,6 +105,7 @@ impl std::fmt::Debug for Pairing {
             .field("device", &embedded_vera::transport_key(&self.device))
             .field("devices", &self.devices)
             .field("active", &self.active)
+            .field("transport", &self.transport)
             .finish_non_exhaustive()
     }
 }
@@ -108,6 +125,32 @@ impl Pairing {
     pub fn active(&self) -> SocketAddr {
         self.active
     }
+
+    /// The Node document the account registered for the joining device.
+    pub fn device_node(&self) -> &str {
+        &self.transport.device_node
+    }
+
+    /// The account-signed registration of the joining device's Node, which
+    /// must name `node` and be signed by the pairing's account, and register
+    /// the Node document its transport scope names.
+    pub(crate) fn verified_registration(&self, node: &str) -> Result<()> {
+        let device =
+            identity::Did::new(node).map_err(|_| DocumentAcpError::PairingNotRegistered)?;
+        if self.transport.account != self.account {
+            return Err(DocumentAcpError::PairingNotRegistered);
+        }
+        let registered = crate::config_client::verified_publisher_node(
+            self.registration.clone(),
+            &device,
+            &self.account,
+        )
+        .map_err(|_| DocumentAcpError::PairingNotRegistered)?;
+        if registered != self.transport.device_node {
+            return Err(DocumentAcpError::PairingNotRegistered);
+        }
+        Ok(())
+    }
 }
 
 /// On the active device of the shared home at `data`, whose node is `node`:
@@ -116,6 +159,12 @@ impl Pairing {
 /// `restart`, and return what the joining device needs, with what `restart`
 /// returned. The joining device dials the active device at `dial`.
 ///
+/// `owner` is the account's own client, holding the account's key: it
+/// registers the joining device's Node and admits the device to the
+/// account's device group as `set_shared_device_membership` does, and signs
+/// the registration the pairing carries. A device whose client does not hold
+/// the account's key is refused before anything changes.
+///
 /// `request` must be the verified pending request the pairing answers; a
 /// request that names no address to reach its device is refused before
 /// anything changes.
@@ -123,10 +172,12 @@ impl Pairing {
 /// `restart` must shut `node` down, drop it, and start the home's node again
 /// from its record, as the host starts it; until the node runs again the
 /// home takes no writes. If `restart` fails, the device is taken off the
-/// list again.
+/// list again; its Node registration and group membership stay, and pairing
+/// the device again reuses them.
 pub async fn pair_device<T, E, F, Fut>(
     data: &Path,
     node: Arc<defra_node::Node>,
+    owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
     dial: SocketAddr,
     restart: F,
@@ -149,6 +200,30 @@ where
         VeraConnection::Solo
         | VeraConnection::ExternalHost { .. }
         | VeraConnection::ExternalFollower { .. } => return Err(DocumentAcpError::NotShared),
+    };
+    let scope = record
+        .transport
+        .clone()
+        .filter(|scope| scope.account == account)
+        .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+    if !owner.signs_as_account(&account) {
+        return Err(DocumentAcpError::AccountKeyElsewhere);
+    }
+    let candidate =
+        identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
+    let device_node = owner
+        .set_shared_device_membership(&scope.group, &candidate, true)
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let registration = owner
+        .device_registration_evidence(&candidate, &device_node)
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let transport = SharedTransportHome {
+        account: account.clone(),
+        group: scope.group,
+        host_node: scope.host_node,
+        device_node,
     };
     let deployment = node
         .embedded_vera()
@@ -182,6 +257,8 @@ where
             deployment,
             devices: super::recorded_devices(data)?,
             active: dial,
+            registration,
+            transport,
         },
         restarted,
     ))
@@ -201,24 +278,28 @@ where
         .map_err(|source| DocumentAcpError::NotPaired(source.into()))
 }
 
-/// On the joining device, whose home at `data` has the store key `key`:
-/// keep the device key and the deployment's export where the home keeps its
-/// store key, and record the home as a backup of the active device the
-/// pairing names, with the account-signed `registration` of this device's
-/// Node. The home's node then starts as a backup when it is opened.
+/// On the joining device, whose Node is `node` and whose home at `data` has
+/// the store key `key`: check that the account registered `node` as the
+/// pairing says, keep the device key and the deployment's export where the
+/// home keeps its store key, and record the home as a backup of the active
+/// device the pairing names, with the account-signed registration of its
+/// Node and its transport scope. The home's node then starts as a backup
+/// when it is opened.
 pub async fn join_shared_home(
     data: &Path,
     key: &StoreKey,
     pairing: Pairing,
-    registration: serde_json::Value,
+    node: &str,
 ) -> Result<()> {
     let own = embedded_vera::transport_key(&pairing.device);
     let listen = pairing
         .devices
         .iter()
         .find(|listed| listed.key == own && listed.part == DevicePart::Backup)
+        .filter(|listed| listed.node == node)
         .map(|listed| listed.address)
         .ok_or(DocumentAcpError::PairingDamaged)?;
+    pairing.verified_registration(node)?;
     if !pairing
         .devices
         .iter()
@@ -242,10 +323,10 @@ pub async fn join_shared_home(
             device: SharedDevice::Backup {
                 record,
                 active: pairing.active,
-                registration,
+                registration: pairing.registration,
             },
         },
-        transport: None,
+        transport: Some(pairing.transport),
         listen: Some(listen),
         devices: pairing.devices,
     };

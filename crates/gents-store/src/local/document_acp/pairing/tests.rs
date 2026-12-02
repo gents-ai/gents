@@ -1,7 +1,8 @@
 //! A device paired with a shared home's active device keeps what the pairing
-//! gave it, starts as a backup, catches up and verifies the active device's
-//! writes against its own node; the active device keeps no copy of the
-//! joining device's key.
+//! gave it, among it the account-signed registration of its Node, starts as
+//! a backup, catches up and verifies the active device's writes against its
+//! own node; the active device keeps no copy of the joining device's key,
+//! and only the account's own client, holding the account's key, pairs.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,10 +18,13 @@ use super::super::{
     DevicePart, DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
 };
 use super::{join_shared_home, pair_device};
+use crate::config_client::ConfigAccess;
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::store_key::StoreKey;
+use crate::test_support::shared_home::{
+    account_access, account_key, files_holding, node_identity, DeviceHome,
+};
 
-const ACCOUNT: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
 const PATIENCE: Duration = Duration::from_secs(150);
 const POLICY: &str = "\
@@ -81,47 +85,20 @@ impl Home {
         .build()
         .await?)
     }
+}
 
-    /// Create the home as a shared home's active device and run its node.
-    async fn create_active(&self) -> anyhow::Result<Node> {
-        let connection = VeraConnection::Shared {
-            account: identity::Did::new(ACCOUNT)?,
-            device: SharedDevice::Active,
-        };
-        let (builder, device) = configure_fresh(
-            self.builder(),
-            &self.data,
-            &self.key,
-            DocumentAcp::Vera,
-            &self.identity,
-            &connection,
-        )?;
-        let node = builder.build().await?;
-        let deployment = created(
-            &node,
-            DocumentAcp::Vera,
-            &connection,
-            &self.data,
-            &self.key,
-            device,
-        )
-        .await?
-        .expect("a Vera home has a deployment");
-        record(&self.data, &deployment)?;
-        Ok(node)
-    }
-
-    fn held(
-        &self,
-    ) -> anyhow::Result<(
-        vera_embedded::DeviceKey,
-        Option<vera_embedded::SoloDeployment>,
-    )> {
-        let keys = recorded_deployment(&self.data)?
-            .and_then(|deployment| deployment.keys)
-            .expect("the home keeps keys");
-        Ok(load_held(keys, &self.key, &vera_dir(&self.data))?)
-    }
+/// What the home at `data` keeps with its store key `key`.
+fn held(
+    data: &Path,
+    key: &StoreKey,
+) -> anyhow::Result<(
+    vera_embedded::DeviceKey,
+    Option<vera_embedded::SoloDeployment>,
+)> {
+    let keys = recorded_deployment(data)?
+        .and_then(|deployment| deployment.keys)
+        .expect("the home keeps keys");
+    Ok(load_held(keys, key, &vera_dir(data))?)
 }
 
 async fn eventually<F, Fut>(what: &str, mut check: F) -> anyhow::Result<()>
@@ -182,51 +159,54 @@ async fn reads_doc(node: &Node, actor: &str, policy: &str, doc: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Every file under `directory` that holds `secret` as bytes or in
-/// hexadecimal.
-fn files_holding(directory: &Path, secret: &[u8]) -> Vec<PathBuf> {
-    let hex = hex::encode(secret);
-    let mut found = Vec::new();
-    let mut pending = vec![directory.to_path_buf()];
-    while let Some(next) = pending.pop() {
-        for entry in std::fs::read_dir(&next).expect("readable directory") {
-            let path = entry.expect("directory entry").path();
-            if path.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            let bytes = std::fs::read(&path).unwrap_or_default();
-            if bytes.windows(secret.len()).any(|window| window == secret)
-                || bytes
-                    .windows(hex.len())
-                    .any(|window| window.eq_ignore_ascii_case(hex.as_bytes()))
-            {
-                found.push(path);
-            }
-        }
-    }
-    found
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let active_home = Home::new(directory.path(), "active", 23).await?;
+    let (account, account_secret) = account_key(directory.path(), "account.key").await?;
+    let active_home = DeviceHome::new(
+        directory.path(),
+        "active",
+        23,
+        node_identity(directory.path(), "active.key").await?,
+    )
+    .await?;
+    active_home.create_active(&account).await?;
+    let (active, url) = active_home.serve().await?;
+    let owner = account_access(&url, &account, &active)?;
     let joining_home = Home::new(directory.path(), "joining", 29).await?;
-    let active = active_home.create_active().await?;
-    let dial = recorded_deployment(&active_home.data)?
-        .and_then(|deployment| deployment.listen)
-        .expect("a shared home keeps its listener");
+    let dial = active_home.listen()?;
     let listen = reserve_listen()?;
     let joining = request(joining_home.identity.did(), Some(listen));
 
-    let active = Arc::new(active);
+    let (stranger, _) = account_key(directory.path(), "stranger.key").await?;
+    let account_did = identity::Did::new(account.did())?;
+    for without_the_key in [
+        ConfigAccess::local_as(Arc::clone(&active), account_did.clone()),
+        account_access(&url, &stranger, &active)?,
+    ] {
+        let refused = pair_device(
+            &active_home.data,
+            Arc::clone(&active),
+            &without_the_key,
+            &joining,
+            dial,
+            |_| async { Ok::<(), std::io::Error>(()) },
+        )
+        .await;
+        assert!(
+            matches!(refused, Err(DocumentAcpError::AccountKeyElsewhere)),
+            "{refused:?}"
+        );
+        assert_eq!(recorded_devices(&active_home.data)?.len(), 1);
+    }
+
     for unreachable in [None, Some("127.0.0.1:0"), Some("127.0.0.1")] {
         let mut named = joining.clone();
         named.candidate_listen = unreachable.map(str::to_owned);
         let refused = pair_device(
             &active_home.data,
             Arc::clone(&active),
+            &owner,
             &named,
             dial,
             |_| async { Ok::<(), std::io::Error>(()) },
@@ -240,10 +220,17 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     }
 
     let kept = std::sync::Mutex::new(None);
-    let refused = pair_device(&active_home.data, active, &joining, dial, |node| async {
-        *kept.lock().expect("unpoisoned") = Some(node);
-        Err::<(), _>(std::io::Error::other("the node did not start again"))
-    })
+    let refused = pair_device(
+        &active_home.data,
+        active,
+        &owner,
+        &joining,
+        dial,
+        |node| async {
+            *kept.lock().expect("unpoisoned") = Some(node);
+            Err::<(), _>(std::io::Error::other("the node did not start again"))
+        },
+    )
     .await;
     let active = kept
         .into_inner()
@@ -256,12 +243,28 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         "a pairing whose restart failed lists no device"
     );
 
-    let (pairing, active) = pair_device(&active_home.data, active, &joining, dial, |node| async {
-        node.shutdown().await?;
-        drop(node);
-        active_home.open().await
-    })
+    let (pairing, (active, _)) = pair_device(
+        &active_home.data,
+        active,
+        &owner,
+        &joining,
+        dial,
+        |node| async {
+            node.shutdown().await?;
+            drop(node);
+            active_home.serve().await
+        },
+    )
     .await?;
+    pairing.verified_registration(joining_home.identity.did())?;
+    assert!(matches!(
+        pairing.verified_registration(active_home.identity.did()),
+        Err(DocumentAcpError::PairingNotRegistered)
+    ));
+    assert!(
+        !encoding_holds(&pairing, &account_secret),
+        "the pairing carries the account's signature, never its key"
+    );
     let seed = pairing.device.encode().to_vec();
     let validator_key = pairing.deployment.keys().validator_key().to_vec();
     let export = pairing.deployment.record().to_vec();
@@ -283,34 +286,39 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     );
     assert!(!format!("{pairing:?}").contains(&hex::encode(&seed)));
 
+    let device_node = pairing.device_node().to_owned();
     join_shared_home(
         &joining_home.data,
         &joining_home.key,
         pairing,
-        serde_json::Value::Null,
+        joining_home.identity.did(),
     )
     .await?;
-    let (kept, takeover) = joining_home.held()?;
+    let (kept, takeover) = held(&joining_home.data, &joining_home.key)?;
     assert_eq!(&*kept.encode(), seed.as_slice());
     let takeover = takeover.expect("a paired backup keeps the takeover material");
     assert_eq!(takeover.record(), export.as_slice());
     assert_eq!(&*takeover.keys().validator_key(), validator_key.as_slice());
 
-    let (own, _) = active_home.held()?;
+    let (own, _) = held(&active_home.data, &active_home.key)?;
     assert_ne!(
         &*own.encode(),
         seed.as_slice(),
         "the active device's keystore holds its own device key"
     );
-    for home in [&active_home, &joining_home] {
-        for secret in [&seed, &validator_key] {
-            let holding = files_holding(&home.data, secret);
+    for data in [&active_home.data, &joining_home.data] {
+        for secret in [&seed, &validator_key, &account_secret] {
+            let holding = files_holding(data, secret);
             assert!(
                 holding.is_empty(),
                 "key material in plain files: {holding:?}"
             );
         }
     }
+    let recorded = recorded_deployment(&joining_home.data)?.expect("a paired home's record");
+    let scope = recorded.transport.expect("a paired home's transport scope");
+    assert_eq!(scope.account, account_did);
+    assert_eq!(scope.device_node, device_node);
     assert!(matches!(
         recorded_deployment(&joining_home.data)?.map(|deployment| deployment.connection),
         Some(VeraConnection::Shared {
@@ -395,9 +403,11 @@ async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     record(&home.data, &deployment)?;
     let joining = request(home.identity.did(), Some(reserve_listen()?));
     let node = Arc::new(node);
+    let (account, _) = account_key(directory.path(), "account.key").await?;
     let refused = pair_device(
         &home.data,
         Arc::clone(&node),
+        &account_access("http://127.0.0.1:9/api/v0/graphql", &account, &node)?,
         &joining,
         "127.0.0.1:9".parse()?,
         |_| async { Ok::<(), std::io::Error>(()) },
@@ -406,4 +416,11 @@ async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     assert!(matches!(refused, Err(DocumentAcpError::NotShared)));
     node.shutdown().await?;
     Ok(())
+}
+
+fn encoding_holds(pairing: &super::Pairing, secret: &[u8]) -> bool {
+    super::encoding::encode(pairing)
+        .expect("a pairing encodes")
+        .windows(secret.len())
+        .any(|window| window == secret)
 }

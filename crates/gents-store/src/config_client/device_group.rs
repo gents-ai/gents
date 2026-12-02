@@ -92,6 +92,14 @@ impl ConfigAccess {
         Ok(group)
     }
 
+    /// Whether this access signs as `account` with the account's own key,
+    /// which registering and admitting another device needs.
+    pub fn signs_as_account(&self, account: &Did) -> bool {
+        matches!(self, Self::Graphql(endpoint) if endpoint
+            .held_client_signing_capability()
+            .is_ok_and(|key| key.did() == account.as_str()))
+    }
+
     pub async fn device_registration_evidence(
         &self,
         device: &Did,
@@ -227,6 +235,26 @@ impl ConfigAccess {
         timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());
         result
     }
+}
+
+/// `account`'s signed registration of `device`'s Node and the Node
+/// document it creates, as `device_registration_evidence` gives them.
+#[cfg(test)]
+pub(crate) fn signed_registration(
+    account: &super::ClientSigningCapability,
+    device: &Did,
+) -> (serde_json::Value, String) {
+    let signed = db::block::builder::ClientCreateSignatures::from_input(
+        &storage::Crdts::default(),
+        &publisher_schema().unwrap(),
+        &publisher_input(device),
+        &account.config,
+    )
+    .unwrap();
+    (
+        serde_json::to_value(signed.evidence()).unwrap(),
+        signed.doc_id().to_owned(),
+    )
 }
 
 #[cfg(test)]

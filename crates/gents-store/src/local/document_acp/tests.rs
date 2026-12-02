@@ -391,6 +391,8 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::PairingRequired,
         DocumentAcpError::NotShared,
         DocumentAcpError::NotActive,
+        DocumentAcpError::AccountKeyElsewhere,
+        DocumentAcpError::PairingNotRegistered,
         DocumentAcpError::NotPaired("restart failed".into()),
         DocumentAcpError::PairingDamaged,
         DocumentAcpError::PairingUnsealed,

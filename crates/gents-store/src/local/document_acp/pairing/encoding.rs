@@ -5,8 +5,12 @@
 //! A version byte, then each part after its four-byte big-endian length:
 //! the account, the consensus key, the joining device's key seed, the
 //! validator key, the consensus share, the genesis record, the address of
-//! the active device and the device list as JSON. Nothing follows the last
-//! part.
+//! the active device, the device list as JSON, the account-signed
+//! registration of the joining device's Node as JSON and the joining
+//! device's transport scope as JSON. Nothing follows the last part.
+//!
+//! Version 2 added the registration and the scope; a version 1 pairing,
+//! which carries neither, is refused.
 
 use std::net::SocketAddr;
 
@@ -14,8 +18,9 @@ use vera_embedded::{DeviceKey, SoloDeployment, SoloKeys};
 use zeroize::Zeroizing;
 
 use super::{DocumentAcpError, HomeDevice, Pairing, Result};
+use crate::schema::catalog::SharedTransportHome;
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 /// The longest encoding a pairing has; a sealed pairing adds its envelope.
 pub(super) const MAX_PAIRING_BYTES: usize = 40 * 1024;
@@ -27,7 +32,11 @@ pub(super) fn encode(pairing: &Pairing) -> Result<Zeroizing<Vec<u8>>> {
     let (seed, validator_key, share) =
         (pairing.device.encode(), keys.validator_key(), keys.share());
     let active = pairing.active.to_string();
-    let parts: [&[u8]; 8] = [
+    let registration =
+        serde_json::to_vec(&pairing.registration).map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let transport =
+        serde_json::to_vec(&pairing.transport).map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let parts: [&[u8]; 10] = [
         pairing.account.as_str().as_bytes(),
         pairing.consensus_key.as_bytes(),
         &seed,
@@ -36,6 +45,8 @@ pub(super) fn encode(pairing: &Pairing) -> Result<Zeroizing<Vec<u8>>> {
         pairing.deployment.record(),
         active.as_bytes(),
         &devices,
+        &registration,
+        &transport,
     ];
     let length = 1 + parts.iter().map(|part| 4 + part.len()).sum::<usize>();
     if length > MAX_PAIRING_BYTES {
@@ -80,6 +91,10 @@ pub(super) fn decode(encoded: &[u8]) -> Result<Pairing> {
         .map_err(|_| DocumentAcpError::PairingDamaged)?;
     let devices: Vec<HomeDevice> =
         serde_json::from_slice(next()?).map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let registration: serde_json::Value =
+        serde_json::from_slice(next()?).map_err(|_| DocumentAcpError::PairingDamaged)?;
+    let transport: SharedTransportHome =
+        serde_json::from_slice(next()?).map_err(|_| DocumentAcpError::PairingDamaged)?;
     if !rest.is_empty() {
         return Err(DocumentAcpError::PairingDamaged);
     }
@@ -90,6 +105,8 @@ pub(super) fn decode(encoded: &[u8]) -> Result<Pairing> {
         deployment: SoloDeployment::new(record, keys),
         devices,
         active,
+        registration,
+        transport,
     })
 }
 

@@ -338,6 +338,15 @@ pub enum DocumentAcpError {
     NotShared,
     #[error("only the device this home currently runs on can add another device")]
     NotActive,
+    #[error(
+        "this device cannot add another device because your account's key is not on it; add the \
+         device from the app or command line where you signed in to your account"
+    )]
+    AccountKeyElsewhere,
+    #[error(
+        "what this device received to join the home does not admit this device; pair it again"
+    )]
+    PairingNotRegistered,
     #[error("this device could not be added to the home; try again")]
     NotPaired(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("what this device received to join the home is damaged; pair it again")]
@@ -421,6 +430,8 @@ impl DocumentAcpError {
             | Self::PairingRequired
             | Self::NotShared
             | Self::NotActive
+            | Self::AccountKeyElsewhere
+            | Self::PairingNotRegistered
             | Self::NotPaired(_)
             | Self::PairingDamaged
             | Self::PairingUnsealed
