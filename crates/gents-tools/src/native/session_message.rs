@@ -109,7 +109,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "verbs": {
                 "list": "argv=[\"list\"] — list configured agents you can start.",
                 "new": "argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background.",
-                "message": "argv=[\"message\", \"<session_id>\"] options={message|task, delivery?} — send a message to a reachable session.",
+                "message": "argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session.",
                 "sessions": "argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions.",
                 "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status).",
                 "interrupt": "argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal.",
@@ -147,7 +147,8 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "description": "Send a message to a reachable agent session (never an agent name, this conversation, or the session that started you). Returns request_id, delivery, and tool_call_id immediately; the answer arrives later.",
             "options": {
                 "session_id": "Target session_id (may also be passed positionally as argv[1]).",
-                "message": "Text message to send (provide exactly one of message or task).",
+                "message": "Text message to send (provide exactly one of message/prompt or task).",
+                "prompt": "Alias for message when message is omitted.",
                 "task": "{ task_id: string, input?: object } — configured Task to render.",
                 "delivery": "queue (default) | steer (next tool boundary) | interrupt (interrupt active turn before delivery when authorized)."
             }

@@ -144,18 +144,59 @@ const tools = __tools_enabled ? (() => {
                 if (prop === 'example') return describe().example;
                 return undefined;
             };
-            const call = async (args = {}) => {
+            const isPrimitive = arg => {
+                const kind = typeof arg;
+                return kind === 'string' || kind === 'number' || kind === 'boolean';
+            };
+            const buildCommandPayload = (argv, options) => {
+                if (options === undefined) return {argv};
+                const schemaProps = (describe().parameters && describe().parameters.properties) || {};
+                const payload = {argv};
+                const nestedOpts = {};
+                for (const [k, v] of Object.entries(options)) {
+                    if (k === 'argv') continue;
+                    if (k === 'options' && v && typeof v === 'object' && !Array.isArray(v)) {
+                        Object.assign(nestedOpts, v);
+                    } else if (Object.prototype.hasOwnProperty.call(schemaProps, k)) {
+                        payload[k] = v;
+                    } else {
+                        nestedOpts[k] = v;
+                    }
+                }
+                if (Object.keys(nestedOpts).length > 0) payload.options = nestedOpts;
+                return payload;
+            };
+            const call = async (...callArgs) => {
                 __last_missing_tool = null;
                 __last_missing_member = null;
-                if (args === null || Array.isArray(args) || typeof args !== 'object') {
-                    let hint = '';
+                const args = callArgs.length === 0 || callArgs[0] === undefined ? {} : callArgs[0];
+                if (Array.isArray(args)) {
+                    let isCommand = false;
                     try {
-                        const info = describe();
-                        hint = `; expected ${info.signature} | Example: ${info.example}`;
+                        isCommand = Boolean(describe().command);
                     } catch {}
-                    throw new TypeError(`a tool call expects an object of arguments${hint}`);
+                    if (isCommand && args.every(isPrimitive)) {
+                        if (callArgs.length === 1 || (callArgs.length === 2 && callArgs[1] === undefined)) {
+                            return invoke({tool_name: name, arguments: buildCommandPayload(args.map(String), undefined)});
+                        }
+                        if (
+                            callArgs.length === 2
+                            && callArgs[1] !== null
+                            && typeof callArgs[1] === 'object'
+                            && !Array.isArray(callArgs[1])
+                        ) {
+                            return invoke({tool_name: name, arguments: buildCommandPayload(args.map(String), callArgs[1])});
+                        }
+                    }
+                } else if (args !== null && typeof args === 'object') {
+                    return invoke({tool_name: name, arguments: args});
                 }
-                return invoke({tool_name: name, arguments: args});
+                let hint = '';
+                try {
+                    const info = describe();
+                    hint = `; expected ${info.signature} | Example: ${info.example}`;
+                } catch {}
+                throw new TypeError(`a tool call expects an object of arguments${hint}`);
             };
             const makeChain = prefix => {
                 const displayName = `${name}.${prefix.join('.')}`;
@@ -165,10 +206,11 @@ const tools = __tools_enabled ? (() => {
                     for (let i = 0; i < args.length; i++) {
                         const arg = args[i];
                         if (arg === undefined && i === args.length - 1) continue;
-                        const kind = typeof arg;
-                        if (kind === 'string' || kind === 'number' || kind === 'boolean') {
+                        if (isPrimitive(arg)) {
                             argv.push(String(arg));
-                        } else if (i === args.length - 1 && arg !== null && kind === 'object' && !Array.isArray(arg)) {
+                        } else if (Array.isArray(arg) && arg.every(isPrimitive)) {
+                            for (const item of arg) argv.push(String(item));
+                        } else if (i === args.length - 1 && arg !== null && typeof arg === 'object' && !Array.isArray(arg)) {
                             options = arg;
                         } else {
                             let hint = '';
@@ -179,22 +221,7 @@ const tools = __tools_enabled ? (() => {
                             throw new TypeError(`tools.${displayName} expects leading primitive arguments and an optional trailing options object${hint}`);
                         }
                     }
-                    if (options === undefined) return call({argv});
-                    const schemaProps = (describe().parameters && describe().parameters.properties) || {};
-                    const payload = {argv};
-                    const nestedOpts = {};
-                    for (const [k, v] of Object.entries(options)) {
-                        if (k === 'argv') continue;
-                        if (k === 'options' && v && typeof v === 'object' && !Array.isArray(v)) {
-                            Object.assign(nestedOpts, v);
-                        } else if (Object.prototype.hasOwnProperty.call(schemaProps, k)) {
-                            payload[k] = v;
-                        } else {
-                            nestedOpts[k] = v;
-                        }
-                    }
-                    if (Object.keys(nestedOpts).length > 0) payload.options = nestedOpts;
-                    return call(payload);
+                    return call(buildCommandPayload(argv, options));
                 };
                 return new Proxy(step, {
                     get(target, prop) {
@@ -518,7 +545,7 @@ where
         ctx.globals()
             .set("__input", input)
             .map_err(|e| e.to_string())?;
-        let program = format!("(async () => {{ {API}\nreturn await (async () => {{\n{source}\n}})(); }})().then(value => {{ const result = value === undefined ? null : value; const console = __gents_console(); return JSON.stringify(console.length === 0 ? result : {{result, console}}); }})");
+        let program = format!("(async () => {{ {API}\nreturn await (async () => {{\n{source}\n}})(); }})().then(value => {{ const encoded = JSON.stringify(value) ?? 'null'; const console = __gents_console(); return console.length === 0 ? encoded : `{{\"result\":${{encoded}},\"console\":${{JSON.stringify(console)}}}}`; }})");
         let printed = || -> Vec<String> {
             ctx.globals()
                 .get::<_, Function>("__gents_console")
@@ -1280,6 +1307,123 @@ mod tests {
                 json!({"tool_name": "db", "arguments": {"argv": ["help"]}}),
             ]
         );
+    }
+
+    #[test]
+    fn command_tools_accept_array_args_and_non_json_returns_coerce_to_null() {
+        let defs = vec![
+            json!({
+                "name": "db",
+                "description": "Unified DefraDB tool.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "config",
+                "description": "Manage config.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "target_id": {"type": "string"},
+                        "set": {"type": "object"},
+                        "clear": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "read_file",
+                "description": "Read a file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"]
+                }
+            }),
+        ];
+        let (calls, host) = rich_surface(
+            defs.clone(),
+            |request, _| json!({"result": {"seen": request["arguments"]}}),
+        );
+        let answer = run(
+            &json!({"tool_calls": true, "script": r#"
+            await tools.db.help(['schema', 'collection']);
+            await tools.db.query(['find'], {collection: 'Order', limit: 5});
+            await tools.db(['help', 'schema']);
+            await tools.db(['query', 'find'], {collection: 'Order', fields: ['id']});
+            await tools.config(['schedule', 'create', 's-1'], {set: {cron: '*/5 * * * *'}, dry_run: true});
+            await tools.config.agent.get([7, true]);
+            let flatArrErr;
+            try { await tools.read_file(['a.txt']); } catch (e) { flatArrErr = e.message; }
+            let badElemErr;
+            try { await tools.db.help([{bad: 1}]); } catch (e) { badElemErr = e.message; }
+            let badRootTrailing;
+            try { await tools.db(['help'], 'not-an-object'); } catch (e) { badRootTrailing = e.message; }
+            return {flatArrErr, badElemErr, badRootTrailing};
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert!(
+            answer["flatArrErr"]
+                .as_str()
+                .unwrap()
+                .contains("a tool call expects an object of arguments"),
+            "{answer}"
+        );
+        assert!(
+            answer["badElemErr"]
+                .as_str()
+                .unwrap()
+                .contains("expects leading primitive arguments"),
+            "{answer}"
+        );
+        assert!(
+            answer["badRootTrailing"]
+                .as_str()
+                .unwrap()
+                .contains("a tool call expects an object of arguments"),
+            "{answer}"
+        );
+        assert_eq!(
+            *calls.borrow(),
+            [
+                json!({"tool_name": "db", "arguments": {"argv": ["help", "schema", "collection"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order", "limit": 5}}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["help", "schema"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order", "fields": ["id"]}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["schedule", "create", "s-1"], "set": {"cron": "*/5 * * * *"}, "options": {"dry_run": true}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["agent", "get", "7", "true"]}}),
+            ]
+        );
+
+        for script in [
+            "return () => 1;",
+            "return Symbol('x');",
+            "return {toJSON() { return undefined; }};",
+            "return tools.db;",
+            "return undefined;",
+        ] {
+            let (_, host) = rich_surface(defs.clone(), |_, _| json!({"result": null}));
+            let out = run(&json!({"tool_calls": true, "script": script}), host).unwrap();
+            assert_eq!(out, Value::Null, "{script}");
+        }
+
+        let (_, host) = rich_surface(defs, |_, _| json!({"result": null}));
+        let with_console = run(
+            &json!({"tool_calls": true, "script": "console.log('hi'); return () => 1;"}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(with_console, json!({"result": null, "console": ["hi"]}));
     }
 
     #[test]
