@@ -180,7 +180,15 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
 async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
     let (workspace, pack_dir) =
         gents_pack::test_support::fixture_pack_copy("documents_fixture", &json!({}));
-    let (home, plugins) = crate::test_support::home_with_pack_dir(&pack_dir);
+    let home = tempfile::tempdir().expect("home");
+    gents_pack::pack::local::open(
+        &gents_pack::pack::local::LocalName::Path(&pack_dir),
+        home.path(),
+    )
+    .unwrap();
+    let plugins = std::sync::Arc::new(crate::plugin::executor::PluginExecutor::new(Some(
+        home.path().to_path_buf(),
+    )));
     let (fixture, tools) =
         pack_tool_with_local_read("pack-list-damaged", plugins, workspace.path()).await;
     let page: Value =
