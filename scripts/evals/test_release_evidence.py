@@ -71,17 +71,25 @@ class ReleaseEvidenceTests(unittest.TestCase):
         del report["cases"]["first/case-a"]["trials"]
         expected = {"first": {case}}
         self.assertTrue(check(expected, [report], self.configuration, 3, Decimal("1"))["passed"])
-        for changes in ({"state": "timed out"}, {"split": "validation"}):
-            with self.subTest(changes=changes):
-                report["trials_detail"] = [*rows[:2], {**rows[2], **changes}]
-                with self.assertRaisesRegex(ValueError, "counts do not match"):
-                    check(expected, [report], self.configuration, 3, Decimal("1"))
+        report["trials_detail"] = [*rows[:2], {**rows[2], "state": "timed out"}]
+        with self.assertRaisesRegex(ValueError, "trial 2 has class 'pass' with non-done state 'timed out'"):
+            check(expected, [report], self.configuration, 3, Decimal("1"))
+        report["trials_detail"] = [*rows[:2], {**rows[2], "split": "validation"}]
+        with self.assertRaisesRegex(ValueError, "counts do not match"):
+            check(expected, [report], self.configuration, 3, Decimal("1"))
+        incomplete = self.report((*case, 2, 2), trials_detail=[*rows[:2], {**rows[2], "state": "timed out"}])
+        del incomplete["cases"]["first/case-a"]["trials"]
+        with self.assertRaisesRegex(ValueError, "trial 2 has class 'pass' with non-done state 'timed out'"):
+            check(expected, [incomplete], self.configuration, 3, Decimal("1"))
 
-    def test_checkout_divergence_inside_smoke_run_is_refused(self):
+    def test_checkout_divergence_inside_smoke_run_is_refused_and_null_smoke_runs_is_allowed(self):
         report = self.report(("first", "case-a", "train", 3, 3),
                              smoke_runs=[{"divergences": [{"kind": "binary_not_checkout"}]}])
         with self.assertRaisesRegex(ValueError, "binary does not match"):
             check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+        case = ("first", "case-a", "train")
+        null_smoke = self.report((*case, 3, 3), smoke_runs=None)
+        self.assertTrue(check({"first": {case}}, [null_smoke], self.configuration, 3, Decimal("1"))["passed"])
 
     def test_case_inventory_comes_from_existing_suite_registry(self):
         selected = required_cases(ROOT, ["hygiene-smoke"], ["train", "validation"])

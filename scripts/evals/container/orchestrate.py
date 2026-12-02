@@ -231,6 +231,8 @@ def validated_jsonl(raw, expected_run_id):
     Splits strictly on LF (b"\\n") rather than str.splitlines(), because JSON
     strings may contain raw U+0085/U+2028/U+2029 characters.
     """
+    if not isinstance(expected_run_id, str) or not expected_run_id:
+        raise Untrusted("expected_run_id must be a non-empty string")
     record = None
     records = 0
     stream = io.BytesIO(raw)
@@ -253,7 +255,7 @@ def validated_jsonl(raw, expected_run_id):
             raise Untrusted(f"export.jsonl line {line_no} is not JSON: {error}") from None
         if not isinstance(value, dict):
             raise Untrusted(f"export.jsonl line {line_no} is not a JSON object")
-        if value.get("run_id") != expected_run_id:
+        if not isinstance(value.get("run_id"), str) or value.get("run_id") != expected_run_id:
             raise Untrusted(f"export.jsonl line {line_no} run_id does not match {expected_run_id}")
         if records == 0:
             record = value
@@ -269,9 +271,9 @@ def stage_usage(record):
     if not isinstance(stages, list):
         return []
     return [
-        {"stage_id": stage["stage_id"], **request_usage(stage.get("transcript"))}
-        for stage in stages if isinstance(stage, dict)
-        and isinstance(stage.get("stage_id"), str) and ID.fullmatch(stage["stage_id"])
+        {"stage_id": relay.clipped(stage["stage_id"]), **request_usage(stage.get("transcript"))}
+        for stage in stages[:64] if isinstance(stage, dict)
+        and isinstance(stage.get("stage_id"), str) and stage["stage_id"].strip()
     ]
 
 
@@ -294,7 +296,8 @@ def request_usage(transcript):
         for key, value in values.items():
             if totals[key] is not None:
                 amount = count(value)
-                totals[key] = totals[key] + amount if amount is not None and amount < 2**64 else None
+                total = totals[key] + amount if amount is not None else None
+                totals[key] = total if total is not None and total < 2**64 else None
         if not isinstance(children, list):
             return dict.fromkeys(totals)
         requests.extend(child.get("transcript") if isinstance(child, dict) else None for child in children)

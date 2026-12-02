@@ -8,12 +8,42 @@ import json
 import os
 import pathlib
 import platform
-import select
 import socket
 import statistics
 import subprocess
 import tempfile
 import time
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def has_serving_status(text):
+    decoder = json.JSONDecoder()
+    index = 0
+    length = len(text)
+    while index < length:
+        while index < length and text[index].isspace():
+            index += 1
+        if index >= length:
+            break
+        try:
+            message, next_index = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            newline = text.find("\n", index)
+            if newline == -1:
+                break
+            index = newline + 1
+            continue
+        if isinstance(message, dict) and message.get("status") == "serving":
+            return True
+        index = next_index
+    return False
 
 
 def invoke(binary, directory, *args):
@@ -34,33 +64,26 @@ def running_node(binary, directory, home):
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
 
+    stdout_path = directory / "server.stdout"
     log_path = directory / "server.stderr"
-    with log_path.open("wb") as log, subprocess.Popen(
+    with stdout_path.open("wb") as out, log_path.open("wb") as log, subprocess.Popen(
         [str(binary), "runtime", "server", "--home", home, "--http-addr", "127.0.0.1",
          "--http-port", str(port), "--p2p-transport", "none", "--tool-ceiling", "readonly",
          "--no-keychain-prompts"],
-        cwd=directory, stdout=subprocess.PIPE, stderr=log,
+        cwd=directory, stdout=out, stderr=log,
     ) as server:
         try:
-            decoder = json.JSONDecoder()
             deadline = time.monotonic() + 120
-            payload = bytearray()
-            while time.monotonic() < deadline and len(payload) < 1_048_576:
-                ready, _, _ = select.select([server.stdout], [], [], max(0, deadline - time.monotonic()))
-                if not ready:
-                    break
-                chunk = os.read(server.stdout.fileno(), 4096)
-                if not chunk:
-                    break
-                payload.extend(chunk)
-                try:
-                    message, _ = decoder.raw_decode(payload.decode().lstrip())
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    continue
-                if message.get("status") == "serving":
+            while time.monotonic() < deadline:
+                if has_serving_status(stdout_path.read_text(encoding="utf-8", errors="replace")):
                     yield
                     return
-                break
+                if server.poll() is not None:
+                    break
+                time.sleep(0.05)
+            if has_serving_status(stdout_path.read_text(encoding="utf-8", errors="replace")):
+                yield
+                return
             raise RuntimeError(f"server did not announce readiness: {log_path.read_text()[-4000:]}")
         finally:
             if server.poll() is None:
@@ -76,7 +99,7 @@ def measure(binary, directory, count):
     home = str(directory / "node")
     invoke(
         binary, directory, "init", "--home", home, "--desktop-home", str(directory / "client"),
-        "--document-acp", "local", "--tool-package", "readonly",
+        "--document-acp", "local", "--store-key-custody", "file", "--tool-package", "readonly",
         "--inference-url", "http://127.0.0.1:1/v1", "--model-name", "projection-benchmark",
     )
     output, _ = invoke(binary, directory, "config", "profile", "list", "--home", home, "--output", "json")
@@ -121,13 +144,13 @@ def main():
     if args.count < 1:
         parser.error("--count must be positive")
     binary = args.binary.resolve(strict=True)
-    with binary.open("rb") as source:
-        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    digest = sha256_file(binary)
     with tempfile.TemporaryDirectory(prefix="gents-agent-projection-") as directory:
-        samples = measure(binary, pathlib.Path(directory), args.count)
+        samples = measure(binary, pathlib.Path(directory).resolve(), args.count)
     print(json.dumps({
         "revision": args.revision,
         "binary_sha256": digest,
+        "platform": platform.platform(),
         "system": platform.system(),
         "machine": platform.machine(),
         "logical_cpus": os.cpu_count(),

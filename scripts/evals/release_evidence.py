@@ -55,7 +55,11 @@ def trial_counts(rows, planned, label, *, contained):
             raise ValueError(f"duplicate trial index {index}: {label}")
         seen.add(index)
         grade = row.get("class")
-        if grade in ("pass", "fail") and (not contained or row.get("state") == "done"):
+        if contained and grade in ("pass", "fail") and row.get("state") != "done":
+            raise ValueError(
+                f"trial {index} has class {grade!r} with non-done state {row.get('state')!r}: {label}"
+            )
+        if grade in ("pass", "fail"):
             finished += 1
             passes += grade == "pass"
     return finished, passes
@@ -68,9 +72,13 @@ def check(expected, reports, configuration, trials, minimum):
         for field, required in configuration.items():
             if report.get(field) != required:
                 raise ValueError(f"report {field} does not match the required value")
+        smoke_runs = report.get("smoke_runs") or ()
+        if not isinstance(smoke_runs, (list, tuple)):
+            raise ValueError("report smoke_runs must be a list")
         if any(
             isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
-            for run in (report, *report.get("smoke_runs", ()))
+            for run in (report, *smoke_runs)
+            if isinstance(run, dict)
             for item in run.get("divergences") or []
         ):
             raise ValueError("report binary does not match the checkout")

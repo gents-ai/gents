@@ -41,8 +41,7 @@
 # timeout and wall-clock margin beyond --trial-timeout) while /eval/home is
 # in tmpfs and writes RUN/exports/<slot>.jsonl; an export failure never
 # invalidates the trial's result.json or verdict.
-# RUN/summary.json includes stage_usage for matching exports. For app rebuilds,
-# select the build stage for tool and token counts before subsequent user tasks.
+# RUN/summary.json includes stage_usage for matching exports.
 # Every trial runs the Engineer the image's `gents init --engineer` makes
 # (`gents utils eval subject`), with its suite's fixtures; --subject replaces
 # it with a subject directory.

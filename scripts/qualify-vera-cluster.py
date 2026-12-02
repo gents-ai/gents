@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from time import monotonic
+from time import monotonic, sleep
 
 
 NODE_COUNT = 4
@@ -105,14 +105,19 @@ class Cluster:
         for child in self.children.values():
             child.wait()
 
-    def client_command(self, index, *args, signer=None, timeout=OBSERVATION_SECONDS):
+    def client_command(self, index, *args, signer=None, timeout=None):
+        kwargs = {"bls_key": signer}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         return command(
             self.binary, "--chain-id", str(self.chain), "client",
-            "--url", self.urls[index], "--compact", *args, bls_key=signer, timeout=timeout,
+            "--url", self.urls[index], "--compact", *args, **kwargs,
         )
 
-    def client(self, index, *args, signer=None):
-        return json.loads(require_success(self.client_command(index, *args, signer=signer)))
+    def client(self, index, *args, signer=None, timeout=None):
+        return json.loads(require_success(
+            self.client_command(index, *args, signer=signer, timeout=timeout)
+        ))
 
     def probe(self, index, minimum_height, seconds):
         return command(
@@ -170,6 +175,13 @@ class Cluster:
         return height
 
     def write_without_quorum(self, index, signer, document, reader):
+        """Submit a relationship write without quorum and confirm it gets no receipt.
+
+        External premise: `verad client acp set-relationship` exits non-zero and writes
+        `receipt for 0x<64-hex> not available after <N> attempts` to stderr when the
+        validator accepts the transaction into its mempool but cannot confirm it before
+        its receipt polling window expires.
+        """
         start = monotonic()
         result = self.client_command(index, "acp", "set-relationship", *document, "reader", reader,
                                      signer=signer, timeout=3 * OBSERVATION_SECONDS)
@@ -183,6 +195,18 @@ class Cluster:
         report("write_unconfirmed_without_quorum", validator=index, transaction=transaction,
                elapsed_ms=round((monotonic() - start) * 1000, 3), diagnostic=receipt_timeout[0])
         return transaction
+
+    def observe_receipt(self, index, transaction):
+        deadline = monotonic() + OBSERVATION_SECONDS
+        while monotonic() < deadline:
+            child = self.children[index]
+            if child.poll() is not None:
+                raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
+            receipt = self.client(index, "tx", "receipt", transaction)
+            if receipt is not None:
+                return receipt
+            sleep(0.5)
+        raise RuntimeError(f"Transaction {transaction} obtained no receipt on validator {index}")
 
 
 def qualify(cluster, check_outage_write):
@@ -232,11 +256,16 @@ def qualify(cluster, check_outage_write):
     if cluster.client(1, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
         raise RuntimeError("Rejoined validator did not observe the revocation it missed")
     if outage_write is not None:
-        receipt = cluster.client(1, "tx", "receipt", outage_write)
+        receipt = cluster.observe_receipt(1, outage_write)
+        if not isinstance(receipt, dict) or receipt.get("success") is not True:
+            raise RuntimeError(f"Outage write did not succeed after quorum returned: {receipt}")
+        receipt_height = int(receipt["blockNumber"], 16)
+        cluster.observe(1, receipt_height)
         allowed = cluster.client(1, "acp", "verify-access", *document, "read", offline_reader)["allowed"]
-        if allowed != (receipt is not None and receipt["success"]):
+        if allowed is not True:
             raise RuntimeError(f"Rejoined validator disagreed on the outage write receipt and access: {receipt}, {allowed}")
-        report("outage_write_after_rejoin", validator=1, transaction=outage_write, receipt=receipt, allowed=allowed)
+        report("outage_write_after_rejoin", validator=1, transaction=outage_write,
+               block=receipt_height, receipt=receipt, allowed=allowed)
 
 
 def main():
