@@ -744,14 +744,21 @@ impl SchemaTool {
             .runtime()
             .and_then(|runtime| runtime.request_id)
             .unwrap_or_default();
-        let words = args
-            .argv
+        let help = args.argv.first().is_some_and(|word| word == "help")
+            || args
+                .argv
+                .iter()
+                .any(|word| matches!(word.as_str(), "--help" | "-h"));
+        let normalized = if help {
+            args.argv.clone()
+        } else {
+            gents_protocol::tool_names::normalize_schema_read_alias(&args.argv)
+        };
+        let words = normalized
             .iter()
             .filter(|word| !word.starts_with('-') && *word != "preview")
             .cloned()
             .collect::<Vec<_>>();
-        let help = words.first().is_some_and(|word| word == "help")
-            || args.argv.iter().any(|word| word == "--help");
         self.call_unpointed(args).await.map_err(|error| {
             let path = [DB_TOOL_NAME, "schema"]
                 .into_iter()
@@ -875,6 +882,7 @@ impl SchemaTool {
             }
             return help_page_for_db(&args.argv[1..], &self.skill_pointers);
         }
+        args.argv = gents_protocol::tool_names::normalize_schema_read_alias(&args.argv);
         if let Some((message, next)) = argument_correction(&args) {
             return Err(schema_error(
                 anyhow::anyhow!(message),

@@ -134,7 +134,6 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
     let words: Vec<&str> = args.argv.iter().map(String::as_str).collect();
     if words.len() == 1 {
         let next = match singular {
-            "collection" => collection_list_params(&args.options),
             "version" => SchemaParams {
                 argv: vec!["version".into(), "list".into()],
                 target_id: args.target_id.clone(),

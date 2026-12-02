@@ -1573,6 +1573,7 @@
   "tool_policy_command_verbs_agent_verbs": {"input":{"list":"string"},"output":{"fields":[["verb","string"],["is_session_message","bool"],["is_agent_new","bool"],["is_read_footprint","bool"]],"struct":"AgentVerbOutput"}},
   "tool_policy_command_verbs_db_verbs": {"input":{"list":"string"},"output":{"fields":[["verb","string"],["is_read_footprint","bool"]],"struct":"DbVerbOutput"}},
   "tool_policy_command_verbs_process_verbs": {"input":{"list":"string"},"output":{"fields":[["verb","string"],["may_spawn_background","bool"],["is_wait_control","bool"],["is_read_footprint","bool"]],"struct":"ProcessVerbOutput"}},
+  "tool_policy_command_verbs_schema_read_aliases": {"input":{"list":"string"},"output":{"list":"string"}},
   "tool_policy_operator_paths_command_guard_allows": {"input":{"fields":[["required","bool"],["supported","bool"],["inspected","bool"],["single_linked","bool"]],"struct":"Input"},"output":"bool"},
   "tool_policy_plugin_calls_available": {"input":{"fields":[["selected_grant","bool"],["live_dispatcher","bool"]],"struct":"Input"},"output":"bool"},
   "tool_policy_plugin_calls_child_admissible": {"input":{"fields":[["selected","bool"],["route",{"enum":"DispatchRoute","values":["ordinary","hook_owned"]}],["admitted","bool"]],"struct":"Input"},"output":"bool"},
