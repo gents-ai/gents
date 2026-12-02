@@ -57,8 +57,10 @@ pub fn candidate_ports(taken: u16) -> impl Iterator<Item = u16> {
 const CONNECT_WAIT: Duration = Duration::from_millis(150);
 
 fn probe_addrs(addr: IpAddr) -> impl Iterator<Item = IpAddr> {
-    let loopback = (addr.is_loopback() || addr.is_unspecified())
-        .then_some([IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()]);
+    let loopback = (addr.is_loopback() || addr.is_unspecified()).then_some([
+        IpAddr::from(Ipv4Addr::LOCALHOST),
+        Ipv6Addr::LOCALHOST.into(),
+    ]);
     std::iter::once(addr).chain(loopback.into_iter().flatten())
 }
 

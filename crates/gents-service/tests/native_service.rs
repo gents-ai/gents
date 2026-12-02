@@ -687,8 +687,12 @@ fn cli_service_with_explicit_desktop_store_memory_keeps_it_across_refresh() -> R
     let mut refreshed = cli.clone();
     refreshed.executable = temp.path().join("gents-next");
     write_executable(&refreshed.executable, "next executable");
-    manager(refreshed, NativeServicePlatform::Macos, ScriptedRunner::default())
-        .refresh_definition_file()?;
+    manager(
+        refreshed,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::default(),
+    )
+    .refresh_definition_file()?;
     assert_eq!(
         store_memory(&fs::read(&definition)?)?.as_deref(),
         Some(DESKTOP_STORE_MEMORY)
@@ -720,7 +724,11 @@ fn desktop_service_update_with_replacement_env_preserves_or_overrides_store_memo
     let before = fs::read(desktop.definition_path(NativeServicePlatform::Macos))?;
 
     let next = config(temp.path(), "gents-next");
-    let svc = manager(next, NativeServicePlatform::Macos, ScriptedRunner::default());
+    let svc = manager(
+        next,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::default(),
+    );
 
     let kept = svc.update_definition(
         &before,
@@ -742,7 +750,10 @@ fn desktop_service_update_with_replacement_env_preserves_or_overrides_store_memo
         &before,
         Some(&[(STORE_MEMORY_ENV.to_owned(), "server".to_owned())].into()),
     )?;
-    assert_eq!(env_var(&overridden, STORE_MEMORY_ENV)?.as_deref(), Some("server"));
+    assert_eq!(
+        env_var(&overridden, STORE_MEMORY_ENV)?.as_deref(),
+        Some("server")
+    );
     Ok(())
 }
 

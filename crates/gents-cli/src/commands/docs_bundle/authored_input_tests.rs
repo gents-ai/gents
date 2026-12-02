@@ -591,8 +591,8 @@ fn resolved(
 /// The loader's refusal for a substitution a field cannot hold, with the
 /// field's path and the variables it resolved.
 fn refusal(config: &Value, environment: &dyn Fn(&str) -> Option<String>) -> String {
-    let error = decode_with_env(config, environment)
-        .expect_err("the loader refuses the substitution");
+    let error =
+        decode_with_env(config, environment).expect_err("the loader refuses the substitution");
     let mut text = String::new();
     for cause in error.chain() {
         text.push_str(&format!("{cause}\n"));
