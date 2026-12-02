@@ -4074,7 +4074,7 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
 #[tokio::test]
 async fn pack_preview_remove_omits_apply_with_when_declared_collections_are_unavailable() {
     use gents_protocol::document_query::{
-        fields::pack_installation as fields, Filter, Input, Query, Selection, Update,
+        fields::pack_installation as fields, Filter, Query, Selection,
     };
 
     let (_guard, directory) =
@@ -4128,15 +4128,18 @@ async fn pack_preview_remove_omits_apply_with_when_declared_collections_are_unav
         .as_str()
         .unwrap()
         .to_owned();
-    let clear = Update::doc(install_doc, Input::new().set_null(fields::COLLECTIONS)).render();
+    let clear = format!(
+        r#"mutation($input: PackInstallationMutationInputArg!) {{ update_PackInstallation(docID: "{}", input: $input) {{ _docID }} }}"#,
+        gents_store::graphql::escape_graphql_string(&install_doc)
+    );
     fixture
         .user_access
         .transact_write("test.pack.clear_collections", |txn| {
             let clear = &clear;
             Box::pin(async move {
                 txn.execute_client_signed_update(
-                    &clear.document,
-                    &clear.variables,
+                    clear,
+                    &json!({ "input": { "collections": Value::Null } }),
                     gents_protocol::schemas::PACK_INSTALLATION,
                 )
                 .await
