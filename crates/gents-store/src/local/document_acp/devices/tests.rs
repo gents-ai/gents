@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use super::{list_device, recorded_devices, DevicePart, HomeDevice};
+use super::{list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice};
 use crate::local::document_acp::{
     record, Deployment, DocumentAcpError, SharedDevice, VeraConnection,
 };
@@ -11,6 +11,7 @@ fn device(key: &str, port: u16, part: DevicePart) -> HomeDevice {
         address: SocketAddr::from(([127, 0, 0, 1], port)),
         node: format!("did:key:z6Mk{key}"),
         part,
+        hub: None,
     }
 }
 
@@ -69,4 +70,33 @@ fn a_home_on_one_device_lists_none() {
     assert!(recorded_devices(tempfile::tempdir().unwrap().path())
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn an_always_on_device_lists_its_hub_for_the_others() {
+    let data = recorded(
+        VeraConnection::Shared {
+            account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
+                .unwrap(),
+            device: SharedDevice::Active,
+        },
+        vec![device("aa", 4000, DevicePart::Active)],
+    );
+    list_device(data.path(), device("bb", 4001, DevicePart::Backup)).unwrap();
+    assert!(listed_hubs(data.path()).unwrap().is_empty());
+
+    let hub = "6Bz9@127.0.0.1:9172".to_owned();
+    list_own_hub(data.path(), Some(hub.clone())).unwrap();
+    assert_eq!(listed_hubs(data.path()).unwrap(), vec![hub.clone()]);
+    let listed = recorded_devices(data.path()).unwrap();
+    assert_eq!(listed[0].hub.as_deref(), Some(hub.as_str()));
+    assert_eq!(listed[1].hub, None);
+
+    list_own_hub(data.path(), None).unwrap();
+    assert!(listed_hubs(data.path()).unwrap().is_empty());
+    let solo = recorded(VeraConnection::Solo, Vec::new());
+    assert!(matches!(
+        list_own_hub(solo.path(), Some(hub)),
+        Err(DocumentAcpError::NotShared)
+    ));
 }

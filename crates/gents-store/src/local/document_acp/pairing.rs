@@ -137,6 +137,7 @@ where
             address: joining.listen,
             node: joining.node,
             part: DevicePart::Backup,
+            hub: None,
         },
     )?;
     let restarted = match admit_listed_devices(node, restart).await {

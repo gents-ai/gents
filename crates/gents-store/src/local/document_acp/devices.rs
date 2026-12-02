@@ -24,6 +24,10 @@ pub struct HomeDevice {
     pub node: String,
     /// The part the device took when it was listed.
     pub part: DevicePart,
+    /// The hub an always-on device runs for the account's other devices,
+    /// as `<peer id>@<udp address>`; none for a device that runs no hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
 }
 
 /// Whether a listed device validates the home or follows the one that does.
@@ -53,6 +57,37 @@ pub fn list_device(data: &Path, device: HomeDevice) -> Result<()> {
     }
     deployment.devices.retain(|listed| listed.key != device.key);
     deployment.devices.push(device);
+    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+}
+
+/// The hubs the devices of the shared home at `data` run, in list order;
+/// none for a home that is not shared.
+pub fn listed_hubs(data: &Path) -> Result<Vec<String>> {
+    Ok(recorded_devices(data)?
+        .into_iter()
+        .filter_map(|device| device.hub)
+        .collect())
+}
+
+/// Record `hub` as the hub this device runs in the shared home at `data`,
+/// or that it runs none. This device is the listed one at the address its
+/// node listens on.
+pub fn list_own_hub(data: &Path, hub: Option<String>) -> Result<()> {
+    let path = data.join(DEPLOYMENT_RECORD);
+    let mut deployment = recorded_deployment(data)?
+        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+    if deployment.devices.is_empty() {
+        return Err(DocumentAcpError::NotShared);
+    }
+    let own = deployment
+        .devices
+        .iter_mut()
+        .find(|listed| Some(listed.address) == deployment.listen)
+        .ok_or(DocumentAcpError::DevicesDamaged)?;
+    if own.hub == hub {
+        return Ok(());
+    }
+    own.hub = hub;
     super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
 }
 

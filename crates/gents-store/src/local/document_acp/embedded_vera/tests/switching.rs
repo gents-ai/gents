@@ -21,6 +21,7 @@ fn listed(key: &DeviceKey, address: SocketAddr, part: DevicePart) -> HomeDevice 
         address,
         node: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK".into(),
         part,
+        hub: None,
     }
 }
 

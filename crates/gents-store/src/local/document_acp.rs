@@ -20,7 +20,9 @@ mod pairing;
 #[cfg(test)]
 mod tests;
 
-pub use devices::{list_device, recorded_devices, DevicePart, HomeDevice};
+pub use devices::{
+    list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
+};
 pub use enrollment::{
     enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,
     EnrollmentRoot,
@@ -778,6 +780,7 @@ pub(crate) async fn created(
                         } else {
                             DevicePart::Backup
                         },
+                        hub: None,
                     }];
                 }
                 deployment.keys = Some(
