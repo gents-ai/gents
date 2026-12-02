@@ -5,8 +5,8 @@ EXTENDS Naturals, FiniteSets, LeanDecision_Triggers_ScheduleOccurrence
 
 (***************************************************************************)
 (* ScheduleSource ticks and subscription batch wakes racing an in-flight   *)
-(* cursor advance (`pending_advances`) and a concurrent command Task run   *)
-(* (`Trigger.last_run`).                                                   *)
+(* cursor advance (`pending_advances`), a concurrent command Task run      *)
+(* (`Trigger.last_run`), and an external cursor edit (`t2`).               *)
 (*                                                                         *)
 (* Actors and their real atomic steps from the code:                       *)
 (*                                                                         *)
@@ -15,11 +15,13 @@ EXTENDS Naturals, FiniteSets, LeanDecision_Triggers_ScheduleOccurrence
 (*     calling `load_trigger_next_run_at_batch` (when `FenceBeforeLoad` is *)
 (*     TRUE), or unconditionally loads `Trigger.next_run_at` first (when   *)
 (*     FALSE, the pre-fix code).                                           *)
-(*   - `TickCheckAndEmit`: locks `retry_state`, checks `pending_advances`, *)
-(*     and emits `FireIntent` when due and not pending.                    *)
+(*   - `TickCheckAndEmit`: checks `pending_advances` (needed only when     *)
+(*     `FenceBeforeLoad` is FALSE) and emits `FireIntent` when due.        *)
 (*   - `BatchWake`: `should_wake_on_batch` reads `Trigger.next_run_at` on  *)
 (*     a `Trigger` change event and decides via `batchWakeAction` (when    *)
 (*     `FenceBatchWake` is TRUE) or raw `observed # cached` (when FALSE).  *)
+(*   - `AdvanceWake`: `advance_wake.notified()` wakes a sleeping loop when *)
+(*     a completed advance finds `cached_next_run_at` diverged from `t1`.  *)
 (*   - `TimerWake`: `wake_deadline` / `tick_every` wakes a sleeping loop.  *)
 (*                                                                         *)
 (* TriggerEngine (`triggers/engine/{mod,command}.rs`):                     *)
@@ -31,16 +33,20 @@ EXTENDS Naturals, FiniteSets, LeanDecision_Triggers_ScheduleOccurrence
 (*     `RuntimeWriter` with `last_status = "duplicate"` and no fire count  *)
 (*     delta.                                                              *)
 (*                                                                         *)
-(* RuntimeWriter (`schedule_source.rs:750-779`):                           *)
+(* RuntimeWriter (`on_result` spawned task in `schedule_source.rs`):       *)
 (*   - `WriterCommit`: commits `update_trigger_runtime_fields`             *)
 (*     (`next_run_at = t1`, `last_status`, optional `fire_count += 1`).    *)
-(*   - `WriterClearPending`: removes its own generation from               *)
-(*     `pending_advances`.                                                 *)
+(*   - `WriterClearPending`: removes `pending_advances` and notifies       *)
+(*     `advance_wake` when `cached_next_run_at` diverged from `t1`.        *)
 (*                                                                         *)
-(* CommandRunner (`command.rs:337-401`):                                   *)
+(* CommandRunner (`run_command` in `command.rs`):                          *)
 (*   - `CommandWriteRunning` / `CommandWriteFinished`: writes              *)
 (*     `Trigger.last_run` without touching `next_run_at`, `last_status`,   *)
 (*     or `fire_count`, queuing a `Trigger` change batch.                  *)
+(*                                                                         *)
+(* Operator (`ExternalEdit`):                                              *)
+(*   - Writes a new `Trigger.next_run_at` (`t2`) after `t1` commits,       *)
+(*     exercising `BatchWakeAction::RecordCacheOnly` and `advance_wake`.   *)
 (*                                                                         *)
 (* Safeguards judged here:                                                 *)
 (*   - `FenceBeforeLoad`: check `pending_advances` before                  *)
@@ -52,14 +58,20 @@ EXTENDS Naturals, FiniteSets, LeanDecision_Triggers_ScheduleOccurrence
 (*   - `FenceBatchWake`: `should_wake_on_batch` ignores the pre-advance    *)
 (*     cursor `t0` while an advance is in flight instead of clobbering     *)
 (*     `cached_next_run_at` back to `t0` and spuriously waking the loop.   *)
+(*   - `UseAdvanceWake`: clearing a pending advance notifies `advance_wake`*)
+(*     when `cached_next_run_at` diverged (from an external edit during    *)
+(*     the advance) so the deferred trigger is re-polled without waiting   *)
+(*     for the fallback timer.                                             *)
 (***************************************************************************)
 
 CONSTANTS
   FenceBeforeLoad,
-  FenceBatchWake
+  FenceBatchWake,
+  UseAdvanceWake
 
 ASSUME /\ FenceBeforeLoad \in BOOLEAN
        /\ FenceBatchWake \in BOOLEAN
+       /\ UseAdvanceWake \in BOOLEAN
 
 Writers == {1, 2}
 
@@ -69,33 +81,37 @@ VARIABLES
   fireCount,
   lastRun,
   changeQueued,
+  advanceWake,
+  externalEdited,
+  externalObserved,
   admitted,
   srcPc,
   sampledCursor,
   cachedCursor,
   pendingAdvance,
-  pendingGen,
   pendingOcc,
   writers,
   nextWriter,
   cmdPc
 
-vars == <<cursor, lastStatus, fireCount, lastRun, changeQueued, admitted,
-          srcPc, sampledCursor, cachedCursor, pendingAdvance, pendingGen,
-          pendingOcc, writers, nextWriter, cmdPc>>
+vars == <<cursor, lastStatus, fireCount, lastRun, changeQueued, advanceWake,
+          externalEdited, externalObserved, admitted, srcPc, sampledCursor,
+          cachedCursor, pendingAdvance, pendingOcc, writers, nextWriter, cmdPc>>
 
 TypeOK ==
-  /\ cursor \in {"t0", "t1"}
+  /\ cursor \in {"t0", "t1", "t2"}
   /\ lastStatus \in {"none", "fired", "duplicate"}
   /\ fireCount \in 0..2
   /\ lastRun \in {"none", "running", "finished"}
   /\ changeQueued \in BOOLEAN
+  /\ advanceWake \in BOOLEAN
+  /\ externalEdited \in BOOLEAN
+  /\ externalObserved \in BOOLEAN
   /\ admitted \subseteq {"t0", "t1"}
   /\ srcPc \in {"idle", "loaded", "dispatched", "sleeping"}
-  /\ sampledCursor \in {"none", "t0", "t1"}
-  /\ cachedCursor \in {"none", "t0", "t1"}
+  /\ sampledCursor \in {"none", "t0", "t1", "t2"}
+  /\ cachedCursor \in {"none", "t0", "t1", "t2"}
   /\ pendingAdvance \in BOOLEAN
-  /\ pendingGen \in 0..2
   /\ pendingOcc \in {"none", "t0"}
   /\ writers \in [Writers -> [phase : {"unused", "pending", "committed", "done"},
                               kind : {"none", "fired", "duplicate"}]]
@@ -108,12 +124,14 @@ Init ==
   /\ fireCount = 0
   /\ lastRun = "none"
   /\ changeQueued = FALSE
+  /\ advanceWake = FALSE
+  /\ externalEdited = FALSE
+  /\ externalObserved = FALSE
   /\ admitted = {}
   /\ srcPc = "idle"
   /\ sampledCursor = "none"
   /\ cachedCursor = "none"
   /\ pendingAdvance = FALSE
-  /\ pendingGen = 0
   /\ pendingOcc = "none"
   /\ writers = [w \in Writers |-> [phase |-> "unused", kind |-> "none"]]
   /\ nextWriter = 1
@@ -124,14 +142,14 @@ TickLoad ==
   /\ IF FenceBeforeLoad /\ cursorPollAction(pendingAdvance) = "defer_until_advance"
        THEN /\ srcPc' = "sleeping"
             /\ sampledCursor' = "none"
-            /\ UNCHANGED cachedCursor
+            /\ UNCHANGED <<cachedCursor, externalObserved>>
        ELSE /\ srcPc' = "loaded"
             /\ sampledCursor' = cursor
-            /\ cachedCursor' = IF FenceBeforeLoad /\ pendingAdvance
-                                 THEN cachedCursor
-                                 ELSE cursor
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, admitted,
-                 pendingAdvance, pendingGen, pendingOcc, writers, nextWriter, cmdPc>>
+            /\ cachedCursor' = cursor
+            /\ externalObserved' = (externalObserved \/ cursor = "t2")
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, advanceWake,
+                 externalEdited, admitted, pendingAdvance, pendingOcc, writers,
+                 nextWriter, cmdPc>>
 
 TickCheckAndEmit ==
   /\ srcPc = "loaded"
@@ -140,9 +158,9 @@ TickCheckAndEmit ==
             /\ sampledCursor' = "none"
        ELSE /\ srcPc' = "dispatched"
             /\ UNCHANGED sampledCursor
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, admitted,
-                 cachedCursor, pendingAdvance, pendingGen, pendingOcc, writers,
-                 nextWriter, cmdPc>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, advanceWake,
+                 externalEdited, externalObserved, admitted, cachedCursor,
+                 pendingAdvance, pendingOcc, writers, nextWriter, cmdPc>>
 
 Dispatch ==
   /\ srcPc = "dispatched"
@@ -152,14 +170,14 @@ Dispatch ==
      IN /\ admitted' = IF isDup THEN admitted ELSE admitted \cup {sampledCursor}
         /\ cmdPc' = IF isDup THEN cmdPc ELSE "spawned"
         /\ pendingAdvance' = TRUE
-        /\ pendingGen' = nextWriter
         /\ pendingOcc' = sampledCursor
         /\ cachedCursor' = "t1"
         /\ writers' = [writers EXCEPT ![nextWriter] = [phase |-> "pending", kind |-> kind]]
         /\ nextWriter' = nextWriter + 1
         /\ srcPc' = "idle"
         /\ sampledCursor' = "none"
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, advanceWake,
+                 externalEdited, externalObserved>>
 
 WriterCommit(w) ==
   /\ writers[w].phase = "pending"
@@ -168,51 +186,56 @@ WriterCommit(w) ==
   /\ fireCount' = IF writers[w].kind = "fired" THEN fireCount + 1 ELSE fireCount
   /\ changeQueued' = TRUE
   /\ writers' = [writers EXCEPT ![w].phase = "committed"]
-  /\ UNCHANGED <<lastRun, admitted, srcPc, sampledCursor, cachedCursor,
-                 pendingAdvance, pendingGen, pendingOcc, nextWriter, cmdPc>>
+  /\ UNCHANGED <<lastRun, advanceWake, externalEdited, externalObserved, admitted,
+                 srcPc, sampledCursor, cachedCursor, pendingAdvance, pendingOcc,
+                 nextWriter, cmdPc>>
 
 WriterClearPending(w) ==
   /\ writers[w].phase = "committed"
   /\ writers' = [writers EXCEPT ![w].phase = "done"]
-  /\ IF pendingGen = w
-       THEN /\ pendingAdvance' = FALSE
-            /\ pendingGen' = 0
-            /\ pendingOcc' = "none"
-       ELSE UNCHANGED <<pendingAdvance, pendingGen, pendingOcc>>
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, admitted,
-                 srcPc, sampledCursor, cachedCursor, nextWriter, cmdPc>>
+  /\ pendingAdvance' = FALSE
+  /\ pendingOcc' = "none"
+  /\ advanceWake' = (advanceWake \/ (UseAdvanceWake /\ cachedCursor # "t1"))
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued,
+                 externalEdited, externalObserved, admitted, srcPc, sampledCursor,
+                 cachedCursor, nextWriter, cmdPc>>
 
 CommandWriteRunning ==
   /\ cmdPc = "spawned"
   /\ lastRun' = "running"
   /\ changeQueued' = TRUE
   /\ cmdPc' = "running"
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, admitted, srcPc, sampledCursor,
-                 cachedCursor, pendingAdvance, pendingGen, pendingOcc, writers,
-                 nextWriter>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, advanceWake, externalEdited,
+                 externalObserved, admitted, srcPc, sampledCursor, cachedCursor,
+                 pendingAdvance, pendingOcc, writers, nextWriter>>
 
 CommandWriteFinished ==
   /\ cmdPc = "running"
   /\ lastRun' = "finished"
   /\ changeQueued' = TRUE
   /\ cmdPc' = "finished"
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, admitted, srcPc, sampledCursor,
-                 cachedCursor, pendingAdvance, pendingGen, pendingOcc, writers,
-                 nextWriter>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, advanceWake, externalEdited,
+                 externalObserved, admitted, srcPc, sampledCursor, cachedCursor,
+                 pendingAdvance, pendingOcc, writers, nextWriter>>
 
-BatchRelation ==
-  IF cursor = cachedCursor
-    THEN "matches_cached"
-    ELSE IF pendingAdvance /\ cursor = pendingOcc
-           THEN "matches_pending_occurrence"
-           ELSE "changed"
+ExternalEdit ==
+  /\ ~externalEdited
+  /\ cursor = "t1"
+  /\ cursor' = "t2"
+  /\ externalEdited' = TRUE
+  /\ changeQueued' = TRUE
+  /\ UNCHANGED <<lastStatus, fireCount, lastRun, advanceWake, externalObserved,
+                 admitted, srcPc, sampledCursor, cachedCursor, pendingAdvance,
+                 pendingOcc, writers, nextWriter, cmdPc>>
 
 BatchWake ==
   /\ srcPc = "sleeping"
   /\ changeQueued
   /\ changeQueued' = FALSE
   /\ IF FenceBatchWake
-       THEN LET act == batchWakeAction(pendingAdvance, BatchRelation)
+       THEN LET matchesCached == cursor = cachedCursor
+                matchesPendingOcc == pendingAdvance /\ cursor = pendingOcc
+                act == batchWakeAction(pendingAdvance, matchesCached, matchesPendingOcc)
             IN CASE act = "ignore" ->
                       UNCHANGED <<cachedCursor, srcPc>>
                  [] act = "record_cache_only" ->
@@ -225,16 +248,27 @@ BatchWake ==
               THEN UNCHANGED <<cachedCursor, srcPc>>
               ELSE /\ cachedCursor' = cursor
                    /\ srcPc' = "idle"
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, admitted, sampledCursor,
-                 pendingAdvance, pendingGen, pendingOcc, writers, nextWriter, cmdPc>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, advanceWake,
+                 externalEdited, externalObserved, admitted, sampledCursor,
+                 pendingAdvance, pendingOcc, writers, nextWriter, cmdPc>>
+
+AdvanceWake ==
+  /\ srcPc = "sleeping"
+  /\ advanceWake
+  /\ advanceWake' = FALSE
+  /\ srcPc' = "idle"
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued,
+                 externalEdited, externalObserved, admitted, sampledCursor,
+                 cachedCursor, pendingAdvance, pendingOcc, writers, nextWriter,
+                 cmdPc>>
 
 TimerWake ==
   /\ srcPc = "sleeping"
-  /\ ~changeQueued
   /\ srcPc' = "idle"
-  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, admitted,
-                 sampledCursor, cachedCursor, pendingAdvance, pendingGen,
-                 pendingOcc, writers, nextWriter, cmdPc>>
+  /\ UNCHANGED <<cursor, lastStatus, fireCount, lastRun, changeQueued, advanceWake,
+                 externalEdited, externalObserved, admitted, sampledCursor,
+                 cachedCursor, pendingAdvance, pendingOcc, writers, nextWriter,
+                 cmdPc>>
 
 Next ==
   \/ TickLoad
@@ -243,7 +277,9 @@ Next ==
   \/ \E w \in Writers : WriterCommit(w) \/ WriterClearPending(w)
   \/ CommandWriteRunning
   \/ CommandWriteFinished
+  \/ ExternalEdit
   \/ BatchWake
+  \/ AdvanceWake
   \/ TimerWake
 
 Spec ==
@@ -255,25 +291,28 @@ Spec ==
   /\ \A w \in Writers : WF_vars(WriterCommit(w)) /\ WF_vars(WriterClearPending(w))
   /\ WF_vars(CommandWriteRunning)
   /\ WF_vars(CommandWriteFinished)
+  /\ WF_vars(BatchWake)
+  /\ WF_vars(AdvanceWake)
 
 \* Once a fire is counted, its status is not clobbered by a spurious duplicate.
 FiredStatusPreserved ==
   fireCount = 1 => lastStatus = "fired"
 
-\* The e2e observer condition in `a_schedule_fires_a_command_task_with_no_agent_request_e2e`.
-ObserverSeesFired ==
-  (lastRun = "finished" /\ fireCount = 1) => lastStatus = "fired"
-
 \* No healthy single-occurrence fire produces a duplicate status write.
 NoSpuriousDuplicate ==
   lastStatus # "duplicate"
 
-\* While an advance to t1 is in flight, no batch or poll clobbers the cache back to t0.
+\* While an advance from t0 is in flight, no batch or poll clobbers the cache back to t0.
 CacheNeverClobberedByPendingOccurrence ==
-  pendingAdvance => cachedCursor = "t1"
+  pendingAdvance => cachedCursor # "t0"
 
 \* Progress: the command finishes, fire_count reaches 1, cursor advances, and status stays fired.
 EventuallySettled ==
-  <>(lastRun = "finished" /\ fireCount = 1 /\ lastStatus = "fired" /\ cursor = "t1")
+  <>(lastRun = "finished" /\ fireCount = 1 /\ lastStatus = "fired" /\ cursor \in {"t1", "t2"})
+
+\* Progress: an external cursor edit (even while an advance is in flight) is eventually re-polled
+\* without relying on the fallback timer.
+ExternalEditObserved ==
+  externalEdited ~> externalObserved
 
 ====

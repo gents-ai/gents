@@ -4,15 +4,17 @@ EXTENDS TLC
 
 \* Lean `Triggers.ScheduleOccurrence.batchWakeAction`.
 batchWakeAction_table ==
-  (((<<FALSE, "matches_cached">> :> "ignore"
-     @@ <<FALSE, "matches_pending_occurrence">> :> "record_and_wake")
-    @@ <<FALSE, "changed">> :> "record_and_wake")
-   @@ ((<<TRUE, "matches_cached">> :> "ignore"
-        @@ <<TRUE, "matches_pending_occurrence">> :> "ignore")
-       @@ <<TRUE, "changed">> :> "record_cache_only"))
+  (((<<FALSE, FALSE, FALSE>> :> "record_and_wake"
+     @@ <<FALSE, FALSE, TRUE>> :> "record_and_wake")
+    @@ (<<FALSE, TRUE, FALSE>> :> "ignore"
+        @@ <<FALSE, TRUE, TRUE>> :> "ignore"))
+   @@ ((<<TRUE, FALSE, FALSE>> :> "record_cache_only"
+        @@ <<TRUE, FALSE, TRUE>> :> "ignore")
+       @@ (<<TRUE, TRUE, FALSE>> :> "ignore"
+           @@ <<TRUE, TRUE, TRUE>> :> "ignore")))
 
-batchWakeAction(has_pending_advance, relation) ==
-  batchWakeAction_table[<<has_pending_advance, relation>>]
+batchWakeAction(has_pending_advance, matches_cached, matches_pending_occurrence) ==
+  batchWakeAction_table[<<has_pending_advance, matches_cached, matches_pending_occurrence>>]
 
 \* Lean `Triggers.ScheduleOccurrence.cursorPollAction`.
 cursorPollAction_table ==

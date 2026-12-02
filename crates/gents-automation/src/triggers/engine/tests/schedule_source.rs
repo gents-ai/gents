@@ -1702,6 +1702,10 @@ fn schedule_batch_wake_action_matches_lean_model() {
     use crate::triggers::engine::schedule_source::batch_wake_action;
 
     gents_lean_vocab::families::triggers_schedule_occurrence_batch_wake_action::replay(|input| {
-        batch_wake_action(input.has_pending_advance, input.relation)
+        batch_wake_action(
+            input.has_pending_advance,
+            input.matches_cached,
+            input.matches_pending_occurrence,
+        )
     });
 }
