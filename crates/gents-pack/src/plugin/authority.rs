@@ -21,15 +21,9 @@ pub fn resolved_manifold(
     plugin: &PackPlugin,
     variables: &BTreeMap<String, String>,
 ) -> Result<Manifold> {
-    resolved_manifold_with_lookup(plugin, &|name| variables.get(name).cloned())
-}
-
-pub fn resolved_manifold_with_lookup(
-    plugin: &PackPlugin,
-    lookup: &dyn Fn(&str) -> Option<String>,
-) -> Result<Manifold> {
     let mut declared = declared_manifold(plugin)?;
-    declared.net = super::http_calls::resolve_net_access(&declared.net, lookup)?;
+    declared.net =
+        super::http_calls::resolve_net_access(&declared.net, &|name| variables.get(name).cloned())?;
     Ok(declared)
 }
 
@@ -121,6 +115,30 @@ pub fn inspect_plugin_variables(
     Ok(uses)
 }
 
+pub fn ensure_service_argv_reads_only_port_variables(
+    plugin_name: &str,
+    service: &PluginService,
+    net: &NetAccess,
+) -> Result<()> {
+    let net_port_vars: std::collections::BTreeSet<String> =
+        super::http_calls::net_port_variables(net)
+            .into_iter()
+            .map(|(_, var)| var.name)
+            .collect();
+    for arg in service.argv.iter().skip(1) {
+        for name in crate::pack::interpolate::referenced_variables(arg) {
+            crate::operations::pack::validate_variable_name(&name).with_context(|| {
+                format!("plugin {plugin_name:?} service argv has invalid install variable")
+            })?;
+            anyhow::ensure!(
+                net_port_vars.contains(&name),
+                "plugin {plugin_name:?} service argv references install variable {name:?}, which is not a declared OutboundHttp port variable",
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn resolve_plugin_variables(
     plugin: &PackPlugin,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -130,21 +148,8 @@ pub fn resolve_plugin_variables(
         return Ok(BTreeMap::new());
     }
     let declared = declared_manifold(plugin)?;
-    let net_port_vars: std::collections::BTreeSet<String> =
-        super::http_calls::net_port_variables(&declared.net)
-            .into_iter()
-            .map(|(_, var)| var.name)
-            .collect();
     if let Some(service) = &plugin.service {
-        for arg in service.argv.iter().skip(1) {
-            for name in crate::pack::interpolate::referenced_variables(arg) {
-                anyhow::ensure!(
-                    net_port_vars.contains(&name),
-                    "plugin {:?} service argv references install variable {name:?}, which is not a declared OutboundHttp port variable",
-                    plugin.name
-                );
-            }
-        }
+        ensure_service_argv_reads_only_port_variables(&plugin.name, service, &declared.net)?;
     }
     let mut looked_up: BTreeMap<String, Option<String>> = BTreeMap::new();
     for name in &names {
@@ -205,55 +210,18 @@ pub fn resolve_service_argv_with_paths(
     resolved.push(replace_paths(&service.argv[0]));
     let mut missing = Vec::new();
     for arg in service.argv.iter().skip(1) {
-        let value = substitute_service_arg(arg, variables, &replace_paths, &mut missing);
-        anyhow::ensure!(
-            !value.contains('\0'),
-            "resolved plugin service argument contains a NUL byte"
-        );
-        resolved.push(value);
-    }
-    if !missing.is_empty() {
-        return Err(crate::pack::interpolate::UnsetVariables { names: missing }.into());
-    }
-    Ok(resolved)
-}
-
-fn substitute_service_arg(
-    input: &str,
-    variables: &BTreeMap<String, String>,
-    replace_paths: &dyn Fn(&str) -> String,
-    missing: &mut Vec<String>,
-) -> String {
-    let mut out = String::with_capacity(input.len());
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'$' {
-            let start = i;
-            while i < bytes.len() && bytes[i] != b'$' {
-                i += 1;
+        match crate::pack::interpolate::interpolate_segments_with(
+            arg,
+            &|name| variables.get(name).cloned(),
+            &replace_paths,
+        ) {
+            Ok(value) => {
+                anyhow::ensure!(
+                    !value.contains('\0'),
+                    "resolved plugin service argument contains a NUL byte"
+                );
+                resolved.push(value);
             }
-            out.push_str(&replace_paths(&input[start..i]));
-            continue;
-        }
-        if bytes.get(i + 1) == Some(&b'$') {
-            out.push('$');
-            i += 2;
-            continue;
-        }
-        if bytes.get(i + 1) != Some(&b'{') {
-            out.push('$');
-            i += 1;
-            continue;
-        }
-        let Some(close) = input[i + 2..].find('}').map(|offset| i + 2 + offset) else {
-            out.push_str(&replace_paths(&input[i..]));
-            break;
-        };
-        match crate::pack::interpolate::interpolate_with(&input[i..=close], &|name| {
-            variables.get(name).cloned()
-        }) {
-            Ok(value) => out.push_str(&value),
             Err(names) => {
                 for name in names {
                     if !missing.iter().any(|seen| seen == &name) {
@@ -262,9 +230,11 @@ fn substitute_service_arg(
                 }
             }
         }
-        i = close + 1;
     }
-    out
+    if !missing.is_empty() {
+        return Err(crate::pack::interpolate::UnsetVariables { names: missing }.into());
+    }
+    Ok(resolved)
 }
 
 /// This is declared scope; effective access is still decided by the installed grant.

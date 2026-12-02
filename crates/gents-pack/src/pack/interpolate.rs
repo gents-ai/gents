@@ -138,6 +138,16 @@ pub fn interpolate_with(
     input: &str,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, Vec<String>> {
+    interpolate_segments_with(input, lookup, &str::to_owned)
+}
+
+/// Substitutes `${NAME}` / `${NAME:-default}` via `lookup` while transforming
+/// literal segments outside `${...}` via `literal`, avoiding double expansion.
+pub fn interpolate_segments_with(
+    input: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    literal: &dyn Fn(&str) -> String,
+) -> Result<String, Vec<String>> {
     let mut out = String::with_capacity(input.len());
     let mut missing: Vec<String> = Vec::new();
     let bytes = input.as_bytes();
@@ -149,7 +159,7 @@ pub fn interpolate_with(
             while i < bytes.len() && bytes[i] != b'$' {
                 i += 1;
             }
-            out.push_str(&input[start..i]);
+            out.push_str(&literal(&input[start..i]));
             continue;
         }
 
@@ -166,7 +176,7 @@ pub fn interpolate_with(
         }
 
         let Some(close) = input[i + 2..].find('}').map(|offset| i + 2 + offset) else {
-            out.push_str(&input[i..]);
+            out.push_str(&literal(&input[i..]));
             break;
         };
 

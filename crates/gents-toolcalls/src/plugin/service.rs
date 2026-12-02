@@ -97,7 +97,10 @@ impl Services {
             })
             .map(|(key, _)| key.clone())
             .collect();
-        if services.contains_key(&key) {
+        if services
+            .get(&key)
+            .is_some_and(|service| service.pack_digest == digest)
+        {
             for old_key in obsolete {
                 if let Some(mut previous) = services.remove(&old_key) {
                     previous.terminate().await;
@@ -773,7 +776,7 @@ wait"#
                 "argv": [
                     "/bin/sh",
                     "-c",
-                    "printf '{\"endpoint\":\"http://127.0.0.1:%s\",\"pid\":%s}\\n' \"$1\" $$; exec sleep 60",
+                    "printf '{\"endpoint\":\"http://127.0.0.1:%s\",\"pid\":%s}\\n' \"$1\" $$$$; exec sleep 60",
                     "--",
                     "${GENTS_BROWSER_WORKER_PORT:-18765}"
                 ],
@@ -884,5 +887,110 @@ wait"#
         assert_ne!(custom_pid, default_pid);
         assert_ne!(unsafe { libc::kill(default_pid, 0) }, 0);
         assert_eq!(services.0.lock().await.len(), 8);
+    }
+
+    #[tokio::test]
+    async fn pack_upgrade_with_unchanged_service_specification_replaces_running_service() {
+        let home = tempfile::tempdir().unwrap();
+        let declaration = serde_json::json!({
+            "name": "browser_exec",
+            "description": "test",
+            "artifact": "plugins/plugin.afb",
+            "language": "rust",
+            "input_schema": {"type": "object"},
+            "manifold": {
+                "fs": "None",
+                "net": {"OutboundHttp": ["http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"]},
+                "env": "None",
+                "crypto": false,
+                "child_process": true
+            },
+            "service": {
+                "argv": [
+                    "/bin/sh",
+                    "-c",
+                    "printf '{\"endpoint\":\"http://127.0.0.1:%s\",\"pid\":%s}\\n' \"$1\" $$$$; exec sleep 60",
+                    "--",
+                    "${GENTS_BROWSER_WORKER_PORT:-18765}"
+                ],
+                "startup_timeout_secs": 2
+            }
+        });
+        let import_version = |version: &str| {
+            let source = tempfile::tempdir().unwrap();
+            std::fs::create_dir(source.path().join("plugins")).unwrap();
+            std::fs::write(source.path().join("README.md"), format!("# v{version}")).unwrap();
+            std::fs::write(
+                source.path().join("plugins/plugin.afb"),
+                gents_pack::plugin::test_fixtures::build_plugin_afb(
+                    gents_pack::plugin::test_fixtures::ECHO_WAT,
+                ),
+            )
+            .unwrap();
+            let manifest = serde_json::json!({
+                "manifest_version": 1,
+                "namespace": "test",
+                "name": "web",
+                "version": version,
+                "description": "test",
+                "authors": ["test"],
+                "tags": [],
+                "kind": "plugins",
+                "assets": ["README.md", "plugins/plugin.afb"],
+                "plugins": [declaration]
+            });
+            std::fs::write(
+                source.path().join("manifest.json"),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+            let (bytes, _) = gents_pack::pack::archive::pack_dir(source.path()).unwrap();
+            let stored = gents_pack::pack::store::PackStore::new(home.path())
+                .import(bytes.as_slice(), None)
+                .unwrap();
+            let mut record: InstalledPlugin = serde_json::from_value(serde_json::json!({
+                "namespace": "test",
+                "name": "browser_exec",
+                "version": version,
+                "digest": "sha256:test",
+                "language": "rust",
+                "owner_pack_coordinate": "test/web",
+                "owner_pack_digest": stored.header.digest,
+                "declaration": declaration,
+            }))
+            .unwrap();
+            record.granted = Some(
+                gents_pack::plugin::authority::resolved_manifold(
+                    &record.declaration,
+                    &record.install_variables,
+                )
+                .unwrap(),
+            );
+            (stored.header.digest, record)
+        };
+
+        let (digest_v1, record_v1) = import_version("1.0.0");
+        let (digest_v2, record_v2) = import_version("2.0.0");
+        assert_ne!(digest_v1, digest_v2);
+
+        let services = Services::default();
+        let mut input = serde_json::json!({});
+        services
+            .prepare(home.path(), &record_v1, &mut input)
+            .await
+            .unwrap();
+        let v1_pid = input["service"]["pid"].as_i64().unwrap() as i32;
+
+        let mut input = serde_json::json!({});
+        services
+            .prepare(home.path(), &record_v2, &mut input)
+            .await
+            .unwrap();
+        let v2_pid = input["service"]["pid"].as_i64().unwrap() as i32;
+        assert_ne!(v2_pid, v1_pid);
+        assert_ne!(unsafe { libc::kill(v1_pid, 0) }, 0);
+        let entries = services.0.lock().await;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries.values().next().unwrap().pack_digest, digest_v2);
     }
 }
