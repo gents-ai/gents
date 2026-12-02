@@ -18,7 +18,7 @@ pub(crate) enum PreflightError {
         service: &'static str,
         account: String,
         #[source]
-        source: StoreKeyUnavailable,
+        source: Box<StoreKeyUnavailable>,
     },
     #[error(transparent)]
     StoreKeyRead(#[from] Box<StoreKeyError>),
@@ -70,7 +70,7 @@ pub(crate) fn check_store_key_with(
             home: home.to_owned(),
             service: MACOS_KEYCHAIN_SERVICE,
             account: keychain_label.clone(),
-            source,
+            source: Box::new(source),
         },
         other => PreflightError::StoreKeyRead(Box::new(other)),
     })

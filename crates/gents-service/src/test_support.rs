@@ -266,7 +266,7 @@ mod unit {
     {
         move |_, _, data| match readable {
             true => StoreKey::from_host(&[7; 32]),
-            false => Err(StoreKeyUnavailable {
+            false => Err(StoreKeyUnavailable::Refused {
                 data_path: data.into(),
                 code: -25293,
             }

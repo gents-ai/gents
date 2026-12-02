@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn unavailable_store_keys_classify_through_their_owner() {
         use crate::local::store_key::{store_key_unavailable, StoreKeyError, StoreKeyUnavailable};
-        let unavailable = || StoreKeyUnavailable {
+        let unavailable = || StoreKeyUnavailable::Refused {
             data_path: "/data".into(),
             code: -25293,
         };
@@ -339,10 +339,7 @@ mod tests {
             StoreKeyError::from(unavailable()).into(),
         ] {
             let error = error.context("opening");
-            assert_eq!(
-                store_key_unavailable(error.as_ref()).map(|key| key.code),
-                Some(-25293)
-            );
+            assert_eq!(store_key_unavailable(error.as_ref()), Some(&unavailable()));
         }
         let other: anyhow::Error = StoreKeyError::KeychainUnsupported.into();
         assert!(store_key_unavailable(other.as_ref()).is_none());

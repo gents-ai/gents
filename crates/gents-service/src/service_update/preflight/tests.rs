@@ -45,7 +45,7 @@ fn write_fixture(home: &Path, encryption: StoreEncryption) {
 }
 
 fn denied(data: &Path) -> StoreKeyError {
-    StoreKeyUnavailable {
+    StoreKeyUnavailable::Refused {
         data_path: data.into(),
         code: -25293,
     }
