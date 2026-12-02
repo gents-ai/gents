@@ -376,6 +376,7 @@ def contained_row(entry, view):
         "tool_calls": live.get("tool_calls"), "model_turns": live.get("model_turns"),
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
+        "failed_tool_calls": live.get("failed_tool_calls"),
     }
 
 
@@ -525,16 +526,22 @@ def run_suites(args, out, home, work, result):
     suite_rows = []
     for suite_id in selected:
         members = [row for row in rows if row["suite"] == suite_id]
-        graded = [row for row in members if row["class"] in ("pass", "fail")]
+        graded = [row for row in members if row["state"] == "done" and row["class"] in ("pass", "fail")]
         passes = sum(row["class"] == "pass" for row in graded)
         suite_rows.append({"suite": suite_id, "trials": len(members), "finished": len(graded), "passes": passes,
                            "pass_rate": round(passes / len(graded), 4) if graded else None,
                            "pass_rate_95": wilson(passes, len(graded))})
-    unfinished = [row for row in rows if row["state"] != "done"]
+    unfinished = len(rows) - sum(row["finished"] for row in suite_rows)
+    missing = [row["suite"] for row in suite_rows if not row["trials"]]
+    failures = []
+    if unfinished:
+        failures.append(f"{unfinished} of {len(rows)} trials did not finish with a grade")
+    if missing:
+        failures.append(f"suites reported no trials: {', '.join(missing)}")
     result.update(suites=suite_rows, cases=contained_cases(rows, args), trials_detail=rows,
-                  outcome="fail" if unfinished else "pass",
-                  reason=(f"{len(unfinished)} of {len(rows)} trials did not finish with a grade" if unfinished else
-                          f"every trial finished with a grade; {sum(r['passes'] for r in suite_rows)} of {len(rows)} passed"))
+                  outcome="fail" if failures else "pass",
+                  reason="; ".join(failures) if failures else
+                  f"every trial finished with a grade; {sum(r['passes'] for r in suite_rows)} of {len(rows)} passed")
 
 
 def run_full_ladder(args, out, home, work, result):
@@ -721,10 +728,13 @@ def render_summary(result):
                          f"{case['input_tokens_per_pass']} / {case['output_tokens_per_pass']} | {case['tool_calls_per_pass']} |")
     contained = result.get("trials_detail") or []
     if contained:
-        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out |", "|---|---|---|---|---|"]
+        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out | Failed tool calls |",
+                  "|---|---|---|---|---|---|"]
         for row in contained:
+            failed_calls = row.get("failed_tool_calls")
             lines.append(f"| {row['suite']} / {row['case_id']} | {row['trial_index']} | {row['state']} ({row['attempts']} attempt(s)) | "
-                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} |")
+                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} | "
+                         f"{failed_calls if failed_calls is not None else '-'} |")
         for row in contained:
             if row["failed_verdicts"]:
                 lines += ["", f"{row['suite']} / {row['case_id']} trial {row['trial_index']} missed:"] + \

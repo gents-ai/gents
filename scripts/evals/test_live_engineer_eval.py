@@ -119,6 +119,8 @@ if command == "start":
             plan.append([options["--suite"][0], case["case_id"], case["split"], index, cls])
     else:
         for suite in options["--suite"]:
+            if suite == env.get("OMIT_SUITE"):
+                continue
             plan.append([suite, "case-a", "train", 0, classes.get(suite, "pass")])
     with open(env["RECORD"], "a") as stream:
         stream.write(json.dumps(record) + "\n")
@@ -311,6 +313,26 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
 
+    def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
+        from live_engineer_eval import contained_row, render_summary
+
+        entry = {"suite": "example", "case_id": "sample", "trial_index": 1, "state": "done",
+                 "attempts": 1, "class": "fail", "score_bp": 0}
+        view = {"report": {"cells": [{"slots": [{"case_id": "sample", "latest": {"trial_id": "trial"}}]}]},
+                "trials": {"trial": {"live": {}}}}
+        result = {"scope": "suites", "outcome": "fail", "reason": "grader failure",
+                  "subject": "shipped Engineer", "trials": 1}
+        for live, expected, cell in [({}, None, "-"), ({"failed_tool_calls": 0}, 0, "0"),
+                                     ({"failed_tool_calls": 2}, 2, "2")]:
+            with self.subTest(live=live):
+                view["trials"]["trial"]["live"] = live
+                row = contained_row(entry, view)
+                self.assertEqual(row["failed_tool_calls"], expected)
+                summary = render_summary(dict(result, trials_detail=[row]))
+                self.assertIn("Failed tool calls |", summary)
+                trial_line = next(line for line in summary.splitlines() if line.startswith("| example / sample"))
+                self.assertTrue(trial_line.endswith(f"| {cell} |"), trial_line)
+
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -392,6 +414,21 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["cases"]["hygiene-smoke/case-a"]["verdict"], "fail")
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
+
+    def test_suites_reject_a_finished_trial_without_a_grade(self):
+        result = self.contained("suites", "--trials", "1",
+                                SUITE_CLASSES=json.dumps({"engineer-goals": "unknown"}))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("trials did not finish with a grade", verdict["reason"])
+
+    def test_suites_reject_a_selected_suite_without_any_trials(self):
+        result = self.contained("suites", "--trials", "1", OMIT_SUITE="engineer-goals")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("suites reported no trials: engineer-goals", verdict["reason"])
 
     def test_suites_stopped_at_the_deadline_fail_with_what_did_not_finish(self):
         result = self.contained("suites", "--trials", "1", "--eval-timeout", "1", HANG="1",
