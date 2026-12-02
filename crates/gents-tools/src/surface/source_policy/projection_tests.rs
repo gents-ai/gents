@@ -632,6 +632,15 @@ async fn user_signed_configuration_cannot_grant_schema_to_foreign_identity() -> 
         legacy_installed,
         "no modeled creator held patch-collection through the legacy source"
     );
+    // Keyed Agent writes scope to the written Agent; full reconciliation sweeps
+    // out-of-band legacy sources under the node's tool source prefix.
+    let txn = node.database().new_txn(false).await?;
+    let view = txn.datastore()?.with_projection_context(
+        &defra_core::RequestContext::default().with_identity(Some(runtime.did().to_owned())),
+    );
+    view.project_host_source_change().await?;
+    drop(view);
+    txn.commit().await?;
     assert!(
         node.nac_manager()
             .check_permission(&user_did, NodePermission::CollectionPatch)
@@ -2927,6 +2936,464 @@ async fn projection_zanzibar_reads_stay_constant_on_node_and_linear_total() -> a
             .check_permission(&agent_dids[1], NodePermission::DocumentDelete)
             .await?
     );
+
+    node.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn keyed_projection_matches_full_reconcile_and_skips_untouched_agents() -> anyhow::Result<()>
+{
+    let (_directory, runtime, node, projector) = projection_node_with_projector().await?;
+    let owner = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(runtime.did())?,
+    );
+    let node_value = escape_graphql_string(runtime.did());
+    let digest = format!("sha256:{}", "d".repeat(64));
+    let plugin = gents_store::local::ProjectedPlugin {
+        coordinate: "team/worker".into(),
+        digest: digest.clone(),
+        deletes: true,
+    };
+    owner
+        .transact_write("test.keyed_projection.install_plugin", |txn| {
+            let plugin = &plugin;
+            Box::pin(async move {
+                txn.stage_plugin_delete_roots(&[], std::slice::from_ref(plugin))
+                    .await
+            })
+        })
+        .await?;
+
+    let query_entries = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "entries": [{"kind": "query", "tool_name": "find_probe", "collection": "Probe",
+            "description": "Find a probe", "fields": ["name"]}]
+    }))?;
+    let write_entries = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "entries": [{"kind": "write", "tool_name": "put_probe", "collection": "Probe",
+            "description": "Write a probe", "fields": ["name"]}]
+    }))?;
+    let integration = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "plugins": [{"plugin": "team/worker", "digest": digest}]
+    }))?;
+    let ds_a = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "datastore_tool_surface_ids": ["surf-a"]
+    }))?;
+    let ds_b = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "datastore_tool_surface_ids": ["surf-b"]
+    }))?;
+
+    let surf_a_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.surf_a",
+                &format!(
+                    r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{node_value}",surface_id:"surf-a",enabled:true,entries:{query_entries}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "DatastoreToolSurface",
+    )?;
+    let _surf_b_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.surf_b",
+                &format!(
+                    r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{node_value}",surface_id:"surf-b",enabled:true,entries:{write_entries}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "DatastoreToolSurface",
+    )?;
+    let tools_a_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.tools_a",
+                &format!(
+                    r#"mutation {{ create_Tools(input: {{node_did:"{node_value}",tools_id:"tools-a",datastore:{ds_a},built_ins:{{enable_schema_tool:true}},integrations:{integration}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "Tools",
+    )?;
+    let _tools_b_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.tools_b",
+                &format!(
+                    r#"mutation {{ create_Tools(input: {{node_did:"{node_value}",tools_id:"tools-b",datastore:{ds_b},built_ins:{{enable_schema_tool:false}}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "Tools",
+    )?;
+    let ctx_a_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.ctx_a",
+                &format!(
+                    r#"mutation {{ create_AgentContext(input: {{node_did:"{node_value}",context_id:"ctx-a",tools_id:"tools-a"}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "AgentContext",
+    )?;
+    let ctx_a2_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.ctx_a2",
+                &format!(
+                    r#"mutation {{ create_AgentContext(input: {{node_did:"{node_value}",context_id:"ctx-a2",tools_id:"tools-a"}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "AgentContext",
+    )?;
+    let _ctx_b_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.keyed_projection.ctx_b",
+                &format!(
+                    r#"mutation {{ create_AgentContext(input: {{node_did:"{node_value}",context_id:"ctx-b",tools_id:"tools-b"}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "AgentContext",
+    )?;
+
+    // Create 8 background Agents on ctx-b so untouched agents vastly outnumber
+    // affected agents on every keyed write below.
+    let mut bg_dids = Vec::new();
+    for _ in 0..8 {
+        let binding = gents_store::identity::provision_agent_identity(&runtime)?;
+        let did = escape_graphql_string(&binding.agent_did);
+        let nonce = escape_graphql_string(&binding.creation_nonce);
+        owner
+            .write(
+                "test.keyed_projection.bg_agent",
+                &format!(
+                    r#"mutation {{ create_Agent(input: {{node_did:"{node_value}",agent_did:"{did}",creation_nonce:"{nonce}",context_id:"ctx-b",enabled:true}}) {{_docID}} }}"#
+                ),
+            )
+            .await?;
+        bg_dids.push(identity::Did::new(&binding.agent_did)?);
+    }
+
+    // 1. Create two Agents sharing tools-a across ctx-a and ctx-a2: each create
+    //    must evaluate only the created Agent and perform zero NODE_OBJECT_ID scans.
+    let create_agent = |context_id: &str| {
+        let owner = &owner;
+        let runtime = &runtime;
+        let projector = &projector;
+        let node_value = &node_value;
+        let context_id = context_id.to_owned();
+        async move {
+            let binding = gents_store::identity::provision_agent_identity(runtime)?;
+            let did = escape_graphql_string(&binding.agent_did);
+            let nonce = escape_graphql_string(&binding.creation_nonce);
+            projector.reset_agent_evaluation_count();
+            projector.reset_zanzibar_read_counts();
+            let response = owner
+                .write(
+                    "test.keyed_projection.create_agent",
+                    &format!(
+                        r#"mutation {{ create_Agent(input: {{node_did:"{node_value}",agent_did:"{did}",creation_nonce:"{nonce}",context_id:"{context_id}",enabled:true}}) {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+            assert_eq!(projector.agent_evaluation_count(), 1);
+            assert_eq!(projector.zanzibar_read_counts().0, 0);
+            anyhow::Ok((
+                gents_store::graphql::created_doc_id(&response, "Agent")?,
+                identity::Did::new(&binding.agent_did)?,
+            ))
+        }
+    };
+    let (agent_1_doc, agent_1) = create_agent("ctx-a").await?;
+    let (agent_2_doc, agent_2) = create_agent("ctx-a2").await?;
+    // Actorless full reconcile succeeds iff keyed projection produced the exact
+    // same Zanzibar graph as full reconciliation (no missing and no stale edges).
+    node.database().reconcile_document_projector().await?;
+
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_2, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::DocumentDelete)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&bg_dids[0], NodePermission::CollectionPatch)
+            .await?
+    );
+
+    // 2. Edit shared Tools doc: affects only agent_1 and agent_2 (not the 8 bg agents).
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.tools_disable_schema",
+            &format!(
+                r#"mutation {{ update_Tools(docID:"{}", input:{{built_ins:{{enable_schema_tool:false}}}}) {{_docID}} }}"#,
+                escape_graphql_string(&tools_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 2);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_2, NodePermission::CollectionPatch)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // 3. Re-enable schema on tools-a and rename tools_id: both old and new tools_id
+    //    contexts are reached, leaving bg agents untouched.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.tools_rename",
+            &format!(
+                r#"mutation {{ update_Tools(docID:"{}", input:{{tools_id:"tools-a-renamed",built_ins:{{enable_schema_tool:true}}}}) {{_docID}} }}"#,
+                escape_graphql_string(&tools_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 2);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::DocumentDelete)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // Point ctx-a to the renamed tools_id: affects only agent_1 (1 agent).
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.ctx_rebind",
+            &format!(
+                r#"mutation {{ update_AgentContext(docID:"{}", input:{{tools_id:"tools-a-renamed"}}) {{_docID}} }}"#,
+                escape_graphql_string(&ctx_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::DocumentDelete)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_2, NodePermission::CollectionPatch)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // 4. Edit surf-a (referenced only by tools-a-renamed -> ctx-a -> agent_1):
+    //    only 1 agent evaluated, 0 NODE_OBJECT_ID scans.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.surface_disable",
+            &format!(
+                r#"mutation {{ update_DatastoreToolSurface(docID:"{}", input:{{enabled:false}}) {{_docID}} }}"#,
+                escape_graphql_string(&surf_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    node.database().reconcile_document_projector().await?;
+
+    // Delete surf-a: still only 1 agent evaluated.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.surface_delete",
+            &format!(
+                r#"mutation {{ delete_DatastoreToolSurface(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&surf_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    node.database().reconcile_document_projector().await?;
+
+    // 5. Rename ctx-a's context_id so agent_1 is detached, then switch agent_1 to
+    //    ctx-b, disable, re-enable, and delete agent_1.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.ctx_rename",
+            &format!(
+                r#"mutation {{ update_AgentContext(docID:"{}", input:{{context_id:"ctx-a-renamed"}}) {{_docID}} }}"#,
+                escape_graphql_string(&ctx_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::DocumentDelete)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionGet)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // Switch agent_1 to ctx-a-renamed: regains schema + plugin delete, evaluates 1 agent.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.agent_switch_context",
+            &format!(
+                r#"mutation {{ update_Agent(docID:"{}", input:{{context_id:"ctx-a-renamed"}}) {{_docID}} }}"#,
+                escape_graphql_string(&agent_1_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_1, NodePermission::DocumentDelete)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // Delete ctx-a-renamed: detaches agent_1 only.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.ctx_delete",
+            &format!(
+                r#"mutation {{ delete_AgentContext(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&ctx_a_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 1);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionPatch)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // Delete agent_1: removes baseline, 0 agents evaluated (deleted row), 0 node scans.
+    projector.reset_agent_evaluation_count();
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.keyed_projection.agent_delete",
+            &format!(
+                r#"mutation {{ delete_Agent(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&agent_1_doc)
+            ),
+        )
+        .await?;
+    assert_eq!(projector.agent_evaluation_count(), 0);
+    assert_eq!(projector.zanzibar_read_counts().0, 0);
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_1, NodePermission::CollectionGet)
+            .await?
+    );
+    node.database().reconcile_document_projector().await?;
+
+    // Delete tools-a-renamed and ctx-a2 and agent_2 cleanly; bg agents stay intact.
+    owner
+        .write(
+            "test.keyed_projection.tools_delete",
+            &format!(
+                r#"mutation {{ delete_Tools(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&tools_a_doc)
+            ),
+        )
+        .await?;
+    owner
+        .write(
+            "test.keyed_projection.ctx_a2_delete",
+            &format!(
+                r#"mutation {{ delete_AgentContext(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&ctx_a2_doc)
+            ),
+        )
+        .await?;
+    owner
+        .write(
+            "test.keyed_projection.agent_2_delete",
+            &format!(
+                r#"mutation {{ delete_Agent(docID:"{}") {{_docID}} }}"#,
+                escape_graphql_string(&agent_2_doc)
+            ),
+        )
+        .await?;
+    node.database().reconcile_document_projector().await?;
+    for did in &bg_dids {
+        assert!(
+            node.nac_manager()
+                .check_permission(did, NodePermission::CollectionGet)
+                .await?
+        );
+    }
 
     node.shutdown().await?;
     Ok(())

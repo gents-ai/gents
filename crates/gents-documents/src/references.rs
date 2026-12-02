@@ -102,7 +102,8 @@ impl ConfigReferences {
             !node_did.trim().is_empty(),
             "configuration requires node_did"
         );
-        let mut documents = Vec::new();
+        let escaped = escape_graphql_string(node_did);
+        let mut selections = Vec::with_capacity(Collection::ALL.len());
         for collection in Collection::ALL {
             let name = collection.graphql_type();
             let fields = if collection == Collection::InferenceBackend {
@@ -111,15 +112,21 @@ impl ConfigReferences {
                 config_projection(collection, None)?.0
             }
             .join(" ");
-            let response = txn
-                .execute(&format!(
-                    r#"{{ {name}(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ {fields} }} }}"#,
-                    escape_graphql_string(node_did)
-                ))
-                .await?;
-            let rows = response
-                .get("data")
-                .and_then(|data| data.get(name))
+            selections.push(format!(
+                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ {fields} }}"#
+            ));
+        }
+        let response = txn
+            .execute(&format!("{{ {} }}", selections.join(" ")))
+            .await?;
+        let data = response
+            .get("data")
+            .context("configuration query did not return data")?;
+        let mut documents = Vec::new();
+        for collection in Collection::ALL {
+            let name = collection.graphql_type();
+            let rows = data
+                .get(name)
                 .and_then(Value::as_array)
                 .with_context(|| format!("{name} configuration query did not return rows"))?;
             for row in rows {
@@ -273,18 +280,26 @@ impl ConfigReferences {
     /// Validate changed documents and their visible direct consumers. Native
     /// actor-scoped reads do not establish whether hidden consumers exist.
     pub(crate) fn validate_affected(&self, changed: &BTreeSet<(Collection, String)>) -> Result<()> {
+        let changed_collections: rapidhash::RapidHashSet<Collection> =
+            changed.iter().map(|(collection, _)| *collection).collect();
         for ((collection, id), document) in &self.documents {
-            let references = self.required_references(*collection, document)?;
-            if changed.contains(&(*collection, id.clone()))
-                || references.iter().any(|reference| {
-                    changed.contains(&(reference.collection, reference.id.clone()))
-                })
+            let is_changed = changed.contains(&(*collection, id.clone()));
+            if is_changed {
+                self.validate_document_as(*collection, document, true)?;
+                continue;
+            }
+            if !referenced_collections(*collection)
+                .iter()
+                .any(|target| changed_collections.contains(target))
             {
-                self.validate_document_as(
-                    *collection,
-                    document,
-                    changed.contains(&(*collection, id.clone())),
-                )?;
+                continue;
+            }
+            let references = self.required_references(*collection, document)?;
+            if references
+                .iter()
+                .any(|reference| changed.contains(&(reference.collection, reference.id.clone())))
+            {
+                self.validate_document_as(*collection, document, false)?;
             }
         }
         Ok(())
@@ -807,6 +822,54 @@ pub fn references_of(
         | Collection::CallbackModule => {}
     }
     Ok(references)
+}
+
+fn referenced_collections(collection: Collection) -> &'static [Collection] {
+    match collection {
+        Collection::DefaultAgentSelection => &[Collection::Agent],
+        Collection::Agent => &[Collection::AgentContext, Collection::InferenceProfile],
+        Collection::AgentContext => &[Collection::Tools, Collection::Compaction, Collection::Skill],
+        Collection::Compaction => &[Collection::InferenceProfile],
+        Collection::Tools => &[
+            Collection::ToolServiceRegistry,
+            Collection::AgentTarget,
+            Collection::DatastoreToolSurface,
+        ],
+        Collection::AgentTarget => &[Collection::Agent],
+        Collection::InferenceProfile => &[
+            Collection::InferenceBackend,
+            Collection::InferenceSampling,
+            Collection::InferenceExecution,
+        ],
+        Collection::InferenceExecution => &[Collection::InferenceRetryPolicy],
+        Collection::ProjectionAcpBinding => &[Collection::Agent],
+        Collection::Task => &[Collection::Agent],
+        Collection::RepositoryPlacement => &[Collection::Agent],
+        Collection::Trigger => &[
+            Collection::Task,
+            Collection::Schedule,
+            Collection::EventSource,
+        ],
+        Collection::Callback => &[Collection::CallbackModule, Collection::Agent],
+        Collection::CallbackBinding => &[
+            Collection::Agent,
+            Collection::EventSource,
+            Collection::Callback,
+        ],
+        Collection::Node
+        | Collection::InferenceBackend
+        | Collection::InferenceSampling
+        | Collection::InferenceRetryPolicy
+        | Collection::DatastoreToolSurface
+        | Collection::Schedule
+        | Collection::EventSource
+        | Collection::ToolServiceRegistry
+        | Collection::EvalDefinition
+        | Collection::Skill
+        | Collection::Page
+        | Collection::PluginSource
+        | Collection::CallbackModule => &[],
+    }
 }
 
 fn decode<T>(value: &Value) -> Result<T>
