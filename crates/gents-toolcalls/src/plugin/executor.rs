@@ -1099,7 +1099,12 @@ impl PluginExecutor {
             "plugin resource limits have no recorded consent; reinstall with --grant-authority"
         );
         let budget = PluginBudget::for_plugin(&afb, &record.declaration);
-        let runner = PluginRunner::compile_within(&bytes, &record.declaration, &record.ceiling())?;
+        let runner = PluginRunner::compile_within_with_variables(
+            &bytes,
+            &record.declaration,
+            &record.install_variables,
+            &record.ceiling(),
+        )?;
         let admitted = Arc::new(Admitted {
             granted: record.granted.clone(),
             declaration: record.declaration.clone(),

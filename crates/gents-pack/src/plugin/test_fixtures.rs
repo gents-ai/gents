@@ -307,6 +307,7 @@ pub fn installed_plugin(
         data_collection_fields: Default::default(),
         data_collection_schemas: Default::default(),
         gents_version: None,
+        install_variables: Default::default(),
     };
     store::write_record(home.path(), &record).unwrap();
     (home, record)

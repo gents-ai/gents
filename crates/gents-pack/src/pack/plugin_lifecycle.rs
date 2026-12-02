@@ -270,6 +270,7 @@ where
                 digest: digest.clone(),
                 assets,
                 bindings,
+                variables: BTreeMap::new(),
             }],
             consent,
             &owner,
@@ -380,13 +381,30 @@ pub struct InstalledHomePack {
 /// What installing `manifest` grants each of its plugins that asks for
 /// anything: a successful install grants exactly what the plugin declares.
 pub fn authority_asked(manifest: &super::PackManifest) -> Result<Vec<serde_json::Value>> {
+    authority_asked_with_variables(manifest, &BTreeMap::new())
+}
+
+pub fn authority_asked_with_variables(
+    manifest: &super::PackManifest,
+    variables: &BTreeMap<String, Option<String>>,
+) -> Result<Vec<serde_json::Value>> {
     let mut asked = Vec::new();
     for plugin in &manifest.metadata.plugins {
-        if let Some(description) = install::authority_asked(plugin)? {
+        let resolved = crate::plugin::authority::resolve_plugin_variables(plugin, &|name| {
+            variables.get(name).cloned().flatten()
+        })?;
+        if let Some(description) = install::authority_asked_with_variables(plugin, &resolved)? {
+            let manifold = if plugin.manifold.is_some() {
+                Some(serde_json::to_value(
+                    crate::plugin::authority::resolved_manifold(plugin, &resolved)?,
+                )?)
+            } else {
+                None
+            };
             asked.push(serde_json::json!({
                 "plugin": format!("{}/{}", manifest.metadata.namespace, plugin.name),
                 "granted": description,
-                "manifold": plugin.manifold,
+                "manifold": manifold,
             }));
         }
     }
@@ -400,6 +418,15 @@ pub fn install_blockers(
     manifest: &super::PackManifest,
     consent: bool,
 ) -> Vec<serde_json::Value> {
+    install_blockers_with_variables(home, manifest, &BTreeMap::new(), consent)
+}
+
+pub fn install_blockers_with_variables(
+    home: Option<&Path>,
+    manifest: &super::PackManifest,
+    variables: &BTreeMap<String, Option<String>>,
+    consent: bool,
+) -> Vec<serde_json::Value> {
     manifest
         .metadata
         .plugins
@@ -407,8 +434,18 @@ pub fn install_blockers(
         .filter_map(|plugin| {
             home.context("this runtime has no plugin home")
                 .and_then(|home| {
-                    store::grant_on_install(home, &manifest.metadata.namespace, plugin, consent)
-                        .map_err(anyhow::Error::from)
+                    let resolved =
+                        crate::plugin::authority::resolve_plugin_variables(plugin, &|name| {
+                            variables.get(name).cloned().flatten()
+                        })?;
+                    store::grant_on_install_with_variables(
+                        home,
+                        &manifest.metadata.namespace,
+                        plugin,
+                        &resolved,
+                        consent,
+                    )
+                    .map_err(anyhow::Error::from)
                 })
                 .err()
                 .map(

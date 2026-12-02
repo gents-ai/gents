@@ -16,7 +16,7 @@ impl PackInstaller {
         let plan = packs
             .plan_documents(operation, args, distribution, node_binding.as_ref())
             .await?;
-        let (prior, dependencies, blockers) = (plan.prior, plan.dependencies, plan.blockers);
+        let (prior, dependencies) = (plan.prior, plan.dependencies);
         if !commit && !plan.missing_slots.is_empty() {
             // Incomplete previews still must reject unauthorized supplied bindings.
             // Complete previews and installs retain the prepared-binding fence below.
@@ -48,6 +48,7 @@ impl PackInstaller {
         let prepared = packs
             .prepare_documents(args, distribution, &dependencies, provisioner.as_ref())
             .await?;
+        let blockers = packs.install_blockers_for_prepared(distribution.manifest(), &prepared);
         // Inference slot bindings pick provider accounts exactly like the
         // install lifecycle: every selected profile must be account-free or on
         // its provider's default account. Fence before the preview return or
@@ -58,10 +59,7 @@ impl PackInstaller {
             self.fence_bindings(&dependency.inference.bindings).await?;
         }
         let schemas = packs.schema_previews(distribution).await?;
-        let authority = packs.authority_asked(
-            std::iter::once(distribution.manifest())
-                .chain(dependencies.iter().map(|d| d.manifest())),
-        )?;
+        let authority = packs.authority_asked_for_prepared(distribution.manifest(), &prepared)?;
         // A shipped job block is granted by this install under pack authority
         // (Lean `packJobBlockAdmissible`); the receipt records the grant and
         // what `check` leaves refused.

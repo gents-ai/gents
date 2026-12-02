@@ -38,6 +38,20 @@ impl PackPlugin {
                 "plugin service needs a nonempty argv without NUL bytes"
             );
             anyhow::ensure!(
+                !crate::pack::interpolate::substitutes(&service.argv[0]),
+                "plugin service executable argv[0] cannot use install variables"
+            );
+            for arg in service.argv.iter().skip(1) {
+                for name in crate::pack::interpolate::referenced_variables(arg) {
+                    crate::operations::pack::validate_variable_name(&name).with_context(|| {
+                        format!(
+                            "plugin {:?} service argv has invalid install variable",
+                            self.name
+                        )
+                    })?;
+                }
+            }
+            anyhow::ensure!(
                 (1..=300).contains(&service.startup_timeout_secs),
                 "service startup_timeout_secs must be 1..300"
             );

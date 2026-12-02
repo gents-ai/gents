@@ -5,7 +5,6 @@ import concurrent.futures
 import hashlib
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -26,27 +25,21 @@ def main():
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     pack = Path(__file__).resolve().parents[1]
+    base_archive = root / "base.pack"
     with (root / "build.log").open("w") as log:
         subprocess.run(
-            [args.gents, "config", "pack", "build", str(pack), "--out", str(root / "base.pack")],
+            [args.gents, "config", "pack", "build", str(pack), "--out", str(base_archive)],
             stdout=log,
             stderr=log,
             check=True,
             timeout=600,
         )
-    original = json.loads((pack / "manifest.json").read_text())
+    base_archive_sha256 = hashlib.sha256(base_archive.read_bytes()).hexdigest()
     reservations = []
     trials = []
     for server, endpoint in enumerate(args.endpoint, 1):
         for index in range(args.concurrency_per_server):
             name = f"server-{server}-trial-{index + 1:02d}"
-            variant = root / "packs" / name
-            variant.mkdir(parents=True)
-            for asset in original["assets"]:
-                dest = variant / asset
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(pack / asset, dest)
-            manifest = json.loads(json.dumps(original))
             reservation = socket.socket()
             for port in range(20000, 30000):
                 try:
@@ -58,22 +51,13 @@ def main():
                 raise RuntimeError("No free worker port in 20000..29999")
             reservations.append(reservation)
             port = reservation.getsockname()[1]
-            for plugin in manifest["plugins"]:
-                plugin.pop("source", None)
-                if plugin.get("service"):
-                    plugin["service"]["argv"] += ["--port", str(port)]
-                    plugin["manifold"]["net"]["OutboundHttp"] = [
-                        f"http://127.0.0.1:{port}"
-                    ]
-            (variant / "manifest.json").write_text(
-                json.dumps(manifest, indent=2) + "\n"
-            )
             trials.append(
                 {
                     "name": name,
                     "endpoint": endpoint,
                     "mode": "suite" if index % 2 == 0 else "submit_recovery",
                     "worker_port": port,
+                    "archive_sha256": base_archive_sha256,
                 }
             )
     (root / "plan.json").write_text(
@@ -81,39 +65,12 @@ def main():
             {
                 "comparability_version": 2,
                 "concurrency_per_server": args.concurrency_per_server,
-                "base_archive_sha256": hashlib.sha256(
-                    (root / "base.pack").read_bytes()
-                ).hexdigest(),
+                "base_archive_sha256": base_archive_sha256,
                 "trials": trials,
             },
             indent=2,
         )
     )
-
-    def build(trial):
-        with (root / "packs" / trial["name"] / "build.log").open("w") as log:
-            subprocess.run(
-                [
-                    args.gents,
-                    "config",
-                    "pack",
-                    "build",
-                    str(root / "packs" / trial["name"]),
-                    "--out",
-                    str(root / "packs" / (trial["name"] + ".pack")),
-                ],
-                stdout=log,
-                stderr=log,
-                check=True,
-                timeout=180,
-            )
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(build, trials))
-    for trial in trials:
-        trial["archive_sha256"] = hashlib.sha256(
-            (root / "packs" / (trial["name"] + ".pack")).read_bytes()
-        ).hexdigest()
     for reservation in reservations:
         reservation.close()
 
@@ -128,7 +85,9 @@ def main():
             trial["endpoint"],
             "--managed",
             "--pack-archive",
-            str(root / "packs" / (trial["name"] + ".pack")),
+            str(base_archive),
+            "--worker-port",
+            str(trial["worker_port"]),
             "--output",
             str(output),
             "--timeout-secs",

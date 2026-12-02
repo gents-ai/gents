@@ -115,6 +115,10 @@ pub fn variable_source(
     }
 }
 
+pub(crate) fn validate_variable_name(name: &str) -> Result<(), PackOperationError> {
+    variable_name(name, name)
+}
+
 fn variable_name(name: &str, raw: &str) -> Result<(), PackOperationError> {
     let well_formed = name != RUNTIME_NODE_VARIABLE
         && !name.is_empty()

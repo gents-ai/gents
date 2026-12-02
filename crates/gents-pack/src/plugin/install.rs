@@ -12,13 +12,29 @@ use crate::pack::{PackManifest, PackPlugin};
 /// What a consenting install grants `plugin`, described; `None` when it asks
 /// for nothing.
 pub fn authority_asked(plugin: &PackPlugin) -> Result<Option<String>> {
-    let declared = super::authority::declared_manifold(plugin)?;
+    authority_asked_with_variables(plugin, &BTreeMap::new())
+}
+
+pub fn authority_asked_with_variables(
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, String>,
+) -> Result<Option<String>> {
+    let declared = super::authority::resolved_manifold(plugin, variables)?;
     Ok(describe_plugin_authority(plugin, &declared))
 }
 
 /// Whether the plugin runtime admits `artifact` as `plugin`.
 pub fn admit(artifact: &[u8], plugin: &PackPlugin) -> Result<()> {
     PluginRunner::compile(artifact, plugin).map(|_| ())
+}
+
+pub fn admit_with_variables(
+    artifact: &[u8],
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, String>,
+) -> Result<()> {
+    PluginRunner::compile_within_with_variables(artifact, plugin, variables, &Manifold::sealed())
+        .map(|_| ())
 }
 
 /// The pack a plugin is installed from, as the plugin's record names it.
@@ -48,7 +64,8 @@ pub fn install_from_pack(
     consent: bool,
 ) -> Result<InstalledPlugin> {
     let lock = store::try_lock_store(home)?;
-    install_from_pack_locked(&lock, home, pack, plugin, consent).map_err(Into::into)
+    install_from_pack_locked(&lock, home, pack, plugin, &BTreeMap::new(), consent)
+        .map_err(Into::into)
 }
 
 fn install_from_pack_locked(
@@ -56,6 +73,7 @@ fn install_from_pack_locked(
     home: &Path,
     pack: &OwningPack<'_>,
     plugin: ShippedPlugin<'_>,
+    variables: &BTreeMap<String, Option<String>>,
     consent: bool,
 ) -> Result<InstalledPlugin, GrantError> {
     let OwningPack {
@@ -76,7 +94,16 @@ fn install_from_pack_locked(
     // The pack lifecycle already holds this lock across its transaction window; flock does not re-enter.
     lock.for_home(home)?;
     store::check_plugin_ownership(home, pack_namespace, &plugin.name, pack_coordinate)?;
-    let granted = store::grant_on_install(home, pack_namespace, plugin, consent)?;
+    let install_variables = super::authority::resolve_plugin_variables(plugin, &|name| {
+        variables.get(name).cloned().flatten()
+    })?;
+    let granted = store::grant_on_install_with_variables(
+        home,
+        pack_namespace,
+        plugin,
+        &install_variables,
+        consent,
+    )?;
     let model_binding = match store::read_record(home, pack_namespace, &plugin.name) {
         Ok(previous) => Some(previous)
             .filter(|previous| previous.declaration.model_slot == plugin.model_slot)
@@ -91,8 +118,13 @@ fn install_from_pack_locked(
             None
         }
     };
-    PluginRunner::compile(artifact_bytes, plugin)
-        .with_context(|| format!("admitting pack plugin {}", plugin.name))?;
+    PluginRunner::compile_within_with_variables(
+        artifact_bytes,
+        plugin,
+        &install_variables,
+        &Manifold::sealed(),
+    )
+    .with_context(|| format!("admitting pack plugin {}", plugin.name))?;
     let effective = granted.clone().unwrap_or_else(Manifold::sealed);
     if let Some(description) = describe_plugin_authority(plugin, &effective) {
         tracing::info!(
@@ -120,6 +152,7 @@ fn install_from_pack_locked(
         data_collection_fields,
         data_collection_schemas,
         gents_version,
+        install_variables,
     };
     store::write_record(home, &record)?;
     Ok(record)
@@ -150,8 +183,15 @@ pub fn install_pack_plugins_and_publish<'a>(
     store::list_records(home)?;
     let previous = snapshot_pack_plugin_records(home, manifest)?;
     let result = (|| {
-        let installed =
-            install_pack_plugins_locked(&lock, home, manifest, pack_digest, asset, consent)?;
+        let installed = install_pack_plugins_locked(
+            &lock,
+            home,
+            manifest,
+            pack_digest,
+            &BTreeMap::new(),
+            asset,
+            consent,
+        )?;
         publish_local(&installed)?;
         Ok(installed)
     })();
@@ -169,6 +209,7 @@ fn install_pack_plugins_locked<'a>(
     home: &Path,
     manifest: &PackManifest,
     pack_digest: &str,
+    variables: &BTreeMap<String, Option<String>>,
     asset: impl Fn(&str) -> Result<&'a [u8]>,
     consent: bool,
 ) -> Result<Vec<InstalledPlugin>, GrantError> {
@@ -206,6 +247,7 @@ fn install_pack_plugins_locked<'a>(
                     data_collection_fields,
                     data_collection_schemas,
                 },
+                variables,
                 consent,
             )
         })
@@ -416,6 +458,7 @@ pub(crate) struct PluginStageInput {
     pub(crate) digest: String,
     pub(crate) assets: BTreeMap<String, Vec<u8>>,
     pub(crate) bindings: BTreeMap<String, String>,
+    pub(crate) variables: BTreeMap<String, Option<String>>,
 }
 
 pub(crate) async fn stage_pack_graph(
@@ -508,6 +551,7 @@ pub(crate) async fn stage_pack_graph_with_wait(
                     &home,
                     &input.manifest,
                     &input.digest,
+                    &input.variables,
                     |path| {
                         input
                             .assets

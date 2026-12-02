@@ -84,6 +84,7 @@ impl WireSubject {
             data_collection_fields: BTreeMap::new(),
             data_collection_schemas: BTreeMap::new(),
             gents_version: None,
+            install_variables: BTreeMap::new(),
         }
     }
 }

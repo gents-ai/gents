@@ -221,21 +221,27 @@ impl PluginRunner {
         plugin: &PackPlugin,
         ceiling: &Manifold,
     ) -> Result<Self> {
+        Self::compile_within_with_variables(
+            afb_bytes,
+            plugin,
+            &std::collections::BTreeMap::new(),
+            ceiling,
+        )
+    }
+
+    pub fn compile_within_with_variables(
+        afb_bytes: &[u8],
+        plugin: &PackPlugin,
+        variables: &std::collections::BTreeMap<String, String>,
+        ceiling: &Manifold,
+    ) -> Result<Self> {
         let afb = afterburner_afb::Afb::from_bytes(afb_bytes).map_err(|error| {
             anyhow::anyhow!(
                 "plugin {:?}'s artifact is not a readable .afb: {error}",
                 plugin.name
             )
         })?;
-        let declared: Manifold = match &plugin.manifold {
-            Some(value) => serde_json::from_value(value.clone()).with_context(|| {
-                format!(
-                    "plugin {:?} declares a manifold that is not one",
-                    plugin.name
-                )
-            })?,
-            None => Manifold::sealed(),
-        };
+        let declared = authority::resolved_manifold(plugin, variables)?;
         let manifold = narrow_manifold(&declared, ceiling);
         if let Some(reason) = unbounded_dispatch_reason(&afb, &manifold) {
             anyhow::bail!(

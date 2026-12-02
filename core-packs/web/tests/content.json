@@ -7,7 +7,7 @@
     },
     {
       "name": "browser service exposes its operations and requires native authority",
-      "expr": "(plugin(\"browser_exec\")) | .input_schema.additionalProperties == false and (.input_schema.properties.op.enum | sort) == ([\"exec\",\"read\",\"doctor\",\"help\",\"close\",\"discover\",\"connect\",\"status\",\"tabs\",\"disconnect\"] | sort) and .service.skip_when == {\"op\":\"help\"} and .manifold.child_process == true and .manifold.net.OutboundHttp == [\"http://127.0.0.1:18765\"] and .service.optional == true"
+      "expr": "(plugin(\"browser_exec\")) | .input_schema.additionalProperties == false and (.input_schema.properties.op.enum | sort) == ([\"exec\",\"read\",\"doctor\",\"help\",\"close\",\"discover\",\"connect\",\"status\",\"tabs\",\"disconnect\"] | sort) and .service.skip_when == {\"op\":\"help\"} and .manifold.child_process == true and (.manifold.net.OutboundHttp | length == 1 and (.[0] | test(\"^http://127\\\\.0\\\\.0\\\\.1:(\\\\$\\\\{[A-Z0-9_]+:-[1-9][0-9]*\\\\}|[1-9][0-9]*)$\"))) and ((.manifold.net.OutboundHttp[0] | sub(\"^http://127\\\\.0\\\\.0\\\\.1:\"; \"\")) as $port | (.service.argv | index(\"--port\")) as $i | $i != null and .service.argv[$i + 1] == $port) and .service.optional == true"
     },
     {
       "name": "browser_exec's description is a small core that names op=help and every help topic",

@@ -13,10 +13,15 @@ their existing idle cleanup. Calls do not automatically replay or restart a dead
 service. Artifacts remain under `<gents-home>/plugin-services/run-*/worker/`.
 
 This mode still requires `uv`, Python 3.13 (uv may install it), and Chrome/Chromium.
-It bundles source and a dependency lock, not those runtime binaries. Port 18765
-must be free; the transport uses that fixed endpoint, so independent runtimes
-need separate network environments. The explicit external-worker setup below
-is used when `connection` is supplied.
+It bundles source and a dependency lock, not those runtime binaries. The worker
+endpoint defaults to `http://127.0.0.1:18765` and is configurable per
+installation via the `GENTS_BROWSER_WORKER_PORT` install variable (for example
+`--dependency-variable GENTS_BROWSER_WORKER_PORT=19001` or
+`GENTS_BROWSER_WORKER_PORT=19001` in the installing environment, with
+`--grant-authority`), pinning the plugin's network grant and managed service to
+that exact loopback origin so independent runtimes can run concurrently on one
+host without rebuilding the pack. The explicit external-worker setup below is
+used when `connection` is supplied.
 
 Ask the model to connect to your running browser. `op=discover` checks local
 browser setup without making a debugging connection. `op=connect` with its
@@ -85,9 +90,10 @@ Add `{"plugin":"gents/browser_exec"}` to the desired Tools document's
 Use the setup-returned connection file as `connection`; Gents admits that file
 through the plugin's read-only directory binding. An operator may allow its
 private directory through the existing folder controls. Do not paste the file's
-contents into prompts. The worker binds only `127.0.0.1:18765`; the plugin's
-network grant names exactly that endpoint. One worker can occupy that port per
-network namespace. Separate mutually untrusted operators using separate OS
+contents into prompts. The worker binds only `127.0.0.1:<port>` (default `18765`,
+configured at install time with `GENTS_BROWSER_WORKER_PORT` and matched with
+`setup --port <port>` for external workers); the plugin's network grant names
+exactly that endpoint. Separate mutually untrusted operators using separate OS
 environments, not session names.
 
 Example tool arguments:
@@ -157,9 +163,9 @@ gents config pack test .
 
 The live tests use a temporary managed browser and a local fixture site, never
 personal accounts. It covers form interaction, persistent state, screenshot
-content, timeout recovery, and non-destructive CDP attachment. The Gents integration
-test covers setup reuse and the installed WASM/host HTTP path. It needs port 18765
-free. Lifecycle and authorization tests use test doubles.
+content, timeout recovery, and non-destructive CDP attachment. The Gents integration test covers setup reuse and the installed WASM/host HTTP
+path (using port `18765` by default unless configured via
+`GENTS_BROWSER_WORKER_PORT`). Lifecycle and authorization tests use test doubles.
 The pack suite also verifies install/remove and plugin input validation.
 
 ### Live model integration
@@ -178,8 +184,9 @@ uv run --locked --project worker python worker/tests/live_model.py --managed \
   --gents /path/to/current/gents --endpoint <openai-compatible-base-url>
 ```
 
-The first advertised model is used unless `--model` is given. Port 18765 must be
-free; the fixture and Gents server use temporary ports. `--output <fresh-dir>`
+The first advertised model is used unless `--model` is given. Pass
+`--worker-port <port>` to bind a custom loopback worker port instead of the
+default `18765`; the fixture and Gents server use temporary ports. `--output <fresh-dir>`
 selects the evidence directory; otherwise a new directory is created in `/tmp`.
 Prompts, responses, tool traces, fixture state, and `report.json` stay there.
 The test stops its server, worker, and browsers when finished. It requires real

@@ -3,11 +3,13 @@
 A pack declares its plugin's network grant and HTTP timeout, and the host
 checks the declaration when the pack is validated. The host serves only
 allow-list entries for hostnames and IP literals, never raw TCP. A wildcard
-names a domain, so it cannot name an IP literal. A timeout of zero is refused.
+names a domain, so it cannot name an IP literal or carry an install-time port
+variable. A timeout of zero is refused.
 
 Entry text is abstracted to what decides servability: whether the entry is a
-wildcard and whether it names an IP literal. Malformed entry text is refused by
-the parser and is covered by the parser's own tests. -/
+wildcard, whether it names an IP literal, and whether its port is an
+install-time variable. Malformed entry text and invalid port templates are
+refused by the parser and are covered by the parser's own tests. -/
 
 namespace Pack.PluginGrantDeclaration
 
@@ -20,13 +22,15 @@ inductive NetKind
 structure Entry where
   wildcard : Bool
   literal : Bool
+  portVariable : Bool := false
 
 structure Grant where
   net : NetKind
   entries : List Entry
   httpTimeoutMs : Option Nat
 
-def entryServable (e : Entry) : Bool := !(e.wildcard && e.literal)
+def entryServable (e : Entry) : Bool :=
+  !(e.wildcard && e.literal) && !(e.wildcard && e.portVariable)
 
 def netServable : NetKind → List Entry → Bool
   | .noNet, _ => true
@@ -49,12 +53,20 @@ theorem zero_timeout_is_never_servable (n : NetKind) (es : List Entry) :
     servable { net := n, entries := es, httpTimeoutMs := some 0 } = false := by
   cases n <;> simp [servable, netServable, timeoutServable]
 
-theorem wildcard_over_ip_is_never_servable (es : List Entry) (t : Option Nat)
-    (h : ({ wildcard := true, literal := true } : Entry) ∈ es) :
+theorem wildcard_over_ip_is_never_servable (es : List Entry) (t : Option Nat) (pv : Bool)
+    (h : ({ wildcard := true, literal := true, portVariable := pv } : Entry) ∈ es) :
     servable { net := .hosts, entries := es, httpTimeoutMs := t } = false := by
   have hall : es.all entryServable = false := by
     rw [List.all_eq_false]
-    exact ⟨{ wildcard := true, literal := true }, h, by decide⟩
+    exact ⟨{ wildcard := true, literal := true, portVariable := pv }, h, by cases pv <;> decide⟩
+  simp [servable, netServable, hall]
+
+theorem wildcard_with_port_variable_is_never_servable (es : List Entry) (t : Option Nat) (lit : Bool)
+    (h : ({ wildcard := true, literal := lit, portVariable := true } : Entry) ∈ es) :
+    servable { net := .hosts, entries := es, httpTimeoutMs := t } = false := by
+  have hall : es.all entryServable = false := by
+    rw [List.all_eq_false]
+    exact ⟨{ wildcard := true, literal := lit, portVariable := true }, h, by cases lit <;> decide⟩
   simp [servable, netServable, hall]
 
 theorem plain_hostname_is_servable :
@@ -63,6 +75,14 @@ theorem plain_hostname_is_servable :
 
 theorem literal_address_is_servable :
     servable { net := .hosts, entries := [{ wildcard := false, literal := true }], httpTimeoutMs := none } = true := by
+  decide
+
+theorem literal_address_with_port_variable_is_servable :
+    servable { net := .hosts, entries := [{ wildcard := false, literal := true, portVariable := true }], httpTimeoutMs := none } = true := by
+  decide
+
+theorem plain_hostname_with_port_variable_is_servable :
+    servable { net := .hosts, entries := [{ wildcard := false, literal := false, portVariable := true }], httpTimeoutMs := none } = true := by
   decide
 
 end Pack.PluginGrantDeclaration

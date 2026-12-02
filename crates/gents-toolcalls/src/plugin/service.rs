@@ -20,6 +20,8 @@ pub struct Services(Mutex<BTreeMap<String, Service>>);
 struct Service {
     process: Option<ManagedProcess>,
     data: Value,
+    owner_pack: String,
+    plugin_coordinate: String,
     pack_digest: String,
     log_path: PathBuf,
     drains: Vec<tokio::task::JoinHandle<()>>,
@@ -72,14 +74,27 @@ impl Services {
             .owner_pack_coordinate
             .as_deref()
             .context("managed service requires an owner pack coordinate")?;
-        let specification =
-            gents_pack::plugin::store::content_digest_hex(&serde_json::to_vec(declaration)?);
+        let resolved_argv = gents_pack::plugin::authority::resolve_service_argv(
+            declaration,
+            &record.install_variables,
+        )?;
+        let resolved_declaration = gents_pack::pack::PluginService {
+            argv: resolved_argv,
+            ..declaration.clone()
+        };
+        let specification = gents_pack::plugin::store::content_digest_hex(&serde_json::to_vec(
+            &resolved_declaration,
+        )?);
+        let plugin_coordinate = format!("{}/{}", record.namespace, record.name);
         let key = format!("{owner}/{specification}");
         let mut services = self.0.lock().await;
-        let prefix = format!("{owner}/");
         let obsolete: Vec<_> = services
             .iter()
-            .filter(|(key, service)| key.starts_with(&prefix) && service.pack_digest != digest)
+            .filter(|(existing_key, service)| {
+                (service.owner_pack == owner && service.pack_digest != digest)
+                    || (service.plugin_coordinate == plugin_coordinate
+                        && existing_key.as_str() != key)
+            })
             .map(|(key, _)| key.clone())
             .collect();
         for old_key in obsolete {
@@ -127,7 +142,7 @@ impl Services {
             .keep();
         let pack = state.join("pack");
         gents_pack::pack::materialize::materialize(&archive, &pack)?;
-        let argv = declaration
+        let argv = resolved_declaration
             .argv
             .iter()
             .map(|arg| {
@@ -135,8 +150,17 @@ impl Services {
                     .replace("{state}", &state.to_string_lossy())
             })
             .collect();
-        let started = Service::start(argv, &state, &key, digest, declaration.startup_timeout_secs).await
-            .with_context(|| format!("starting plugin service {key}; state retained at {}. The tool request was not sent to the service", state.display()));
+        let started = Service::start(
+            argv,
+            &state,
+            &key,
+            owner,
+            &plugin_coordinate,
+            digest,
+            declaration.startup_timeout_secs,
+        )
+        .await
+        .with_context(|| format!("starting plugin service {key}; state retained at {}. The tool request was not sent to the service", state.display()));
         let Some(service) = optional_start(started, declaration.optional, input)? else {
             return Ok(());
         };
@@ -177,6 +201,8 @@ impl Service {
         argv: Vec<String>,
         state: &Path,
         name: &str,
+        owner_pack: &str,
+        plugin_coordinate: &str,
         digest: &str,
         timeout: u32,
     ) -> Result<Self> {
@@ -221,6 +247,8 @@ impl Service {
         let mut service = Self {
             process: Some(process),
             data: Value::Null,
+            owner_pack: owner_pack.to_owned(),
+            plugin_coordinate: plugin_coordinate.to_owned(),
             pack_digest: digest.to_owned(),
             log_path,
             drains: vec![stderr_task],
@@ -275,6 +303,8 @@ mod tests {
                 vec![state.path().join("missing-runtime").display().to_string()],
                 state.path(),
                 "optional",
+                "test/optional",
+                "test/optional",
                 "digest",
                 1,
             )
@@ -338,10 +368,25 @@ mod tests {
         let services = Services::default();
         let current_key = format!("test/web/{specification}");
         let mut old_pid = 0;
-        for (key, digest) in [
-            ("test/web/old-spec", "old-digest"),
-            (current_key.as_str(), "new-digest"),
-            ("test/other/old-spec", "old-digest"),
+        for (key, owner_pack, plugin_coordinate, digest) in [
+            (
+                "test/web/old-spec",
+                "test/web",
+                "test/service",
+                "old-digest",
+            ),
+            (
+                current_key.as_str(),
+                "test/web",
+                "test/service",
+                "new-digest",
+            ),
+            (
+                "test/other/old-spec",
+                "test/other",
+                "test/other_service",
+                "old-digest",
+            ),
         ] {
             let service = Service::start(
                 vec![
@@ -351,6 +396,8 @@ mod tests {
                 ],
                 home.path(),
                 key,
+                owner_pack,
+                plugin_coordinate,
                 digest,
                 2,
             )
@@ -393,6 +440,8 @@ mod tests {
             ],
             dir.path(),
             "test",
+            "test/owner",
+            "test/service",
             "digest",
             2,
         )
@@ -424,6 +473,8 @@ mod tests {
             ],
             dir.path(),
             "identity",
+            "test/owner",
+            "test/service",
             "digest",
             2,
         )
@@ -472,6 +523,8 @@ wait"#
             ],
             dir.path(),
             "descendants",
+            "test/owner",
+            "test/service",
             "digest",
             2,
         )
@@ -529,6 +582,8 @@ wait"#
             ],
             home.path(),
             "cancel",
+            "test/cancel",
+            "test/service",
             "digest",
             2,
         )
@@ -591,6 +646,8 @@ wait"#
                 ],
                 home.path(),
                 "capacity",
+                "other/pack",
+                &format!("other/service_{index}"),
                 "other",
                 2,
             )
@@ -669,11 +726,125 @@ wait"#
                 vec!["/bin/sh".into(), "-c".into(), command.into()],
                 dir.path(),
                 "test",
+                "test/owner",
+                "test/service",
                 "digest",
                 1
             )
             .await
             .is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn reconfiguring_install_variables_within_one_archive_replaces_the_running_service() {
+        let home = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        std::fs::create_dir(source.path().join("plugins")).unwrap();
+        std::fs::write(source.path().join("README.md"), "# Configurable service").unwrap();
+        std::fs::write(
+            source.path().join("plugins/plugin.afb"),
+            gents_pack::plugin::test_fixtures::build_plugin_afb(
+                gents_pack::plugin::test_fixtures::ECHO_WAT,
+            ),
+        )
+        .unwrap();
+        let declaration = serde_json::json!({
+            "name": "browser_exec",
+            "description": "test",
+            "artifact": "plugins/plugin.afb",
+            "language": "rust",
+            "input_schema": {"type": "object"},
+            "manifold": {
+                "fs": "None",
+                "net": {"OutboundHttp": ["http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"]},
+                "env": "None",
+                "crypto": false,
+                "child_process": true
+            },
+            "service": {
+                "argv": [
+                    "/bin/sh",
+                    "-c",
+                    "printf '{\"endpoint\":\"http://127.0.0.1:%s\",\"pid\":%s}\\n' \"$1\" $$; exec sleep 60",
+                    "--",
+                    "${GENTS_BROWSER_WORKER_PORT:-18765}"
+                ],
+                "startup_timeout_secs": 2
+            }
+        });
+        let manifest = serde_json::json!({
+            "manifest_version": 1,
+            "namespace": "test",
+            "name": "web",
+            "version": "1.0.0",
+            "description": "test",
+            "authors": ["test"],
+            "tags": [],
+            "kind": "plugins",
+            "assets": ["README.md", "plugins/plugin.afb"],
+            "plugins": [declaration]
+        });
+        std::fs::write(
+            source.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let (bytes, _) = gents_pack::pack::archive::pack_dir(source.path()).unwrap();
+        let stored = gents_pack::pack::store::PackStore::new(home.path())
+            .import(bytes.as_slice(), None)
+            .unwrap();
+        let make_record = |port: Option<&str>| {
+            let mut record: InstalledPlugin = serde_json::from_value(serde_json::json!({
+                "namespace": "test",
+                "name": "browser_exec",
+                "version": "1.0.0",
+                "digest": "sha256:test",
+                "language": "rust",
+                "owner_pack_coordinate": "test/web",
+                "owner_pack_digest": stored.header.digest,
+                "declaration": declaration,
+            }))
+            .unwrap();
+            if let Some(port) = port {
+                record
+                    .install_variables
+                    .insert("GENTS_BROWSER_WORKER_PORT".into(), port.into());
+            }
+            record.granted = Some(
+                gents_pack::plugin::authority::resolved_manifold(
+                    &record.declaration,
+                    &record.install_variables,
+                )
+                .unwrap(),
+            );
+            record
+        };
+
+        let services = Services::default();
+
+        // Default port works out of the box when no override is recorded.
+        let default_record = make_record(None);
+        let mut input = serde_json::json!({});
+        services
+            .prepare(home.path(), &default_record, &mut input)
+            .await
+            .unwrap();
+        assert_eq!(input["service"]["endpoint"], "http://127.0.0.1:18765");
+        let default_pid = input["service"]["pid"].as_i64().unwrap() as i32;
+
+        // Reconfiguring to a custom port within the SAME archive terminates the old service
+        // and starts a new one without failing the archive declaration integrity check.
+        let custom_record = make_record(Some("19442"));
+        let mut input = serde_json::json!({});
+        services
+            .prepare(home.path(), &custom_record, &mut input)
+            .await
+            .unwrap();
+        assert_eq!(input["service"]["endpoint"], "http://127.0.0.1:19442");
+        let custom_pid = input["service"]["pid"].as_i64().unwrap() as i32;
+        assert_ne!(custom_pid, default_pid);
+        assert_ne!(unsafe { libc::kill(default_pid, 0) }, 0);
+        assert_eq!(services.0.lock().await.len(), 1);
     }
 }

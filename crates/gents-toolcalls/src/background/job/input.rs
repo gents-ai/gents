@@ -1574,6 +1574,7 @@ pub(crate) mod tests {
             data_collection_fields: Default::default(),
             data_collection_schemas: Default::default(),
             gents_version: None,
+            install_variables: Default::default(),
         }
     }
 

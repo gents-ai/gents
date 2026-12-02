@@ -77,7 +77,14 @@ def main():
         action="store_true",
         help="Exercise search, HTTP fetch and rendered reading together on public sources",
     )
+    parser.add_argument(
+        "--worker-port",
+        type=int,
+        help="Loopback port for this trial's browser worker; defaults to the pack default (18765)",
+    )
     args = parser.parse_args()
+    if args.worker_port is not None and not 1 <= args.worker_port <= 65535:
+        parser.error("--worker-port must be 1..65535")
 
     def interrupted(signum, _frame):
         raise InterruptedError(f"Trial interrupted by signal {signum}")
@@ -300,34 +307,36 @@ print(json.dumps(observations))
             ],
             "init",
         )
-        run(
-            [
-                gents,
-                "config",
-                "pack",
-                "install",
-                str(archive),
-                "--home",
-                str(home),
-                "--grant-authority",
-            ],
+        install_cmd = [
+            gents,
+            "config",
+            "pack",
             "install",
-        )
+            str(archive),
+            "--home",
+            str(home),
+            "--grant-authority",
+        ]
+        if args.worker_port is not None:
+            install_cmd += [
+                "--dependency-variable",
+                f"GENTS_BROWSER_WORKER_PORT={args.worker_port}",
+            ]
+        run(install_cmd, "install")
         if not args.managed:
-            setup = run(
-                worker_cli
-                + [
-                    "setup",
-                    "--state",
-                    str(state),
-                    "--allow-host-execution",
-                    "--gents-home",
-                    str(home),
-                    "--gents",
-                    gents,
-                ],
+            setup_cmd = worker_cli + [
                 "setup",
-            )
+                "--state",
+                str(state),
+                "--allow-host-execution",
+                "--gents-home",
+                str(home),
+                "--gents",
+                gents,
+            ]
+            if args.worker_port is not None:
+                setup_cmd += ["--port", str(args.worker_port)]
+            setup = run(setup_cmd, "setup")
             worker_started = True
             assert setup["gents_binding"] == "read"
         execution = root / "execution-config"
