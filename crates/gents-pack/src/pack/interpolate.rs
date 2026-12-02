@@ -122,10 +122,9 @@ pub fn interpolate_with_uses(
 /// The variables `input` names, without resolving them: what a preview shows
 /// as read even where a value is missing.
 pub fn referenced_variables(input: &str) -> Vec<String> {
-    match interpolate_with_uses(input, &|_| None) {
-        Ok((_, used)) => used,
-        Err(missing) => missing,
-    }
+    interpolate_with_uses(input, &|_| Some("x".to_owned()))
+        .map(|(_, used)| used)
+        .unwrap_or_default()
 }
 
 /// Whether [`interpolate_with`] substitutes in `input`, asked of the parser so
@@ -139,6 +138,16 @@ pub fn interpolate_with(
     input: &str,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, Vec<String>> {
+    interpolate_segments_with(input, lookup, &str::to_owned)
+}
+
+/// Substitutes `${NAME}` / `${NAME:-default}` via `lookup` while transforming
+/// literal segments outside `${...}` via `literal`, avoiding double expansion.
+pub fn interpolate_segments_with(
+    input: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    literal: &dyn Fn(&str) -> String,
+) -> Result<String, Vec<String>> {
     let mut out = String::with_capacity(input.len());
     let mut missing: Vec<String> = Vec::new();
     let bytes = input.as_bytes();
@@ -150,7 +159,7 @@ pub fn interpolate_with(
             while i < bytes.len() && bytes[i] != b'$' {
                 i += 1;
             }
-            out.push_str(&input[start..i]);
+            out.push_str(&literal(&input[start..i]));
             continue;
         }
 
@@ -167,7 +176,7 @@ pub fn interpolate_with(
         }
 
         let Some(close) = input[i + 2..].find('}').map(|offset| i + 2 + offset) else {
-            out.push_str(&input[i..]);
+            out.push_str(&literal(&input[i..]));
             break;
         };
 
@@ -317,6 +326,16 @@ mod install_variable_conformance {
         assert!(
             text.contains("TOKEN") && !text.contains("sk-live-host"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn referenced_variables_keeps_defaulted_names_alongside_required_ones() {
+        assert_eq!(
+            super::referenced_variables(
+                "${DEFAULTED:-18765} ${REQUIRED} $${ESCAPED} ${DEFAULTED:-999}"
+            ),
+            vec!["DEFAULTED", "REQUIRED"]
         );
     }
 }

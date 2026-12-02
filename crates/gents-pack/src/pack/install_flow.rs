@@ -80,9 +80,15 @@ pub fn reused_variable_preview(
         .context("pack has no configuration")?;
     let authored: serde_json::Value = serde_json::from_slice(pack.asset(path)?)?;
     let installed = serde_json::to_value(config)?;
-    let uses = crate::pack::interpolate::inspect_install_variables(&authored, &|_| {
+    let mut uses = crate::pack::interpolate::inspect_install_variables(&authored, &|_| {
         Some("preview".into())
     })?;
+    for plugin in &pack.manifest().metadata.plugins {
+        uses.extend(crate::plugin::authority::inspect_plugin_variables(
+            plugin,
+            &|_| Some("preview".into()),
+        )?);
+    }
     let uses = uses.into_iter().map(|entry| {
         let mut parts = entry.path.trim_start_matches('/').splitn(3, '/');
         let field = parts.next().unwrap_or_default();
@@ -199,7 +205,13 @@ fn install_variable_preview_with(
             lookup(name).map(|(value, _)| value)
         }
     };
-    let uses = crate::pack::interpolate::inspect_install_variables(&authored, &environment)?;
+    let mut uses = crate::pack::interpolate::inspect_install_variables(&authored, &environment)?;
+    for plugin in &pack.manifest().metadata.plugins {
+        uses.extend(crate::plugin::authority::inspect_plugin_variables(
+            plugin,
+            &environment,
+        )?);
+    }
     let uses = uses
         .into_iter()
         .map(|entry| {
@@ -336,7 +348,13 @@ pub async fn install_documents_pack_resolved_inner(
     } else {
         None
     };
-    let review = |documents: Vec<serde_json::Value>, needs: serde_json::Value| {
+    let review = |documents: Vec<serde_json::Value>,
+                  needs: serde_json::Value,
+                  root_variables: &std::collections::BTreeMap<String, Option<String>>,
+                  dependency_variables: &[(
+        &PackManifest,
+        &std::collections::BTreeMap<String, Option<String>>,
+    )]| {
         let mut preview = json!({
             "pack": pack.manifest().name,
             "source": pack.label(),
@@ -357,11 +375,13 @@ pub async fn install_documents_pack_resolved_inner(
         if !args.bind_agents.is_empty() {
             preview["bind_agents"] = agent_binding_preview(&args.bind_agents).into();
         }
-        let dependency_manifests: Vec<_> =
-            dependencies.iter().map(ResolvedPack::manifest).collect();
         merge(
             &mut preview,
-            install_review::identity_and_authority(pack.manifest(), &dependency_manifests)?,
+            install_review::identity_and_authority_with_variables(
+                pack.manifest(),
+                root_variables,
+                dependency_variables,
+            )?,
         );
         Ok::<_, anyhow::Error>(preview)
     };
@@ -433,12 +453,25 @@ pub async fn install_documents_pack_resolved_inner(
                 &supplied,
                 &args.environment,
             )?];
+            let (root_vars, dep_vars) = unbound_preview_plugin_variables(
+                pack,
+                &dependencies,
+                &supplied,
+                &args.environment,
+                &environment,
+            );
+            let dep_var_refs: Vec<_> = dep_vars
+                .iter()
+                .map(|(manifest, vars)| (*manifest, vars))
+                .collect();
             let mut preview = review(
                 install_review::authored_documents(
                     &authored,
                     &install_review::VariableFields::of(&variables),
                 )?,
                 install_review::inference_needs(&packs),
+                &root_vars,
+                &dep_var_refs,
             )?;
             preview["install_variables"] = json!(variables);
             return Ok(preview);
@@ -534,6 +567,11 @@ pub async fn install_documents_pack_resolved_inner(
             }))
             .map(|(manifest, preview)| install_review::PackInference::bound(manifest, preview))
             .collect();
+        let dep_var_refs: Vec<_> = prepared
+            .dependencies
+            .iter()
+            .map(|dependency| (&dependency.manifest, dependency.resolved_variables()))
+            .collect();
         let mut preview = review(
             install_review::documents_by_slot(
                 &prepared.config,
@@ -541,6 +579,8 @@ pub async fn install_documents_pack_resolved_inner(
                 &install_review::VariableFields::of(&variables),
             )?,
             install_review::inference_needs(&packs),
+            prepared.resolved_variables(),
+            &dep_var_refs,
         )?;
         preview["inference"] = json!(inference);
         preview["dependency_inference"] = json!(dependency_inference);
@@ -730,6 +770,52 @@ pub async fn install_documents_pack_resolved_inner(
     Ok(result)
 }
 
+type PackVariableMap = std::collections::BTreeMap<String, Option<String>>;
+
+fn unbound_preview_plugin_variables<'a>(
+    pack: &ResolvedPack,
+    dependencies: &'a [ResolvedPack],
+    supplied: &PackVariables,
+    install_environment: &InstallEnvironment,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> (PackVariableMap, Vec<(&'a PackManifest, PackVariableMap)>) {
+    let root_vars = pack
+        .manifest()
+        .metadata
+        .plugins
+        .iter()
+        .flat_map(crate::plugin::authority::plugin_variable_names)
+        .map(|name| {
+            let value = environment(&name);
+            (name, value)
+        })
+        .collect();
+    let dep_vars = dependencies
+        .iter()
+        .map(|dep| {
+            let coordinate = format!(
+                "{}/{}",
+                dep.manifest().metadata.namespace,
+                dep.manifest().name
+            );
+            let vars = dep
+                .manifest()
+                .metadata
+                .plugins
+                .iter()
+                .flat_map(crate::plugin::authority::plugin_variable_names)
+                .map(|name| {
+                    let value = supplied_value(supplied, install_environment, &coordinate, &name)
+                        .map(|(value, _)| value);
+                    (name, value)
+                })
+                .collect();
+            (dep.manifest(), vars)
+        })
+        .collect();
+    (root_vars, dep_vars)
+}
+
 /// The variables one install was given: `NAME=VALUE` and
 /// `NAMESPACE/PACK:NAME=VALUE` ([`parse_variables`]), and the agent slots it
 /// binds ([`parse_agent_bindings`]) as shared variables of that install.
@@ -757,6 +843,9 @@ pub fn installer_environment(
 ) -> Result<std::collections::BTreeMap<String, String>> {
     let mut names = std::collections::BTreeSet::new();
     for pack in packs {
+        for plugin in &pack.manifest().metadata.plugins {
+            names.extend(crate::plugin::authority::plugin_variable_names(plugin));
+        }
         let Some(path) = pack.manifest().config.as_deref() else {
             continue;
         };

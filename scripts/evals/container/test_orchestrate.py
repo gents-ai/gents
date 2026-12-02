@@ -131,7 +131,7 @@ class HostileRun(unittest.TestCase):
                            ("image_id", "gents-eval:abc"), ("image_id", IMAGE_ID + "a"),
                            ("limits", {"disk": "1g,uid=0", "trial_secs": 60}), ("command_execution", "yes"),
                            ("cpuset_pool", "4-7 --privileged"), ("cpuset_pool", "7-4"), ("per_trial", 0),
-                           ("per_trial", "2")):
+                           ("per_trial", "2"), ("order", "random"), ("export_jsonl", "yes")):
             write(self.run_dir / "run.json", {**self.config, key: value})
             with self.assertRaises(ValueError, msg=key):
                 orchestrate.Run(self.run_dir)
@@ -283,6 +283,225 @@ class HostileRun(unittest.TestCase):
         )
         self.assertNotEqual(failed.returncode, 0, failed.stderr)
         self.assertIn("boom on launch", failed.stderr)
+
+    def test_lpt_orders_heavier_cases_first_with_deterministic_tie_breaking_and_lexical_opt_out(self):
+        fixtures = self.run_dir / "source" / orchestrate.FIXTURES
+        write(self.run_dir / "source/scripts/evals/matrix.json", {"default": ["s1", "s2"]})
+        write(fixtures / "ladder/s1/pack_config.json",
+              {"eval_definitions": [{"definition_id": "s1-definition",
+                                     "cases": ["./cases/fast.json", "./cases/tie-a.json"]}]})
+        write(fixtures / "ladder/s1/cases/fast.json", {
+            "case_id": "a-fast", "split": "train",
+            "stages": [{"stage_id": "s1", "prompt": "hi", "checks": [{}]}],
+        })
+        write(fixtures / "ladder/s1/cases/tie-a.json", {
+            "case_id": "tie-a", "split": "train",
+            "stages": [
+                {"stage_id": "s1", "prompt": "p1", "settle": True, "checks": [{}, {}]},
+                {"stage_id": "s2", "seed": {}, "settle": True, "checks": [{}]},
+            ],
+        })
+        write(fixtures / "ladder/s2/pack_config.json",
+              {"eval_definitions": [{"definition_id": "s2-definition",
+                                     "cases": ["./cases/tie-b.json", "./cases/heavy.json"]}]})
+        write(fixtures / "ladder/s2/cases/tie-b.json", {
+            "case_id": "tie-b", "split": "train",
+            "stages": [
+                {"stage_id": "s1", "prompt": "p1", "settle": True, "checks": [{}, {}]},
+                {"stage_id": "s2", "seed": {}, "settle": True, "checks": [{}]},
+            ],
+        })
+        write(fixtures / "ladder/s2/cases/heavy.json", {
+            "case_id": "z-heavy", "split": "train",
+            "stages": [
+                {"stage_id": "s1", "prompt": "build", "continuation": {"max": 2}, "settle": True, "checks": [{}, {}]},
+                {"stage_id": "s2", "seed": {}, "deadline_secs": 900, "settle": True, "checks": [{}, {}]},
+                {"stage_id": "s3", "prompt": "verify", "settle": True, "checks": [{}, {}]},
+            ],
+        })
+        write(self.run_dir / "run.json", {**self.config, "suites": ["s1", "s2"], "trials": 2})
+        lpt_slots, _ = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(lpt_slots, [
+            "s2.z-heavy.t0", "s2.z-heavy.t1",
+            "s1.tie-a.t0", "s2.tie-b.t0",
+            "s1.tie-a.t1", "s2.tie-b.t1",
+            "s1.a-fast.t0", "s1.a-fast.t1",
+        ])
+
+        write(self.run_dir / "run.json", {**self.config, "suites": ["s1", "s2"], "trials": 2, "order": "lexical"})
+        lexical_slots, _ = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(lexical_slots, [
+            "s1.a-fast.t0", "s1.a-fast.t1",
+            "s1.tie-a.t0", "s1.tie-a.t1",
+            "s2.tie-b.t0", "s2.tie-b.t1",
+            "s2.z-heavy.t0", "s2.z-heavy.t1",
+        ])
+
+    def test_lpt_retries_keep_heavy_slot_ahead_of_light_tail_slots(self):
+        fixtures = self.run_dir / "source" / orchestrate.FIXTURES
+        write(fixtures / "ladder/s1/pack_config.json",
+              {"eval_definitions": [{"definition_id": "s1-definition",
+                                     "cases": ["./cases/fast.json", "./cases/heavy.json"]}]})
+        write(fixtures / "ladder/s1/cases/fast.json", {
+            "case_id": "fast", "split": "train",
+            "stages": [{"stage_id": "s1", "prompt": "hi", "checks": [{}]}],
+        })
+        write(fixtures / "ladder/s1/cases/heavy.json", {
+            "case_id": "heavy", "split": "train",
+            "stages": [
+                {"stage_id": "s1", "prompt": "p1", "continuation": {"max": 2}, "settle": True, "checks": [{}, {}]},
+                {"stage_id": "s2", "seed": {}, "deadline_secs": 900, "settle": True, "checks": [{}, {}]},
+            ],
+        })
+        write(self.run_dir / "run.json", {**self.config, "suites": ["s1"], "trials": 1})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        self.assertEqual(slots, ["s1.heavy.t0", "s1.fast.t0"])
+        run.admission = orchestrate.threading.BoundedSemaphore(1)
+        work = orchestrate.queue.PriorityQueue()
+        for index, slot_id in enumerate(slots):
+            work.put((run.slot_priority(slot_id, 0, index), index, slot_id))
+        order = []
+
+        def fake_run_slot(slot_id, replica, relays, suite, cpus):
+            order.append(slot_id)
+            attempt = order.count(slot_id)
+            state = "exit 1" if slot_id == "s1.heavy.t0" and attempt == 1 else "done"
+            write(run.dir / "slots" / slot_id / "state.json", {"state": state, "attempt": attempt})
+
+        with patch.object(run, "replica_ready", return_value=True), patch.object(run, "run_slot", side_effect=fake_run_slot):
+            run.worker(run.replicas[0], work, Mock(), suites)
+        self.assertEqual(order, ["s1.heavy.t0", "s1.heavy.t0", "s1.fast.t0"])
+
+        # An unhealthy replica puts its popped slot back with its LPT tuple priority intact.
+        work_requeue = orchestrate.queue.PriorityQueue()
+        for index, slot_id in enumerate(slots):
+            work_requeue.put((run.slot_priority(slot_id, 0, index), index, slot_id))
+        with patch.object(run, "replica_ready", return_value=False):
+            run.worker(run.replicas[0], work_requeue, Mock(), suites)
+        drained = []
+        while not work_requeue.empty():
+            drained.append(work_requeue.get_nowait()[2])
+        self.assertEqual(drained, ["s1.heavy.t0", "s1.fast.t0"])
+
+    def test_inline_export_flag_passes_env_and_collects_valid_jsonl_without_breaking_verdict(self):
+        write(self.run_dir / "run.json", {**self.config, "export_jsonl": True})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        slot_id = slots[0]
+        absent = subprocess.CalledProcessError(125, "docker run")
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [absent, None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slot_id, run.replicas[0], Mock(), suites["s1"], None)
+        start = docker.call_args_list[0].args[0]
+        self.assertIn("GENTS_EVAL_EXPORT_JSONL=1", start)
+        self.assertIn(f"GENTS_EVAL_EXPORT_TIMEOUT_SECS={orchestrate.INLINE_EXPORT_TIMEOUT_SECS}", start)
+        expected_sleep = str(self.config["limits"]["trial_secs"] + orchestrate.INLINE_EXPORT_MARGIN_SECS + orchestrate.EXPORT_MARGIN_SECS)
+        self.assertEqual(start[-1], expected_sleep)
+
+        (run.dir / "logs" / slot_id).mkdir(parents=True, exist_ok=True)
+        export = run.dir / "slots" / slot_id / "attempts" / "1" / "eval"
+        write(export / "result.json", {"exit_code": 0, "run_ids": ["run-1"]})
+        # Raw U+2028/U+2029 inside JSON strings (as serde_json emits) must not split lines.
+        payload = json.dumps({"run_id": "run-1", "case_id": "s1-case", "note": "a\u2028b\u2029c", "stages": []}, ensure_ascii=False) + "\n"
+        write(export / "export.jsonl", payload)
+        run.settle(slot_id, 1, 0, "exited", export)
+        state = run.state(slot_id)
+        self.assertEqual(state["state"], "done")
+        self.assertEqual(state["export_jsonl"], f"exports/{slot_id}.jsonl")
+        self.assertNotIn("export_jsonl_error", state)
+        exported_path = run.dir / "exports" / f"{slot_id}.jsonl"
+        self.assertEqual(exported_path.read_text(encoding="utf-8"), payload)
+        self.assertFalse((run.dir / "exports" / f"{slot_id}.jsonl.tmp").exists())
+
+        # A missing, symlinked, wrong-run-id, or malformed export.jsonl must never invalidate
+        # done state, and must clear any stale exported file without manual cleanup.
+        for label, setup in (
+            ("missing", lambda path: path.unlink(missing_ok=True)),
+            ("malformed", lambda path: path.write_text("not-json\n")),
+            ("empty", lambda path: path.write_text("\n")),
+            ("wrong-run-id", lambda path: path.write_text(json.dumps({"run_id": "other-run"}) + "\n")),
+            ("symlink", lambda path: (path.unlink(missing_ok=True), path.symlink_to(self.run_dir / "run.json"))),
+        ):
+            with self.subTest(case=label):
+                setup(export / "export.jsonl")
+                run.settle(slot_id, 1, 0, "exited", export)
+                state = run.state(slot_id)
+                self.assertEqual(state["state"], "done")
+                self.assertNotIn("export_jsonl", state)
+                self.assertIn("export_jsonl_error", state)
+                self.assertFalse(exported_path.exists())
+
+    def test_inline_export_is_disabled_by_default(self):
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        slot_id = slots[0]
+        absent = subprocess.CalledProcessError(125, "docker run")
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [absent, None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slot_id, run.replicas[0], Mock(), suites["s1"], None)
+        start = docker.call_args_list[0].args[0]
+        self.assertNotIn("GENTS_EVAL_EXPORT_JSONL=1", start)
+
+        (run.dir / "logs" / slot_id).mkdir(parents=True, exist_ok=True)
+        export = run.dir / "slots" / slot_id / "attempts" / "1" / "eval"
+        write(export / "result.json", {"exit_code": 0, "run_ids": ["run-1"]})
+        write(export / "export.jsonl", json.dumps({"run_id": "run-1"}) + "\n")
+        run.settle(slot_id, 1, 0, "exited", export)
+        self.assertEqual(run.state(slot_id)["state"], "done")
+        self.assertFalse((run.dir / "exports").exists())
+
+    def test_start_records_order_and_export_jsonl_flags(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        bin_dir = self.run_dir.parent / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        docker = bin_dir / "docker"
+        docker.write_text(f"#!/usr/bin/env bash\necho '{IMAGE_ID} {head}'\n")
+        docker.chmod(0o755)
+        setsid = bin_dir / "setsid"
+        setsid.write_text("#!/usr/bin/env bash\nprintf '{}' > summary.json\nexit 0\n")
+        setsid.chmod(0o755)
+        target = self.run_dir / "targets" / "replica-a.json"
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            GENTS_EVAL_CONTAINER_HOST="local",
+            GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
+        )
+        bad_order = subprocess.run(
+            ["bash", str(script), "start", "--name", "bad-order", "--image", "gents-eval:abc",
+             "--target", str(target), "--order", "bogus"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(bad_order.returncode, 2)
+
+        started = subprocess.run(
+            ["bash", str(script), "start", "--name", "with-flags", "--image", "gents-eval:abc",
+             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(started.returncode, 0, started.stderr)
+        staged = self.run_dir.parent / "with-flags" / "run.json"
+        self.assertTrue(staged.is_file(), started.stderr)
+        cfg = json.loads(staged.read_text())
+        self.assertEqual(cfg["order"], "lexical")
+        self.assertTrue(cfg["export_jsonl"])
+
+        defaulted = subprocess.run(
+            ["bash", str(script), "start", "--name", "default-flags", "--image", "gents-eval:abc",
+             "--target", str(target), "--suite", "workflows"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(defaulted.returncode, 0, defaulted.stderr)
+        staged_default = self.run_dir.parent / "default-flags" / "run.json"
+        self.assertTrue(staged_default.is_file(), defaulted.stderr)
+        cfg_default = json.loads(staged_default.read_text())
+        self.assertEqual(cfg_default["order"], "lpt")
+        self.assertFalse(cfg_default["export_jsonl"])
 
 
 if __name__ == "__main__":

@@ -66,10 +66,68 @@ pub(crate) struct Entry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PortVariable {
+    pub(crate) name: String,
+    pub(crate) default: Option<u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DeclaredPort {
+    None,
+    Literal(u16),
+    Variable(PortVariable),
+}
+
+struct DeclaredEntry {
+    pattern: HostPattern,
+    plaintext: bool,
+    port: DeclaredPort,
+    host_prefix: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NetGrant {
     Sealed,
     AnyHost,
     Hosts(Vec<Entry>),
+}
+
+pub(crate) fn parse_canonical_port(text: &str) -> Result<u16, String> {
+    if text.is_empty() || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!(
+            "port {text:?} must be a canonical integer in 1-65535"
+        ));
+    }
+    text.parse::<u16>()
+        .ok()
+        .filter(|port| *port > 0)
+        .ok_or_else(|| format!("port {text:?} is outside 1-65535"))
+}
+
+fn parse_port_variable(port: &str, text: &str) -> Result<PortVariable, String> {
+    let invalid = |why: &str| format!("network allow-list entry {text:?} {why}");
+    let spec = &port[2..port.len() - 1];
+    if spec.contains('{') || spec.contains('}') {
+        return Err(invalid(
+            "must name a single ${VAR} or ${VAR:-port} port variable",
+        ));
+    }
+    let (name, default) = match spec.split_once(":-") {
+        Some((name, default)) => (
+            name,
+            Some(
+                parse_canonical_port(default)
+                    .map_err(|why| invalid(&format!("has invalid default {why}")))?,
+            ),
+        ),
+        None => (spec, None),
+    };
+    crate::operations::pack::validate_variable_name(name)
+        .map_err(|error| invalid(&format!("has invalid port variable: {error}")))?;
+    Ok(PortVariable {
+        name: name.to_owned(),
+        default,
+    })
 }
 
 pub(crate) fn net_grant(net: &NetAccess) -> Result<NetGrant, String> {
@@ -89,42 +147,58 @@ pub(crate) fn net_grant(net: &NetAccess) -> Result<NetGrant, String> {
     }
 }
 
-fn parse_entry(text: &str) -> Result<Entry, String> {
+fn parse_declared_entry(text: &str) -> Result<DeclaredEntry, String> {
     let invalid = |why: &str| format!("network allow-list entry {text:?} {why}");
-    let lower = text.trim().to_ascii_lowercase();
-    let (plaintext, rest) = match (
-        lower.strip_prefix("http://"),
-        lower.strip_prefix("https://"),
-    ) {
-        (Some(rest), _) => (true, rest),
-        (_, Some(rest)) => (false, rest),
-        _ => (false, lower.as_str()),
+    let trimmed = text.trim();
+    let (plaintext, scheme_prefix, rest) = if trimmed
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+    {
+        (true, "http://", &trimmed[7..])
+    } else if trimmed
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+    {
+        (false, "https://", &trimmed[8..])
+    } else {
+        (false, "", trimmed)
     };
-    let (host, port) = match rest.rsplit_once(':') {
-        Some((host, port))
-            if !port.is_empty()
-                && port.bytes().all(|byte| byte.is_ascii_digit())
-                && (!host.contains(':') || host.ends_with(']')) =>
-        {
-            let port = port
-                .parse::<u16>()
-                .ok()
-                .filter(|port| *port > 0)
-                .ok_or_else(|| invalid("has a port outside 1-65535"))?;
-            (host, Some(port))
+    let (host, port) = if rest.ends_with('}') {
+        match rest.rsplit_once(":${") {
+            Some((host, _)) if !host.contains(':') || host.ends_with(']') => {
+                let port = &rest[host.len() + 1..];
+                (
+                    host,
+                    DeclaredPort::Variable(parse_port_variable(port, text)?),
+                )
+            }
+            _ => (rest, DeclaredPort::None),
         }
-        _ => (rest, None),
+    } else {
+        match rest.rsplit_once(':') {
+            Some((host, port))
+                if !port.is_empty()
+                    && port.bytes().all(|byte| byte.is_ascii_digit())
+                    && (!host.contains(':') || host.ends_with(']')) =>
+            {
+                let port = parse_canonical_port(port)
+                    .map_err(|why| invalid(&format!("has invalid {why}")))?;
+                (host, DeclaredPort::Literal(port))
+            }
+            _ => (rest, DeclaredPort::None),
+        }
     };
-    let (wildcard, host) = match host.strip_prefix("*.") {
+    let lower_host = host.to_ascii_lowercase();
+    let (wildcard, host_body) = match lower_host.strip_prefix("*.") {
         Some(domain) => (true, domain),
-        None => (false, host),
+        None => (false, lower_host.as_str()),
     };
-    if host.is_empty() || host.contains(['/', '@', '?', '#', '*']) {
+    if host_body.is_empty() || host_body.contains(['/', '@', '?', '#', '*', '$', '{', '}']) {
         return Err(invalid(
             "must be a host, *.domain or IP literal, optionally with http:// and :port",
         ));
     }
-    let parsed = Url::parse(&format!("https://{host}/"))
+    let parsed = Url::parse(&format!("https://{host_body}/"))
         .ok()
         .and_then(|url| target_host(&url))
         .ok_or_else(|| invalid("does not name a host"))?;
@@ -133,9 +207,31 @@ fn parse_entry(text: &str) -> Result<Entry, String> {
         (true, TargetHost::Name(domain)) => HostPattern::Suffix(domain),
         (true, TargetHost::Ip(_)) => return Err(invalid("puts a wildcard on an IP literal")),
     };
-    Ok(Entry {
+    if wildcard && matches!(port, DeclaredPort::Variable(_)) {
+        return Err(invalid("puts a port variable on a wildcard host"));
+    }
+    Ok(DeclaredEntry {
         pattern,
         plaintext,
+        port,
+        host_prefix: format!("{scheme_prefix}{lower_host}"),
+    })
+}
+
+fn parse_entry(text: &str) -> Result<Entry, String> {
+    let declared = parse_declared_entry(text)?;
+    let port = match declared.port {
+        DeclaredPort::None => None,
+        DeclaredPort::Literal(port) => Some(port),
+        DeclaredPort::Variable(_) => {
+            return Err(format!(
+                "network allow-list entry {text:?} has an unresolved port variable"
+            ))
+        }
+    };
+    Ok(Entry {
+        pattern: declared.pattern,
+        plaintext: declared.plaintext,
         port,
     })
 }
@@ -144,7 +240,85 @@ pub(crate) fn validate_declared(manifold: &Manifold) -> Result<(), String> {
     if manifold.http_timeout_ms == Some(0) {
         return Err("http_timeout_ms must be at least 1; omit it for the default".to_owned());
     }
-    net_grant(&manifold.net).map(|_| ())
+    match &manifold.net {
+        NetAccess::None | NetAccess::OutboundHttp(None) => Ok(()),
+        NetAccess::OutboundHttp(Some(hosts)) => {
+            for host in hosts {
+                parse_declared_entry(host)?;
+            }
+            Ok(())
+        }
+        NetAccess::OutboundFull(_) => Err(
+            "raw TCP (OutboundFull) is never offered to a plugin; declare OutboundHttp, which the host serves"
+                .to_owned(),
+        ),
+    }
+}
+
+pub(crate) fn net_port_variables(net: &NetAccess) -> Vec<(usize, PortVariable)> {
+    let NetAccess::OutboundHttp(Some(hosts)) = net else {
+        return Vec::new();
+    };
+    hosts
+        .iter()
+        .enumerate()
+        .filter_map(
+            |(index, host)| match parse_declared_entry(host).ok()?.port {
+                DeclaredPort::Variable(var) => Some((index, var)),
+                DeclaredPort::None | DeclaredPort::Literal(_) => None,
+            },
+        )
+        .collect()
+}
+
+pub(crate) fn resolve_net_access(
+    net: &NetAccess,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<NetAccess> {
+    resolve_net_access_with_bindings(net, lookup).map(|(resolved, _)| resolved)
+}
+
+pub(crate) fn resolve_net_access_with_bindings(
+    net: &NetAccess,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<(NetAccess, std::collections::BTreeMap<String, String>)> {
+    let NetAccess::OutboundHttp(Some(hosts)) = net else {
+        return Ok((net.clone(), std::collections::BTreeMap::new()));
+    };
+    let mut resolved = Vec::with_capacity(hosts.len());
+    let mut bindings = std::collections::BTreeMap::new();
+    let mut missing = Vec::new();
+    for host in hosts {
+        let parsed = parse_declared_entry(host).map_err(anyhow::Error::msg)?;
+        match parsed.port {
+            DeclaredPort::Variable(var) => {
+                let port = match lookup(&var.name).filter(|value| !value.is_empty()) {
+                    Some(raw) => parse_canonical_port(&raw).map_err(|why| {
+                        anyhow::anyhow!(
+                            "install variable {} for network grant {host:?} has invalid {why}",
+                            var.name
+                        )
+                    })?,
+                    None => match var.default {
+                        Some(port) => port,
+                        None => {
+                            if !missing.iter().any(|seen| seen == &var.name) {
+                                missing.push(var.name);
+                            }
+                            continue;
+                        }
+                    },
+                };
+                bindings.insert(var.name, port.to_string());
+                resolved.push(format!("{}:{port}", parsed.host_prefix));
+            }
+            DeclaredPort::None | DeclaredPort::Literal(_) => resolved.push(host.clone()),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(crate::pack::interpolate::UnsetVariables { names: missing }.into());
+    }
+    Ok((NetAccess::OutboundHttp(Some(resolved)), bindings))
 }
 
 fn target_host(url: &Url) -> Option<TargetHost> {

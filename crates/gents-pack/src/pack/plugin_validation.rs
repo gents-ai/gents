@@ -27,8 +27,9 @@ impl PackPlugin {
             "host_call serves ordinary tool invocations, without job, data or model bindings"
         );
         if let Some(service) = &self.service {
+            let declared_manifold = crate::plugin::authority::declared_manifold(self)?;
             anyhow::ensure!(
-                crate::plugin::authority::declared_manifold(self)?.child_process,
+                declared_manifold.child_process,
                 "plugin service requires child_process authority"
             );
             anyhow::ensure!(
@@ -37,6 +38,15 @@ impl PackPlugin {
                     && !service.argv[0].is_empty(),
                 "plugin service needs a nonempty argv without NUL bytes"
             );
+            anyhow::ensure!(
+                !crate::pack::interpolate::substitutes(&service.argv[0]),
+                "plugin service executable argv[0] cannot use install variables"
+            );
+            crate::plugin::authority::ensure_service_argv_reads_only_port_variables(
+                &self.name,
+                service,
+                &declared_manifold.net,
+            )?;
             anyhow::ensure!(
                 (1..=300).contains(&service.startup_timeout_secs),
                 "service startup_timeout_secs must be 1..300"

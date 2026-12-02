@@ -5,7 +5,8 @@
 # GENTS_EVAL_PER_TRIAL model calls at once, with the image's
 # scripts/evals/run-ladder.sh in a fresh eval home on /eval. Reads the
 # host's read-only /slot/slot.json and /slot/target.json; writes
-# /eval/result.json. Exits 3 when the run failed before any trial started (a
+# /eval/result.json (and /eval/export.jsonl when GENTS_EVAL_EXPORT_JSONL=1 and
+# the trial succeeded). Exits 3 when the run failed before any trial started (a
 # refused freeze), which is not worth retrying.
 set -euo pipefail
 
@@ -74,4 +75,26 @@ with open(path + ".tmp", "w") as out:
     json.dump(result, out, indent=2)
 os.replace(path + ".tmp", path)
 PY
+
+if [ "$status" = 0 ] && [ "${GENTS_EVAL_EXPORT_JSONL:-0}" = 1 ] && [ -n "$PLAN" ]; then
+  RUN_ID=$(python3 - "$EVAL/result.json" <<'PY'
+import json, sys
+runs = json.load(open(sys.argv[1])).get("run_ids") or []
+print(runs[0] if len(runs) == 1 else "")
+PY
+  ) || RUN_ID=""
+  if [ -n "$RUN_ID" ]; then
+    export_cmd=("$GENTS" utils eval export --home "$EVAL/home" --calls final --redaction full \
+      --output-file "$EVAL/export.jsonl.tmp" "$RUN_ID")
+    if command -v timeout >/dev/null 2>&1; then
+      export_cmd=(timeout -k 10 "${GENTS_EVAL_EXPORT_TIMEOUT_SECS:-120}" "${export_cmd[@]}")
+    fi
+    if "${export_cmd[@]}" && mv -f "$EVAL/export.jsonl.tmp" "$EVAL/export.jsonl"; then
+      :
+    else
+      echo "warning: inline eval export failed for $RUN_ID" >&2
+      rm -f "$EVAL/export.jsonl.tmp" "$EVAL/export.jsonl"
+    fi
+  fi
+fi
 exit "$status"

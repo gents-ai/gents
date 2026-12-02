@@ -42,6 +42,9 @@ source consistency checks, not a separate runtime compatibility version.
   consented app-open was never sent. The app's views now hold
   `product-telemetry` and the main view `product-telemetry-app-opened`, and the
   gate refuses a registered app command no capability grants (#4446).
+- A pack that ships several plugins offers one Enable for agent button, which
+  asks which of its tools to enable, instead of repeating the same button on
+  its line for every plugin (#4444).
 
 ## 1.0.0-rc3 - 2026-11-30
 

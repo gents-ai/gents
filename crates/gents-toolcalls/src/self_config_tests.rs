@@ -5075,6 +5075,7 @@ async fn native_pack_local_path_installs_mixed_documents_pack_with_fenced_plugin
             data_collection_fields: Default::default(),
             data_collection_schemas: Default::default(),
             gents_version: None,
+            install_variables: Default::default(),
         },
     )
     .unwrap();
