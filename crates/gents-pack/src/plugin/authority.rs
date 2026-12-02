@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use afterburner_core::manifold::{EnvAccess, FsAccess, Manifold, NetAccess};
 use anyhow::{Context, Result};
 
-use crate::pack::PackPlugin;
+use crate::pack::{PackPlugin, PluginService};
 
 pub fn declared_manifold(plugin: &PackPlugin) -> Result<Manifold> {
     match &plugin.manifold {
@@ -13,6 +15,226 @@ pub fn declared_manifold(plugin: &PackPlugin) -> Result<Manifold> {
         }),
         None => Ok(Manifold::sealed()),
     }
+}
+
+pub fn resolved_manifold(
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, String>,
+) -> Result<Manifold> {
+    let mut declared = declared_manifold(plugin)?;
+    declared.net =
+        super::http_calls::resolve_net_access(&declared.net, &|name| variables.get(name).cloned())?;
+    Ok(declared)
+}
+
+pub fn plugin_variable_names(plugin: &PackPlugin) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut push = |name: String| {
+        if !names.iter().any(|seen| seen == &name) {
+            names.push(name);
+        }
+    };
+    if let Ok(declared) = declared_manifold(plugin) {
+        for (_, var) in super::http_calls::net_port_variables(&declared.net) {
+            push(var.name);
+        }
+    }
+    if let Some(service) = &plugin.service {
+        for arg in service.argv.iter().skip(1) {
+            for name in crate::pack::interpolate::referenced_variables(arg) {
+                push(name);
+            }
+        }
+    }
+    names
+}
+
+pub fn inspect_plugin_variables(
+    plugin: &PackPlugin,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<
+    Vec<crate::pack::interpolate::InstallVariableUse>,
+    crate::pack::interpolate::UnsetVariables,
+> {
+    let mut uses = Vec::new();
+    let mut missing = Vec::new();
+    let mut record = |path: String, text: &str| {
+        let seen = std::cell::RefCell::new(BTreeMap::new());
+        match crate::pack::interpolate::interpolate_with(text, &|name| {
+            seen.borrow_mut()
+                .entry(name.to_owned())
+                .or_insert_with(|| environment(name))
+                .clone()
+        }) {
+            Ok(resolved) => {
+                let variables = seen.into_inner();
+                if !variables.is_empty() {
+                    uses.push(crate::pack::interpolate::InstallVariableUse {
+                        path,
+                        variables,
+                        resolved,
+                    });
+                }
+            }
+            Err(names) => {
+                for name in names {
+                    if !missing.iter().any(|seen| seen == &name) {
+                        missing.push(name);
+                    }
+                }
+            }
+        }
+    };
+    if let Ok(Manifold {
+        net: NetAccess::OutboundHttp(Some(hosts)),
+        ..
+    }) = declared_manifold(plugin)
+    {
+        for (index, host) in hosts.iter().enumerate() {
+            if crate::pack::interpolate::substitutes(host) {
+                record(
+                    format!("/plugins/{}/manifold/net/OutboundHttp/{index}", plugin.name),
+                    host,
+                );
+            }
+        }
+    }
+    if let Some(service) = &plugin.service {
+        for (index, arg) in service.argv.iter().enumerate().skip(1) {
+            if crate::pack::interpolate::substitutes(arg) {
+                record(
+                    format!("/plugins/{}/service/argv/{index}", plugin.name),
+                    arg,
+                );
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Err(crate::pack::interpolate::UnsetVariables { names: missing });
+    }
+    Ok(uses)
+}
+
+pub fn ensure_service_argv_reads_only_port_variables(
+    plugin_name: &str,
+    service: &PluginService,
+    net: &NetAccess,
+) -> Result<()> {
+    let net_port_vars: std::collections::BTreeSet<String> =
+        super::http_calls::net_port_variables(net)
+            .into_iter()
+            .map(|(_, var)| var.name)
+            .collect();
+    for arg in service.argv.iter().skip(1) {
+        for name in crate::pack::interpolate::referenced_variables(arg) {
+            crate::operations::pack::validate_variable_name(&name).with_context(|| {
+                format!("plugin {plugin_name:?} service argv has invalid install variable")
+            })?;
+            anyhow::ensure!(
+                net_port_vars.contains(&name),
+                "plugin {plugin_name:?} service argv references install variable {name:?}, which is not a declared OutboundHttp port variable",
+            );
+        }
+    }
+    Ok(())
+}
+
+pub fn resolve_plugin_variables(
+    plugin: &PackPlugin,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<BTreeMap<String, String>> {
+    let names = plugin_variable_names(plugin);
+    if names.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let declared = declared_manifold(plugin)?;
+    if let Some(service) = &plugin.service {
+        ensure_service_argv_reads_only_port_variables(&plugin.name, service, &declared.net)?;
+    }
+    let mut looked_up: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for name in &names {
+        let value = lookup(name).filter(|value| !value.is_empty());
+        looked_up.insert(name.clone(), value);
+    }
+    let cached = |name: &str| looked_up.get(name).cloned().flatten();
+    let (_, resolved) =
+        super::http_calls::resolve_net_access_with_bindings(&declared.net, &cached)?;
+    if let Some(service) = &plugin.service {
+        let _ = resolve_service_argv(service, &resolved)?;
+    }
+    Ok(resolved)
+}
+
+pub fn resolved_authority_description(
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, Option<String>>,
+) -> Result<Option<(String, Manifold)>> {
+    let resolved =
+        resolve_plugin_variables(plugin, &|name| variables.get(name).cloned().flatten())?;
+    let manifold = resolved_manifold(plugin, &resolved)?;
+    Ok(describe_plugin_authority(plugin, &manifold).map(|asks| (asks, manifold)))
+}
+
+pub fn resolve_service_argv(
+    service: &PluginService,
+    variables: &BTreeMap<String, String>,
+) -> Result<Vec<String>> {
+    resolve_service_argv_with_paths(service, variables, None, None)
+}
+
+pub fn resolve_service_argv_with_paths(
+    service: &PluginService,
+    variables: &BTreeMap<String, String>,
+    pack: Option<&str>,
+    state: Option<&str>,
+) -> Result<Vec<String>> {
+    anyhow::ensure!(
+        !service.argv.is_empty() && !service.argv[0].is_empty(),
+        "plugin service needs a nonempty argv"
+    );
+    anyhow::ensure!(
+        !crate::pack::interpolate::substitutes(&service.argv[0]),
+        "plugin service executable argv[0] cannot use install variables"
+    );
+    let replace_paths = |segment: &str| {
+        let out = match pack {
+            Some(pack) => segment.replace("{pack}", pack),
+            None => segment.to_owned(),
+        };
+        match state {
+            Some(state) => out.replace("{state}", state),
+            None => out,
+        }
+    };
+    let mut resolved = Vec::with_capacity(service.argv.len());
+    resolved.push(replace_paths(&service.argv[0]));
+    let mut missing = Vec::new();
+    for arg in service.argv.iter().skip(1) {
+        match crate::pack::interpolate::interpolate_segments_with(
+            arg,
+            &|name| variables.get(name).cloned(),
+            &replace_paths,
+        ) {
+            Ok(value) => {
+                anyhow::ensure!(
+                    !value.contains('\0'),
+                    "resolved plugin service argument contains a NUL byte"
+                );
+                resolved.push(value);
+            }
+            Err(names) => {
+                for name in names {
+                    if !missing.iter().any(|seen| seen == &name) {
+                        missing.push(name);
+                    }
+                }
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Err(crate::pack::interpolate::UnsetVariables { names: missing }.into());
+    }
+    Ok(resolved)
 }
 
 /// This is declared scope; effective access is still decided by the installed grant.
@@ -120,7 +342,16 @@ pub fn grant_for(
     previous: Option<&Manifold>,
     consent: bool,
 ) -> Result<Manifold, GrantError> {
-    let declared = declared_manifold(plugin)?;
+    grant_for_with_variables(plugin, &BTreeMap::new(), previous, consent)
+}
+
+pub fn grant_for_with_variables(
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, String>,
+    previous: Option<&Manifold>,
+    consent: bool,
+) -> Result<Manifold, GrantError> {
+    let declared = resolved_manifold(plugin, variables)?;
     let Some(asks) = describe_manifold(&declared) else {
         return Ok(Manifold::sealed());
     };
@@ -279,5 +510,143 @@ mod tests {
             describe_plugin_authority(&declaration, &manifold).expect("must describe");
         assert!(description.contains("HTTP to any host"));
         assert!(description.contains("reads one directory its caller binds, per call"));
+    }
+
+    #[test]
+    fn port_variable_grants_resolve_defaults_and_require_fresh_consent_on_port_change() {
+        let mut declaration = plugin(Some(serde_json::json!({
+            "fs": "None",
+            "net": {"OutboundHttp": ["http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"]},
+            "env": "None",
+            "crypto": false,
+            "child_process": true
+        })));
+        declaration.service = Some(PluginService {
+            argv: vec![
+                "uv".into(),
+                "run".into(),
+                "--port".into(),
+                "${GENTS_BROWSER_WORKER_PORT:-18765}".into(),
+            ],
+            startup_timeout_secs: 60,
+            optional: true,
+            skip_when: Default::default(),
+        });
+
+        let default_vars = resolve_plugin_variables(&declaration, &|_| None).unwrap();
+        assert_eq!(
+            default_vars
+                .get("GENTS_BROWSER_WORKER_PORT")
+                .map(String::as_str),
+            Some("18765")
+        );
+        let default_granted =
+            grant_for_with_variables(&declaration, &default_vars, None, true).unwrap();
+        assert_eq!(
+            default_granted.net,
+            NetAccess::OutboundHttp(Some(vec!["http://127.0.0.1:18765".into()]))
+        );
+        assert_eq!(
+            resolve_service_argv(declaration.service.as_ref().unwrap(), &default_vars).unwrap(),
+            vec!["uv", "run", "--port", "18765"]
+        );
+
+        assert_eq!(
+            grant_for_with_variables(&declaration, &default_vars, Some(&default_granted), false)
+                .unwrap(),
+            default_granted
+        );
+
+        let custom_vars = resolve_plugin_variables(&declaration, &|name| {
+            (name == "GENTS_BROWSER_WORKER_PORT").then(|| "19442".into())
+        })
+        .unwrap();
+        assert_eq!(
+            custom_vars
+                .get("GENTS_BROWSER_WORKER_PORT")
+                .map(String::as_str),
+            Some("19442")
+        );
+        let refused =
+            grant_for_with_variables(&declaration, &custom_vars, Some(&default_granted), false)
+                .unwrap_err();
+        assert!(
+            refused.to_string().contains("http://127.0.0.1:19442"),
+            "{refused}"
+        );
+        let custom_granted =
+            grant_for_with_variables(&declaration, &custom_vars, Some(&default_granted), true)
+                .unwrap();
+        assert_eq!(
+            custom_granted.net,
+            NetAccess::OutboundHttp(Some(vec!["http://127.0.0.1:19442".into()]))
+        );
+        assert_eq!(
+            resolve_service_argv(declaration.service.as_ref().unwrap(), &custom_vars).unwrap(),
+            vec!["uv", "run", "--port", "19442"]
+        );
+    }
+
+    #[test]
+    fn service_argv_rejects_variables_not_declared_as_outbound_http_ports_and_avoids_double_expansion(
+    ) {
+        let mut undeclared = plugin(Some(serde_json::json!({
+            "fs": "None",
+            "net": {"OutboundHttp": ["http://127.0.0.1:18765"]},
+            "env": "None",
+            "crypto": false,
+            "child_process": true
+        })));
+        undeclared.service = Some(PluginService {
+            argv: vec![
+                "uv".into(),
+                "--secret".into(),
+                "${API_KEY:-fallback}".into(),
+            ],
+            startup_timeout_secs: 60,
+            optional: true,
+            skip_when: Default::default(),
+        });
+        let validate_err = undeclared.validate().unwrap_err().to_string();
+        assert!(
+            validate_err.contains("not a declared OutboundHttp port variable"),
+            "{validate_err}"
+        );
+        let resolve_err = resolve_plugin_variables(&undeclared, &|_| Some("leaked".into()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            resolve_err.contains("not a declared OutboundHttp port variable"),
+            "{resolve_err}"
+        );
+
+        let service = PluginService {
+            argv: vec![
+                "uv".into(),
+                "{pack}/worker".into(),
+                "{state}/worker".into(),
+                "${PORT:-18765}".into(),
+            ],
+            startup_timeout_secs: 60,
+            optional: true,
+            skip_when: Default::default(),
+        };
+        let vars = BTreeMap::from([("PORT".into(), "{pack}".into())]);
+        let argv = resolve_service_argv_with_paths(
+            &service,
+            &vars,
+            Some("/tmp/${PORT}/pack"),
+            Some("/tmp/${PORT}/state"),
+        )
+        .unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "uv",
+                "/tmp/${PORT}/pack/worker",
+                "/tmp/${PORT}/state/worker",
+                "{pack}",
+            ]
+        );
     }
 }

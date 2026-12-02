@@ -396,6 +396,18 @@ impl PreparedDocumentPackInstall {
             .find(|dependency| dependency.coordinate == coordinate && dependency.snapshot.is_some())
             .map(|dependency| &dependency.config)
     }
+    pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
+        &self.variables
+    }
+}
+
+impl PreparedDependency {
+    pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
+        &self.variables
+    }
+    pub(crate) fn installs_plugins(&self) -> bool {
+        self.snapshot.is_none() || self.reconfigure
+    }
 }
 
 /// The record a plugin installation left in the node's local plugin home.
@@ -531,12 +543,14 @@ pub async fn prepare_document_pack_install(
                 let path = manifest.config.as_deref().context("pack has no config")?;
                 let authored: serde_json::Value = serde_json::from_slice(archive.asset(path)?)?;
                 let captured = std::sync::Mutex::new(BTreeMap::new());
-                super::super::interpolate::inspect_install_variables(&authored, &|name| {
+                let resolve = |name: &str| {
                     if name == "GENTS_PACK_NODE_DID" {
                         return Some(owner.to_owned());
                     }
                     capture_variable(&captured, name, || root.resolve(name, environment))
-                })?;
+                };
+                super::super::interpolate::inspect_install_variables(&authored, &resolve)?;
+                capture_plugin_variables(manifest, &resolve)?;
                 let variables = captured.into_inner().unwrap_or_else(|e| e.into_inner());
                 root.with_variables(variables)
             }
@@ -751,6 +765,8 @@ async fn prepare_document_pack_archive_inputs(
     }
     let root = root_install_variables(access, owner, archive.manifest()).await?;
     let captured = std::sync::Mutex::new(BTreeMap::new());
+    let resolve =
+        |name: &str| capture_variable(&captured, name, || root.resolve(name, environment));
     let loaded = super::super::agent_bindings::load_pack_install_config_with_dependencies(
         access,
         archive.manifest(),
@@ -758,7 +774,7 @@ async fn prepare_document_pack_archive_inputs(
             node_did: owner.to_owned(),
         },
         &|path| archive.asset(path).map(<[u8]>::to_vec),
-        &|name| capture_variable(&captured, name, || root.resolve(name, environment)),
+        &resolve,
         installed_via,
         super::super::agent_bindings::PackBindingInputs {
             available: &available,
@@ -773,6 +789,7 @@ async fn prepare_document_pack_archive_inputs(
         },
     )
     .await?;
+    capture_plugin_variables(archive.manifest(), &resolve)?;
     let mut root = root.with_variables(super::super::agent_bindings::recorded_variables(
         captured.into_inner().unwrap_or_else(|e| e.into_inner()),
     ));
@@ -954,6 +971,16 @@ async fn root_install_variables(
     })
 }
 
+fn capture_plugin_variables(
+    manifest: &super::super::PackManifest,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    for plugin in &manifest.metadata.plugins {
+        let _ = crate::plugin::authority::resolve_plugin_variables(plugin, lookup)?;
+    }
+    Ok(())
+}
+
 /// A repeated variable resolves once, so one installation cannot observe two values.
 fn capture_variable(
     captured: &std::sync::Mutex<BTreeMap<String, Option<String>>>,
@@ -1067,12 +1094,14 @@ async fn load_dependency(
         bindings,
     )
     .await;
+    let plugin_vars = capture_plugin_variables(manifest, &|name| resolver.resolve(name));
     let variables = super::super::agent_bindings::recorded_variables(
         resolver
             .finish()
             .with_context(|| format!("preparing dependency {coordinate}"))?,
     );
     let mut bound = bound?;
+    plugin_vars?;
     let installer_root_tools = default_host_tool_roots(
         access,
         owner,
@@ -1663,20 +1692,24 @@ pub async fn install_prepared_document_pack(
             })?;
         }
     }
-    let all = std::iter::once(archive.manifest()).chain(
+    let all = std::iter::once((archive.manifest(), &prepared.variables)).chain(
         prepared
             .dependencies
             .iter()
-            .filter(|dependency| dependency.snapshot.is_none())
-            .map(|dependency| &dependency.manifest),
+            .filter(|dependency| dependency.snapshot.is_none() || dependency.reconfigure)
+            .map(|dependency| (&dependency.manifest, &dependency.variables)),
     );
-    for manifest in all {
+    for (manifest, variables) in all {
         for plugin in &manifest.metadata.plugins {
             let home = plugin_home.context("pack plugins require the node's local plugin home")?;
-            crate::plugin::store::grant_on_install(
+            let resolved = crate::plugin::authority::resolve_plugin_variables(plugin, &|name| {
+                variables.get(name).cloned().flatten()
+            })?;
+            crate::plugin::store::grant_on_install_with_variables(
                 home,
                 &manifest.metadata.namespace,
                 plugin,
+                &resolved,
                 grant_authority,
             )?;
         }
@@ -1962,7 +1995,7 @@ pub(super) fn document_graph_stages(
             snapshot: dependency.snapshot.clone(),
             variables: Some(dependency.variables.clone()),
             reconfigure: dependency.reconfigure,
-            reuse_plugins: dependency.snapshot.is_some(),
+            reuse_plugins: dependency.snapshot.is_some() && !dependency.reconfigure,
             installer_root_tools: dependency.installer_root_tools.clone(),
         });
     }
@@ -2222,6 +2255,7 @@ pub(super) async fn stage_document_plugins(
             digest: stage.digest.clone(),
             assets: stage.assets.clone(),
             bindings: stage.bindings.clone(),
+            variables: stage.variables.clone().unwrap_or_default(),
         })
         .collect::<Vec<_>>();
     let has_references = stages.iter().any(|stage| {

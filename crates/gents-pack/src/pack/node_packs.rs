@@ -147,7 +147,6 @@ pub enum LocalPackError {
 pub struct DocumentsPlan {
     pub prior: Option<Value>,
     pub dependencies: Vec<Distribution>,
-    pub blockers: Vec<Value>,
     pub missing_slots: BTreeSet<String>,
     pub inspected: Vec<PackInferenceBindingPreview>,
 }
@@ -388,9 +387,55 @@ impl<'a> NodePacks<'a> {
         Ok(asked)
     }
 
+    /// What installing a prepared documents pack and its dependencies grants
+    /// each plugin, with install-time plugin variables resolved.
+    pub fn authority_asked_for_prepared(
+        &self,
+        manifest: &PackManifest,
+        prepared: &PreparedDocumentPackInstall,
+    ) -> Result<Vec<Value>> {
+        let mut asked = plugin_lifecycle::authority_asked_with_variables(
+            manifest,
+            prepared.resolved_variables(),
+        )?;
+        for dependency in &prepared.dependencies {
+            asked.extend(plugin_lifecycle::authority_asked_with_variables(
+                &dependency.manifest,
+                dependency.resolved_variables(),
+            )?);
+        }
+        Ok(asked)
+    }
+
     /// Why `manifest`'s plugins cannot be installed with this actor's consent.
     pub fn install_blockers(&self, manifest: &PackManifest) -> Vec<Value> {
         plugin_lifecycle::install_blockers(self.home(), manifest, self.grants_authority)
+    }
+
+    /// Why a prepared documents pack's plugins cannot be installed with this
+    /// actor's consent, checked against their resolved install variables.
+    pub fn install_blockers_for_prepared(
+        &self,
+        manifest: &PackManifest,
+        prepared: &PreparedDocumentPackInstall,
+    ) -> Vec<Value> {
+        let mut blockers = plugin_lifecycle::install_blockers_with_variables(
+            self.home(),
+            manifest,
+            prepared.resolved_variables(),
+            self.grants_authority,
+        );
+        for dependency in &prepared.dependencies {
+            if dependency.installs_plugins() {
+                blockers.extend(plugin_lifecycle::install_blockers_with_variables(
+                    self.home(),
+                    &dependency.manifest,
+                    dependency.resolved_variables(),
+                    self.grants_authority,
+                ));
+            }
+        }
+        blockers
     }
 
     /// The documents of `coordinate` edited since it was installed, which an
@@ -437,10 +482,6 @@ impl<'a> NodePacks<'a> {
                 .map_err(anyhow::Error::from)?,
             );
         }
-        let mut blockers = self.install_blockers(distribution.manifest());
-        for dependency in &dependencies {
-            blockers.extend(self.install_blockers(dependency.manifest()));
-        }
         let manifests = || {
             std::iter::once(distribution.manifest())
                 .chain(dependencies.iter().map(Distribution::manifest))
@@ -481,7 +522,6 @@ impl<'a> NodePacks<'a> {
         Ok(DocumentsPlan {
             prior,
             dependencies,
-            blockers,
             missing_slots,
             inspected,
         })

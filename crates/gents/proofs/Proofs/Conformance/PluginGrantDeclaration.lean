@@ -10,6 +10,7 @@ deriving instance ToJson for Pack.PluginGrantDeclaration.NetKind
 structure EntryInput where
   wildcard : Bool
   literal : Bool
+  portVariable : Bool
   deriving ToJson
 
 structure DeclarationInput where
@@ -20,11 +21,18 @@ structure DeclarationInput where
 
 def entryShapes : List (List EntryInput) :=
   [ []
-  , [{ wildcard := false, literal := false }]
-  , [{ wildcard := false, literal := true }]
-  , [{ wildcard := true, literal := false }]
-  , [{ wildcard := true, literal := true }]
-  , [{ wildcard := false, literal := false }, { wildcard := true, literal := true }] ]
+  , [{ wildcard := false, literal := false, portVariable := false }]
+  , [{ wildcard := false, literal := true, portVariable := false }]
+  , [{ wildcard := true, literal := false, portVariable := false }]
+  , [{ wildcard := true, literal := true, portVariable := false }]
+  , [{ wildcard := false, literal := false, portVariable := true }]
+  , [{ wildcard := false, literal := true, portVariable := true }]
+  , [{ wildcard := true, literal := false, portVariable := true }]
+  , [{ wildcard := true, literal := true, portVariable := true }]
+  , [ { wildcard := false, literal := false, portVariable := false }
+    , { wildcard := true, literal := true, portVariable := false } ]
+  , [ { wildcard := false, literal := true, portVariable := true }
+    , { wildcard := true, literal := false, portVariable := true } ] ]
 
 @[conformance_family]
 def accepted : Family DeclarationInput Bool where
@@ -34,7 +42,8 @@ def accepted : Family DeclarationInput Bool where
         { net, entries, httpTimeoutMs := timeout }
   model := fun i => Pack.PluginGrantDeclaration.servable
     { net := i.net
-      entries := i.entries.map (fun e => (⟨e.wildcard, e.literal⟩ : Pack.PluginGrantDeclaration.Entry))
+      entries := i.entries.map (fun e =>
+        (⟨e.wildcard, e.literal, e.portVariable⟩ : Pack.PluginGrantDeclaration.Entry))
       httpTimeoutMs := i.httpTimeoutMs }
 
 end Conformance.PluginGrantDeclaration

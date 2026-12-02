@@ -395,7 +395,7 @@
         "fs": "None",
         "net": {
           "OutboundHttp": [
-            "http://127.0.0.1:18765"
+            "http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"
           ]
         },
         "env": "None",
@@ -510,6 +510,8 @@
           "managed",
           "--state",
           "{state}/worker",
+          "--port",
+          "${GENTS_BROWSER_WORKER_PORT:-18765}",
           "--allow-host-execution"
         ],
         "startup_timeout_secs": 120,

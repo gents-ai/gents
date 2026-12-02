@@ -121,6 +121,11 @@ pub struct InstalledPlugin {
     /// for; absent counts as `core_packs::Release::BASELINE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gents_version: Option<crate::pack::core_packs::Release>,
+    /// Concrete install-time variable values bound for this plugin's network
+    /// grant and managed service arguments, keeping `declaration` equal to the
+    /// owning pack archive.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub install_variables: std::collections::BTreeMap<String, String>,
 }
 
 /// A plugin's data grant: the manifest's `data` declaration, the field names
@@ -265,6 +270,16 @@ pub fn grant_on_install(
     plugin: &crate::pack::PackPlugin,
     consent: bool,
 ) -> Result<Option<crate::plugin::Manifold>, super::authority::GrantError> {
+    grant_on_install_with_variables(home, namespace, plugin, &BTreeMap::new(), consent)
+}
+
+pub fn grant_on_install_with_variables(
+    home: &Path,
+    namespace: &str,
+    plugin: &crate::pack::PackPlugin,
+    variables: &BTreeMap<String, String>,
+    consent: bool,
+) -> Result<Option<crate::plugin::Manifold>, super::authority::GrantError> {
     let previous = match read_record(home, namespace, &plugin.name) {
         Ok(record) => Some(record),
         Err(error) if is_not_found(&error) => None,
@@ -281,7 +296,12 @@ pub fn grant_on_install(
         });
     }
     let previous_ceiling = previous.as_ref().map(InstalledPlugin::ceiling);
-    let granted = super::authority::grant_for(plugin, previous_ceiling.as_ref(), consent)?;
+    let granted = super::authority::grant_for_with_variables(
+        plugin,
+        variables,
+        previous_ceiling.as_ref(),
+        consent,
+    )?;
     Ok((granted != super::Manifold::sealed() || plugin.limits.is_some()).then_some(granted))
 }
 
@@ -675,6 +695,7 @@ mod tests {
             data_collection_fields: Default::default(),
             data_collection_schemas: Default::default(),
             gents_version: None,
+            install_variables: Default::default(),
         }
     }
 

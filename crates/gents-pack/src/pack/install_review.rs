@@ -149,20 +149,36 @@ pub fn identity_and_authority(
     manifest: &PackManifest,
     dependencies: &[&PackManifest],
 ) -> Result<Value> {
-    let packs = || std::iter::once(manifest).chain(dependencies.iter().copied());
+    let empty = std::collections::BTreeMap::new();
+    let dependencies: Vec<_> = dependencies.iter().map(|pack| (*pack, &empty)).collect();
+    identity_and_authority_with_variables(manifest, &empty, &dependencies)
+}
+
+pub fn identity_and_authority_with_variables(
+    manifest: &PackManifest,
+    root_variables: &std::collections::BTreeMap<String, Option<String>>,
+    dependencies: &[(
+        &PackManifest,
+        &std::collections::BTreeMap<String, Option<String>>,
+    )],
+) -> Result<Value> {
+    let packs = || std::iter::once((manifest, root_variables)).chain(dependencies.iter().copied());
     let mut authority = Vec::new();
-    for plugin in packs().flat_map(|pack| &pack.metadata.plugins) {
-        let declared = crate::plugin::authority::declared_manifold(plugin)?;
-        if let Some(asks) = crate::plugin::authority::describe_plugin_authority(plugin, &declared) {
-            authority.push(json!({ "plugin": plugin.name, "asks": asks }));
+    for (pack, variables) in packs() {
+        for plugin in &pack.metadata.plugins {
+            if let Some((asks, _)) =
+                crate::plugin::authority::resolved_authority_description(plugin, variables)?
+            {
+                authority.push(json!({ "plugin": plugin.name, "asks": asks }));
+            }
         }
     }
     Ok(json!({
         "coordinate": format!("{}/{}", manifest.metadata.namespace, manifest.name),
         "version": manifest.version,
         "description": manifest.description,
-        "installed_plugins": packs().flat_map(|pack| &pack.metadata.plugins).collect::<Vec<_>>(),
-        "ux_plugins": packs().flat_map(|pack| &pack.metadata.ux).collect::<Vec<_>>(),
+        "installed_plugins": packs().flat_map(|(pack, _)| &pack.metadata.plugins).collect::<Vec<_>>(),
+        "ux_plugins": packs().flat_map(|(pack, _)| &pack.metadata.ux).collect::<Vec<_>>(),
         "authority": authority,
     }))
 }
@@ -700,5 +716,40 @@ mod tests {
             .assets
             .push("schemas/fixture_job.patch.json".into());
         assert_eq!(collections(&manifest, |_| Ok(Vec::new())).unwrap(), None);
+    }
+
+    #[test]
+    fn authority_review_resolves_plugin_port_variables_from_defaults_and_overrides() {
+        let mut manifest = fixture("documents_fixture").manifest().clone();
+        manifest.metadata.plugins = vec![serde_json::from_value(json!({
+            "name": "browser_exec",
+            "description": "Browser",
+            "artifact": "plugins/browser_exec.afb",
+            "language": "rust",
+            "input_schema": {"type": "object"},
+            "manifold": {
+                "fs": "None",
+                "net": {"OutboundHttp": ["http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"]},
+                "env": "None",
+                "crypto": false,
+                "child_process": true
+            },
+        }))
+        .unwrap()];
+        let default_identity = identity_and_authority(&manifest, &[]).unwrap();
+        assert_eq!(
+            default_identity["authority"],
+            json!([{"plugin": "browser_exec", "asks": "HTTP to http://127.0.0.1:18765; subprocesses"}])
+        );
+        let custom_vars = std::collections::BTreeMap::from([(
+            "GENTS_BROWSER_WORKER_PORT".to_owned(),
+            Some("19442".to_owned()),
+        )]);
+        let custom_identity =
+            identity_and_authority_with_variables(&manifest, &custom_vars, &[]).unwrap();
+        assert_eq!(
+            custom_identity["authority"],
+            json!([{"plugin": "browser_exec", "asks": "HTTP to http://127.0.0.1:19442; subprocesses"}])
+        );
     }
 }

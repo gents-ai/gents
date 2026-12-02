@@ -149,12 +149,22 @@ fn declared_network_grants_are_servable_exactly_when_the_model_says() {
                 input
                     .entries
                     .iter()
-                    .map(|entry| match (entry.wildcard, entry.literal) {
-                        (true, true) => "*.10.0.0.1".to_owned(),
-                        (true, false) => "*.example.com".to_owned(),
-                        (false, true) => "10.0.0.1".to_owned(),
-                        (false, false) => "api.example.com".to_owned(),
-                    })
+                    .map(
+                        |entry| match (entry.wildcard, entry.literal, entry.port_variable) {
+                            (true, true, false) => "*.10.0.0.1".to_owned(),
+                            (true, true, true) => "*.10.0.0.1:${PORT:-18765}".to_owned(),
+                            (true, false, false) => "*.example.com".to_owned(),
+                            (true, false, true) => "*.example.com:${PORT:-18765}".to_owned(),
+                            (false, true, false) => "10.0.0.1".to_owned(),
+                            (false, true, true) => {
+                                "http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}".to_owned()
+                            }
+                            (false, false, false) => "api.example.com".to_owned(),
+                            (false, false, true) => {
+                                "https://api.example.com:${API_PORT:-8443}".to_owned()
+                            }
+                        },
+                    )
                     .collect(),
             )),
             "raw_tcp" => NetAccess::OutboundFull(None),
@@ -493,4 +503,130 @@ fn malformed_http_calls_are_named() {
         assert!(error.contains(why), "{error}");
     }
     assert!(parse_batch(&json!({"http_calls": true})).unwrap().is_none());
+}
+
+#[test]
+fn port_variables_validate_at_declaration_and_resolve_to_exact_origins() {
+    let templated = NetAccess::OutboundHttp(Some(vec![
+        "http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}".into(),
+    ]));
+    assert!(validate_declared(&Manifold {
+        net: templated.clone(),
+        ..Manifold::sealed()
+    })
+    .is_ok());
+    assert!(
+        net_grant(&templated)
+            .unwrap_err()
+            .contains("unresolved port variable"),
+        "unresolved port variables must never reach the runtime HTTP enforcer"
+    );
+
+    let default_resolved = resolve_net_access(&templated, &|_| None).unwrap();
+    assert_eq!(
+        default_resolved,
+        NetAccess::OutboundHttp(Some(vec!["http://127.0.0.1:18765".into()]))
+    );
+    let custom_resolved = resolve_net_access(&templated, &|name| {
+        (name == "GENTS_BROWSER_WORKER_PORT").then(|| "19442".into())
+    })
+    .unwrap();
+    assert_eq!(
+        custom_resolved,
+        NetAccess::OutboundHttp(Some(vec!["http://127.0.0.1:19442".into()]))
+    );
+
+    let custom_grant = net_grant(&custom_resolved).unwrap();
+    assert!(admit(
+        &custom_grant,
+        &Url::parse("http://127.0.0.1:19442/call").unwrap(),
+        PLUGIN,
+    )
+    .is_ok());
+    assert!(admit(
+        &custom_grant,
+        &Url::parse("http://127.0.0.1:18765/call").unwrap(),
+        PLUGIN,
+    )
+    .is_err());
+
+    for bad_value in ["0", "65536", "018765", "abc", "19442/path", "19442@evil"] {
+        assert!(
+            resolve_net_access(&templated, &|_| Some(bad_value.into())).is_err(),
+            "{bad_value}"
+        );
+    }
+
+    let required = NetAccess::OutboundHttp(Some(vec!["http://127.0.0.1:${WORKER_PORT}".into()]));
+    let error = resolve_net_access(&required, &|_| None).unwrap_err();
+    let unset = crate::pack::interpolate::UnsetVariables::in_chain(error.as_ref())
+        .expect("missing required port variable should report UnsetVariables");
+    assert_eq!(unset.names, ["WORKER_PORT"]);
+
+    for (bad_decl, expected) in [
+        (
+            "http://${HOST}:18765",
+            "must be a host, *.domain or IP literal",
+        ),
+        ("http://127.0.0.1:${PORT:-0}", "invalid default port"),
+        ("http://127.0.0.1:${PORT:-018765}", "invalid default port"),
+        ("http://127.0.0.1:${PORT:-99999}", "invalid default port"),
+        (
+            "http://127.0.0.1:${lower_port:-18765}",
+            "invalid port variable",
+        ),
+        (
+            "http://127.0.0.1:${BAD_ENDPOINT:-18765}",
+            "invalid port variable",
+        ),
+        (
+            "http://127.0.0.1:${A}${B}",
+            "must name a single ${VAR} or ${VAR:-port}",
+        ),
+        (
+            "*.example.com:${PORT:-443}",
+            "puts a port variable on a wildcard host",
+        ),
+        ("http://127.0.0.1:018765", "invalid port"),
+    ] {
+        let manifold = Manifold {
+            net: NetAccess::OutboundHttp(Some(vec![bad_decl.into()])),
+            ..Manifold::sealed()
+        };
+        let error = validate_declared(&manifold).unwrap_err();
+        assert!(
+            error.contains(expected),
+            "{bad_decl}: expected {expected:?} in {error:?}"
+        );
+    }
+
+    let ipv6 = NetAccess::OutboundHttp(Some(vec!["http://[::1]:${PORT:-18765}".into()]));
+    assert!(validate_declared(&Manifold {
+        net: ipv6.clone(),
+        ..Manifold::sealed()
+    })
+    .is_ok());
+    assert_eq!(
+        resolve_net_access(&ipv6, &|_| None).unwrap(),
+        NetAccess::OutboundHttp(Some(vec!["http://[::1]:18765".into()]))
+    );
+    let ipv6_custom =
+        resolve_net_access(&ipv6, &|name| (name == "PORT").then(|| "19442".into())).unwrap();
+    assert_eq!(
+        ipv6_custom,
+        NetAccess::OutboundHttp(Some(vec!["http://[::1]:19442".into()]))
+    );
+    let ipv6_grant = net_grant(&ipv6_custom).unwrap();
+    assert!(admit(
+        &ipv6_grant,
+        &Url::parse("http://[::1]:19442/call").unwrap(),
+        PLUGIN,
+    )
+    .is_ok());
+    assert!(admit(
+        &ipv6_grant,
+        &Url::parse("http://[::1]:18765/call").unwrap(),
+        PLUGIN,
+    )
+    .is_err());
 }

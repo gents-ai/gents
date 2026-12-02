@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
-use gents_pack::plugin::authority::{declared_manifold, describe_manifold};
+use gents_pack::plugin::authority::{describe_manifold, resolved_manifold};
 use gents_pack::plugin::{BoundDir, PluginBudget, PluginRunner, PluginVerdict};
 use gents_toolcalls::plugin::executor::call_runner;
 
@@ -206,7 +206,7 @@ fn admit_prepare_step(
     let artifact = std::fs::read(&artifact_path)
         .with_context(|| format!("reading {}", artifact_path.display()))?;
     // Explicit consent gates the plugin's declared authority.
-    let declared = declared_manifold(plugin)?;
+    let declared = resolved_manifold(plugin, &std::collections::BTreeMap::new())?;
     if let Some(asks) = describe_manifold(&declared) {
         anyhow::ensure!(
             grant_authority,

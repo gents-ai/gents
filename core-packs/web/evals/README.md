@@ -38,9 +38,11 @@ A runner that provisions these trials does the following:
    the subject only its declared browser tool.
 2. Use a fresh worker/browser state and fixture server for every trial. Start
    `../worker/tests/model_fixture.py --port 19472 --output <private-state-file>`.
-   Keep the state file outside the subject workspace. The worker and fixture use
-   fixed ports 18765 and 19472, so trials run one at a time unless each has its
-   own network namespace.
+   Keep the state file outside the subject workspace. Install `gents/web` with a
+   per-trial `GENTS_BROWSER_WORKER_PORT` (default `18765`) so trials do not
+   contend for a fixed worker port; only the native-definition fixture port
+   `19472` remains fixed unless each trial has its own network namespace (see
+   `run_live.py` below for concurrent runs with ephemeral fixture ports).
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.
@@ -107,9 +109,11 @@ rendered reader.
 ## Concurrent real-model runs
 
 `run_live.py` provisions fresh Gents homes, fixture servers, worker ports and
-browsers. It builds the WASM artifacts once, then builds trial archives with exact
-loopback grants matching each worker port. The shipped pack defaults to 18765. No
-wildcard network grant or personal browser is used.
+browsers. It builds one shared `gents/web` pack archive and installs it into
+each trial home with a per-trial `GENTS_BROWSER_WORKER_PORT` install variable,
+pinning each trial's exact loopback network grant and managed worker port
+without rebuilding the pack. The shipped pack defaults to 18765. No wildcard
+network grant or personal browser is used.
 
 ```sh
 uv run --locked --project worker python evals/run_live.py \

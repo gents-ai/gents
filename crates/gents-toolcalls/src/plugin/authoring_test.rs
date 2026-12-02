@@ -70,7 +70,10 @@ pub async fn run_plugin_cases(dir: &Path) -> Result<Vec<PluginCases>> {
         let runner = Arc::new(PluginRunner::compile_within(
             &artifact,
             plugin,
-            &gents_pack::plugin::authority::declared_manifold(plugin)?,
+            &gents_pack::plugin::authority::resolved_manifold(
+                plugin,
+                &std::collections::BTreeMap::new(),
+            )?,
         )?);
         let coordinate = format!("{}/{}", manifest.metadata.namespace, plugin.name);
         let budget = PluginBudget::for_plugin(

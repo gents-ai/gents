@@ -4429,6 +4429,7 @@ async fn committed_ack_timeout_retains_staged_plugin_records() {
             digest: format!("sha256:{}", "2".repeat(64)),
             assets: BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]),
             bindings: BTreeMap::new(),
+            variables: BTreeMap::new(),
         }],
         false,
         OWNER,
@@ -4775,6 +4776,177 @@ fn a_recorded_document_carries_the_installer_root_mark_only_when_set() {
         serde_json::from_value::<super::RecordedDocument>(written).unwrap(),
         marked
     );
+}
+
+#[tokio::test]
+async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_same_archive() {
+    use gents_store::identity::NodeIdentity as _;
+
+    let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let home = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    std::fs::create_dir(source.path().join("plugins")).unwrap();
+    std::fs::write(source.path().join("README.md"), "# Browser port pack").unwrap();
+    std::fs::write(source.path().join("pack_config.json"), r#"{"node":{}}"#).unwrap();
+    let afb =
+        crate::plugin::test_fixtures::build_plugin_afb(crate::plugin::test_fixtures::ECHO_WAT);
+    std::fs::write(source.path().join("plugins/browser_exec.afb"), &afb).unwrap();
+    let declaration = json!({
+        "name": "browser_exec",
+        "description": "Browser worker",
+        "artifact": "plugins/browser_exec.afb",
+        "language": "rust",
+        "input_schema": {"type": "object"},
+        "manifold": {
+            "fs": "None",
+            "net": {"OutboundHttp": ["http://127.0.0.1:${GENTS_BROWSER_WORKER_PORT:-18765}"]},
+            "env": "None",
+            "crypto": false,
+            "child_process": true
+        },
+        "service": {
+            "argv": ["uv", "run", "--port", "${GENTS_BROWSER_WORKER_PORT:-18765}"],
+            "startup_timeout_secs": 30
+        }
+    });
+    let manifest = json!({
+        "manifest_version": 1,
+        "namespace": "fixture",
+        "name": "browser_port",
+        "version": "1.0.0",
+        "description": "Documents pack with configurable plugin port",
+        "authors": ["gents"],
+        "tags": [],
+        "kind": "documents",
+        "config": "pack_config.json",
+        "assets": ["README.md", "pack_config.json", "plugins/browser_exec.afb"],
+        "plugins": [declaration]
+    });
+    std::fs::write(
+        source.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = crate::pack::archive::pack_dir(source.path()).unwrap();
+    let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
+    let archived_plugin = archive.manifest().metadata.plugins[0].clone();
+    let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
+    let target = InstallTarget {
+        access: &access,
+        owner: runtime.did(),
+        plugin_home: Some(&writer),
+    };
+    let policy = DocumentGraphPolicy {
+        drift: DriftPolicy::Refuse,
+        profiles: &gents_inference::resolved::ProviderProfilePolicy,
+    };
+
+    let prepared_default = prepare_document_pack_archive(
+        &target,
+        &archive,
+        &PackGraphInputs {
+            dependencies: &[],
+            requested: &BTreeMap::new(),
+            environment: &|_| None,
+            overrides: &DependencyVariableOverrides::new(),
+        },
+        InstalledVia::Operator,
+    )
+    .await
+    .unwrap();
+    install_prepared_document_graph(&target, &archive, &prepared_default, policy, true, true)
+        .await
+        .unwrap();
+    let record = crate::plugin::store::read_record(home.path(), "fixture", "browser_exec").unwrap();
+    assert_eq!(record.declaration, archived_plugin);
+    assert_eq!(
+        record.granted.as_ref().unwrap().net,
+        afterburner_core::manifold::NetAccess::OutboundHttp(Some(vec![
+            "http://127.0.0.1:18765".into()
+        ]))
+    );
+    assert_eq!(
+        record
+            .install_variables
+            .get("GENTS_BROWSER_WORKER_PORT")
+            .map(String::as_str),
+        Some("18765")
+    );
+
+    let prepared_custom = prepare_document_pack_archive(
+        &target,
+        &archive,
+        &PackGraphInputs {
+            dependencies: &[],
+            requested: &BTreeMap::new(),
+            environment: &|name| (name == "GENTS_BROWSER_WORKER_PORT").then(|| "19442".into()),
+            overrides: &DependencyVariableOverrides::new(),
+        },
+        InstalledVia::Operator,
+    )
+    .await
+    .unwrap();
+    let refused =
+        install_prepared_document_graph(&target, &archive, &prepared_custom, policy, false, true)
+            .await
+            .unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("http://127.0.0.1:19442"),
+        "{refused:#}"
+    );
+    install_prepared_document_graph(&target, &archive, &prepared_custom, policy, true, true)
+        .await
+        .unwrap();
+    let record = crate::plugin::store::read_record(home.path(), "fixture", "browser_exec").unwrap();
+    assert_eq!(record.declaration, archived_plugin);
+    assert_eq!(
+        record.granted.as_ref().unwrap().net,
+        afterburner_core::manifold::NetAccess::OutboundHttp(Some(vec![
+            "http://127.0.0.1:19442".into()
+        ]))
+    );
+    assert_eq!(
+        record
+            .install_variables
+            .get("GENTS_BROWSER_WORKER_PORT")
+            .map(String::as_str),
+        Some("19442")
+    );
+
+    let prepared_reinstall = prepare_document_pack_archive(
+        &target,
+        &archive,
+        &PackGraphInputs {
+            dependencies: &[],
+            requested: &BTreeMap::new(),
+            environment: &|_| None,
+            overrides: &DependencyVariableOverrides::new(),
+        },
+        InstalledVia::Operator,
+    )
+    .await
+    .unwrap();
+    assert!(prepared_reinstall.preserves_root_values());
+    install_prepared_document_graph(&target, &archive, &prepared_reinstall, policy, false, true)
+        .await
+        .unwrap();
+    let record = crate::plugin::store::read_record(home.path(), "fixture", "browser_exec").unwrap();
+    assert_eq!(record.declaration, archived_plugin);
+    assert_eq!(
+        record.granted.as_ref().unwrap().net,
+        afterburner_core::manifold::NetAccess::OutboundHttp(Some(vec![
+            "http://127.0.0.1:19442".into()
+        ]))
+    );
+    assert_eq!(
+        record
+            .install_variables
+            .get("GENTS_BROWSER_WORKER_PORT")
+            .map(String::as_str),
+        Some("19442")
+    );
+
+    node.shutdown().await.expect("node shutdown");
 }
 
 #[path = "tests/host_roots.rs"]

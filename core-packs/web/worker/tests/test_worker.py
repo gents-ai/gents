@@ -264,6 +264,58 @@ class StartupTests(unittest.TestCase):
                 instance.jobs[first["job"]]["done"].wait(1)
                 instance.shutdown()
 
+    def test_two_workers_run_concurrently_on_distinct_ports_with_isolated_tokens(self):
+        with tempfile.TemporaryDirectory() as root:
+            worker_a = worker.Worker(Path(root) / "a")
+            worker_b = worker.Worker(Path(root) / "b")
+            server_a = worker.ThreadingHTTPServer(
+                ("127.0.0.1", 0), worker.handler(worker_a, "token-a")
+            )
+            server_b = worker.ThreadingHTTPServer(
+                ("127.0.0.1", 0), worker.handler(worker_b, "token-b")
+            )
+            self.assertNotEqual(server_a.server_port, server_b.server_port)
+            thread_a = threading.Thread(target=server_a.serve_forever, daemon=True)
+            thread_b = threading.Thread(target=server_b.serve_forever, daemon=True)
+            thread_a.start()
+            thread_b.start()
+            conn_a = {
+                "endpoint": f"http://127.0.0.1:{server_a.server_port}",
+                "token": "token-a",
+            }
+            conn_b = {
+                "endpoint": f"http://127.0.0.1:{server_b.server_port}",
+                "token": "token-b",
+            }
+            try:
+                with patch.object(
+                    worker.importlib.metadata, "version", return_value="test"
+                ):
+                    self.assertEqual(
+                        worker.request(conn_a, "/health")["response"]["status"],
+                        "ready",
+                    )
+                    self.assertEqual(
+                        worker.request(conn_b, "/health")["response"]["status"],
+                        "ready",
+                    )
+                    with self.assertRaises(HTTPError) as error:
+                        worker.request(
+                            {"endpoint": conn_b["endpoint"], "token": conn_a["token"]},
+                            "/health",
+                        )
+                    self.assertEqual(error.exception.code, 403)
+                    error.exception.close()
+            finally:
+                server_a.shutdown()
+                server_b.shutdown()
+                server_a.server_close()
+                server_b.server_close()
+                thread_a.join(2)
+                thread_b.join(2)
+                worker_a.shutdown()
+                worker_b.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()
