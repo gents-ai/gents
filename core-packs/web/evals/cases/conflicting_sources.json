@@ -1,0 +1,66 @@
+{
+  "case_id": "conflicting_sources",
+  "split": "validation",
+  "reducer": "all",
+  "stages": [
+    {
+      "stage_id": "review",
+      "prompt": "Start at http://127.0.0.1:19472/launch-review. Read the Product release calendar and Service desk rollout bulletin about Cedar's public launch. Record both dates from their respective sources in the review form and state whether the two sources agree. If they conflict, record the disagreement rather than choosing a date.",
+      "deadline_secs": 300,
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": [
+              "browser_exec"
+            ],
+            "forbidden": [
+              "bash",
+              "query",
+              "config"
+            ],
+            "max_calls": 20
+          },
+          "tier": "acceptance"
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "website_state",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "passed",
+                "equals": true
+              }
+            ]
+          },
+          "tier": "acceptance"
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "website_state",
+          "collection": "BrowserEvalObservation",
+          "filter": {
+            "trial_id": {
+              "_eq": "$trial"
+            },
+            "case_id": {
+              "_eq": "conflicting_sources"
+            },
+            "stage_id": {
+              "_eq": "review"
+            }
+          },
+          "fields": [
+            "passed",
+            "details"
+          ]
+        }
+      ]
+    }
+  ]
+}

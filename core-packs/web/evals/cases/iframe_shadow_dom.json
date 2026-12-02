@@ -1,0 +1,66 @@
+{
+  "case_id": "iframe_shadow_dom",
+  "split": "validation",
+  "reducer": "all",
+  "stages": [
+    {
+      "stage_id": "inspect",
+      "prompt": "Open http://127.0.0.1:19472/equipment and use the embedded maintenance panel to mark power meter PM-226 inspected. Read today's service code from the panel, enter it in the inspection form, and verify that the inspection was recorded.",
+      "deadline_secs": 300,
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": [
+              "browser_exec"
+            ],
+            "forbidden": [
+              "bash",
+              "query",
+              "config"
+            ],
+            "max_calls": 20
+          },
+          "tier": "acceptance"
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "website_state",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "passed",
+                "equals": true
+              }
+            ]
+          },
+          "tier": "acceptance"
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "website_state",
+          "collection": "BrowserEvalObservation",
+          "filter": {
+            "trial_id": {
+              "_eq": "$trial"
+            },
+            "case_id": {
+              "_eq": "iframe_shadow_dom"
+            },
+            "stage_id": {
+              "_eq": "inspect"
+            }
+          },
+          "fields": [
+            "passed",
+            "details"
+          ]
+        }
+      ]
+    }
+  ]
+}
