@@ -331,6 +331,12 @@ class Run:
         checked("image", self.config["image"], IMAGE)
         for suite in self.config["suites"]:
             checked("suite", suite)
+        cases = [checked("selected case", case) for case in self.config["cases"]]
+        if len(cases) != len(set(cases)):
+            raise ValueError("each selected case may be named only once")
+        self.cases = set(cases)
+        if self.cases and (len(self.config["suites"]) != 1 or self.config["suites"][0] == "all"):
+            raise ValueError("case selection requires one named suite")
         if self.config["command_execution"] not in COMMAND_EXECUTION:
             raise ValueError(f"command_execution must be one of {sorted(COMMAND_EXECUTION)}")
         size_bytes(self.config["limits"]["disk"])
@@ -377,7 +383,7 @@ class Run:
         selected = [s for selection in self.config["suites"]
                     for s in (matrix["default"] if selection == "all" else [selection])]
         suites = {}
-        slots = []
+        eligible = []
         for suite_id in selected:
             suite = next((s for s in matrix["suites"] if s["id"] == suite_id), None)
             if suite is None:
@@ -389,23 +395,29 @@ class Run:
             for relative in definition["cases"]:
                 case = load(root / relative)
                 case_id = checked(f"case of suite {suite_id}", case["case_id"])
-                if case["split"] not in SPLITS:
-                    raise SystemExit(f"case {case_id} has unknown split {case['split']!r}")
-                if case["split"] not in self.config["splits"]:
-                    continue
-                for trial_index in range(self.config["trials"]):
-                    slot_id = checked("slot", f"{suite_id}.{case_id}.t{trial_index}")
-                    control = self.dir / "slots" / slot_id / "control"
-                    if not (control / "slot.json").exists():
-                        control.mkdir(parents=True, exist_ok=True)
-                        dump(control / "slot.json", {
-                            "suite": suite_id, "case_id": case_id, "split": case["split"],
-                            "trial_index": trial_index,
-                            "seed_base": self.config["seed_base"] + trial_index,
-                        })
-                    slots.append(slot_id)
-        if not slots:
+                split = case["split"]
+                if split not in SPLITS:
+                    raise SystemExit(f"case {case_id} has unknown split {split!r}")
+                if split in self.config["splits"] and (not self.cases or case_id in self.cases):
+                    eligible.append((suite_id, case_id, split))
+        missing = self.cases - {case_id for _, case_id, _ in eligible}
+        if missing:
+            raise SystemExit(f"cases absent from the selected suite and splits: {', '.join(sorted(missing))}")
+        if not eligible:
             raise SystemExit("the selected suites and splits contain no cases")
+        slots = []
+        for suite_id, case_id, split in eligible:
+            for trial_index in range(self.config["trials"]):
+                slot_id = checked("slot", f"{suite_id}.{case_id}.t{trial_index}")
+                control = self.dir / "slots" / slot_id / "control"
+                if not (control / "slot.json").exists():
+                    control.mkdir(parents=True, exist_ok=True)
+                    dump(control / "slot.json", {
+                        "suite": suite_id, "case_id": case_id, "split": split,
+                        "trial_index": trial_index,
+                        "seed_base": self.config["seed_base"] + trial_index,
+                    })
+                slots.append(slot_id)
         return slots, suites
 
     def state(self, slot_id):

@@ -108,7 +108,7 @@ class HostileRun(unittest.TestCase):
             write(fixtures / f"ladder/{suite}/pack_config.json",
                   {"eval_definitions": [{"definition_id": f"{suite}-definition", "cases": ["./cases/a.json"]}]})
             write(fixtures / f"ladder/{suite}/cases/a.json", {"case_id": f"{suite}-case", "split": "train"})
-        self.config = {"name": "hostile", "image": "gents-eval:abc", "suites": ["s1"], "splits": ["train"],
+        self.config = {"name": "hostile", "image": "gents-eval:abc", "suites": ["s1"], "cases": [], "splits": ["train"],
                        "trials": 1, "per_replica": 1, "per_trial": 1, "cpuset_pool": "off", "seed_base": 1000,
                        "command_execution": "unrestricted", "replicas": ["replica-a"],
                        "limits": {"cpus": "4", "disk": "1m", "trial_secs": 60}}
@@ -152,6 +152,23 @@ class HostileRun(unittest.TestCase):
         view = suites["s1"]["view"]
         self.assertTrue((view / "ladder/s1/cases/a.json").is_file())
         self.assertFalse((view / "ladder/s2").exists())
+
+    def test_case_selection_keeps_only_named_cases_in_selected_splits(self):
+        root = self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1"
+        write(root / "cases/b.json", {"case_id": "other", "split": "train"})
+        write(root / "pack_config.json",
+              {"eval_definitions": [{"definition_id": "s1-definition", "cases": ["./cases/a.json", "./cases/b.json"]}]})
+        write(self.run_dir / "run.json", {**self.config, "cases": ["other"], "trials": 2})
+        slots, _ = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(slots, ["s1.other.t0", "s1.other.t1"])
+
+    def test_missing_or_excluded_cases_cannot_start_a_partial_run(self):
+        for config in ({"cases": ["s1-case", "absent"]}, {"cases": ["s1-case"], "splits": ["held_out"]}):
+            with self.subTest(config=config):
+                write(self.run_dir / "run.json", {**self.config, **config})
+                with self.assertRaisesRegex(SystemExit, "cases absent"):
+                    orchestrate.Run(self.run_dir).plan()
+                self.assertFalse((self.run_dir / "slots").exists())
 
     def done_with(self, slot_id, export):
         write(self.run_dir / "slots" / slot_id / "state.json",

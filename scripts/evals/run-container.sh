@@ -3,7 +3,7 @@
 #
 #   scripts/evals/run-container.sh image [COMMIT] [--tag TAG]
 #   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE...
-#       [--suite SUITE|all]... [--splits "train validation"] [--trials N]
+#       [--suite SUITE|all]... [--case CASE]... [--splits "train validation"] [--trials N]
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N] [--cpuset-pool LIST|auto|off]
@@ -72,7 +72,7 @@ trap 'rm -rf "$SCRATCH"' EXIT
 [ $# -gt 0 ] || usage
 COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION=''
-TARGETS=() SUITES=()
+TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off
 CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto
 while [ $# -gt 0 ]; do
@@ -82,6 +82,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG=$2; shift 2 ;;
     --target) TARGETS+=("$2"); shift 2 ;;
     --suite) SUITES+=("$2"); shift 2 ;;
+    --case) CASES+=("$2"); shift 2 ;;
     --splits) SPLITS=$2; shift 2 ;;
     --trials) TRIALS=$2; shift 2 ;;
     --per-replica) PER_REPLICA=$2; shift 2 ;;
@@ -149,6 +150,14 @@ start() {
   for suite in "${SUITES[@]}"; do
     [[ "$suite" =~ $ID ]] || { echo "--suite $suite is not a suite id" >&2; exit 2; }
   done
+  if (( ${#CASES[@]} )); then
+    [[ ${#SUITES[@]} == 1 && "${SUITES[0]}" != all ]] ||
+      { echo '--case requires one named --suite' >&2; exit 2; }
+    local case_id
+    for case_id in "${CASES[@]}"; do
+      [[ "$case_id" =~ $ID ]] || { echo "--case $case_id is not a case id" >&2; exit 2; }
+    done
+  fi
   on_host "docker image inspect $(quoted "$IMAGE") >/dev/null" ||
     { echo "no image $IMAGE on $HOST; build it with $0 image" >&2; exit 2; }
   local commit stage=$SCRATCH/stage
@@ -172,12 +181,14 @@ start() {
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
-    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "${#SUITES[@]}" "${SUITES[@]}" "${names[@]}" <<'PY'
+    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
 (stage, name, image, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
- pids, disk, trial_secs, per_trial, cpuset_pool, suite_count, *rest) = sys.argv[1:]
+ pids, disk, trial_secs, per_trial, cpuset_pool, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
-suites, replicas = rest[:int(suite_count)], rest[int(suite_count):]
+suite_end = int(suite_count)
+case_end = suite_end + int(case_count)
+suites, cases, replicas = rest[:suite_end], rest[suite_end:case_end], rest[case_end:]
 valid = {"train", "validation", "held_out"}
 if not splits.split() or set(splits.split()) - valid:
     sys.exit("--splits must name train, validation or held_out")
@@ -185,7 +196,7 @@ launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted((stage / "launcher").iterdir())}
 json.dump({"name": name, "image": image, "image_commit": commit, "launcher_commit": launcher,
            "launcher_sha256": launcher_files,
-           "suites": suites, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
+           "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
            "per_trial": int(per_trial), "cpuset_pool": cpuset_pool,
            "max_running": int(max_running) or None,
            "seed_base": int(seed_base), "command_execution": command_execution, "replicas": replicas,
