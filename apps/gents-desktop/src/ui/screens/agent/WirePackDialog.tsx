@@ -29,6 +29,8 @@ import { useCopied } from "@/lib/clipboard";
 export type WirePackDialogProps = {
   /** the plugin to wire, `<namespace>/<name>` */
   plugin: string;
+  /** all plugins shipped by the pack, when it ships more than one */
+  plugins?: string[];
   agents: AgentView[];
   /** the agent the select starts on */
   agent?: string;
@@ -60,24 +62,35 @@ const wireCommand = (plugin: string, agent: string, targetsFrom: string[]) =>
 
 export function WirePackDialog({
   plugin,
+  plugins,
   agents,
   agent,
   targetsFrom,
   onClose,
 }: WirePackDialogProps) {
   const { actions } = useApp();
+  const pluginChoices = plugins?.length ? Array.from(new Set(plugins)) : [plugin];
+  const [selectedPlugin, setSelectedPlugin] = useState(
+    pluginChoices.includes(plugin) ? plugin : pluginChoices[0],
+  );
   const [agentDid, setAgentDid] = useState(agent ?? agents[0]?.agentDid ?? "");
   const [preview, setPreview] = useState<PackWireEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
-  const request = { plugin, agent: agentDid, targetsFrom, remove: false };
+  const request = {
+    plugin: selectedPlugin,
+    agent: agentDid,
+    targetsFrom,
+    remove: false,
+  };
 
   useEffect(() => {
     if (!agentDid) return;
     let current = true;
     setPreview(null);
     setError(null);
+    setRefused(false);
     actions
       .wirePack({ ...request, preview: true })
       .then((result) => current && setPreview(result))
@@ -86,7 +99,7 @@ export function WirePackDialog({
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actions, plugin, agentDid, targetsFrom.join("\n")]);
+  }, [actions, selectedPlugin, agentDid, targetsFrom.join("\n")]);
 
   async function confirm() {
     setBusy(true);
@@ -109,10 +122,34 @@ export function WirePackDialog({
     <Dialog open onOpenChange={(open) => !open && onClose(false)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Enable {plugin} for an agent</DialogTitle>
+          <DialogTitle>Enable {selectedPlugin} for an agent</DialogTitle>
           <DialogDescription>Nothing is written until you enable it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
+          {pluginChoices.length > 1 && (
+            <Field>
+              <FieldLabel htmlFor="wire-plugin">Plugin</FieldLabel>
+              <Select
+                items={pluginChoices.map((name) => ({
+                  value: name,
+                  label: name,
+                }))}
+                value={selectedPlugin}
+                onValueChange={(v) => v && setSelectedPlugin(v)}
+              >
+                <SelectTrigger id="wire-plugin" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {pluginChoices.map((name) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           <Field>
             <FieldLabel htmlFor="wire-agent">Agent</FieldLabel>
             <Select
@@ -178,8 +215,8 @@ export function WirePackDialog({
           )}
           {refused ? (
             <Refusal
-              plugin={plugin}
-              command={wireCommand(plugin, agentDid, targetsFrom)}
+              plugin={selectedPlugin}
+              command={wireCommand(selectedPlugin, agentDid, targetsFrom)}
             />
           ) : (
             error && (

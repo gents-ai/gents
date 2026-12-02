@@ -125,23 +125,22 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
     await refresh();
   }
 
-  /* the buttons that open the dialog for an installed pack */
+  /* the button that opens the dialog for an installed pack */
   function enableFor(pack: string) {
-    const plugins = sources.plugins.filter((p) => p.pack === pack);
-    if (plugins.length > 0) {
-      return plugins.map(({ plugin }) => (
-        <Button
-          key={plugin}
-          size="sm"
-          variant="outline"
-          disabled={busy !== null}
-          onClick={() => setWiring({ plugin, targetsFrom: [] })}
-        >
-          Enable for agent
-        </Button>
-      ));
-    }
-    return null;
+    const plugins = Array.from(
+      new Set(sources.plugins.filter((p) => p.pack === pack).map((p) => p.plugin)),
+    );
+    if (plugins.length === 0) return null;
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy !== null}
+        onClick={() => setWiring({ plugin: plugins[0], plugins, targetsFrom: [] })}
+      >
+        Enable for agent
+      </Button>
+    );
   }
 
   return (

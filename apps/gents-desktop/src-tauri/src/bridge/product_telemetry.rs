@@ -516,4 +516,32 @@ mod tests {
         server.abort();
         let _ = server.await;
     }
+
+    #[test]
+    fn app_views_may_call_product_telemetry_commands() {
+        let permission = include_str!("../../permissions/product-telemetry.toml");
+        assert!(permission.contains("identifier = \"product-telemetry\""));
+        for command in [
+            "product_telemetry_app_opened",
+            "product_telemetry_status",
+            "product_telemetry_set_enabled",
+        ] {
+            assert!(permission.contains(&format!("\"{command}\"")), "{command}");
+        }
+        let default_cap: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
+        let windows = default_cap["windows"].as_array().unwrap();
+        assert!(windows.contains(&serde_json::json!("main")));
+        assert!(windows.contains(&serde_json::json!("gents-view-*")));
+        assert!(default_cap["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("product-telemetry")));
+        let plugin_cap: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/plugin-window.json")).unwrap();
+        assert!(!plugin_cap["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("product-telemetry")));
+    }
 }

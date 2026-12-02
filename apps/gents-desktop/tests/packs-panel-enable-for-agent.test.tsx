@@ -164,4 +164,63 @@ describe("PacksPanel Enable for agent", () => {
     await within(dialog).findByText(/--targets-from <pack>/);
     expect(within(dialog).queryByText(/Max spawns/)).toBeNull();
   });
+
+  it("shows one Enable for agent button for a multi-plugin pack and lets the dialog pick the plugin", async () => {
+    const user = userEvent.setup();
+    const webPack = {
+      plugins: [
+        { plugin: "gents/browser_exec", pack: "gents/web", job: false },
+        { plugin: "gents/web_crawl", pack: "gents/web", job: false },
+        { plugin: "gents/web_fetch", pack: "gents/web", job: false },
+        { plugin: "gents/web_search", pack: "gents/web", job: false },
+      ],
+      target_packs: [],
+    };
+    show(["gents/web"], webPack);
+    const buttons = await screen.findAllByRole("button", { name: "Enable for agent" });
+    expect(buttons).toHaveLength(1);
+    await user.click(buttons[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Enable gents/browser_exec for an agent",
+      }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(wirePack).toHaveBeenCalledWith({
+        plugin: "gents/browser_exec",
+        agent: "default",
+        targetsFrom: [],
+        remove: false,
+        preview: true,
+      }),
+    );
+    await user.click(within(dialog).getByRole("combobox", { name: "Plugin" }));
+    await user.click(await screen.findByRole("option", { name: "gents/web_search" }));
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Enable gents/web_search for an agent",
+      }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(wirePack).toHaveBeenLastCalledWith({
+        plugin: "gents/web_search",
+        agent: "default",
+        targetsFrom: [],
+        remove: false,
+        preview: true,
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Enable" }));
+    await waitFor(() =>
+      expect(wirePack).toHaveBeenLastCalledWith({
+        plugin: "gents/web_search",
+        agent: "default",
+        targetsFrom: [],
+        remove: false,
+        preview: false,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

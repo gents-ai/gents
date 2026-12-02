@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "product-telemetry"
+description = "Allow the app's own views to read and update usage telemetry consent and report app opens."
+commands.allow = ["product_telemetry_app_opened", "product_telemetry_status", "product_telemetry_set_enabled"]
