@@ -183,8 +183,10 @@ impl ConfigCommandTool {
                     .get(1)
                     .context("pack preview requires install, update, remove or wire")?;
                 if operation == "remove" {
-                    anyhow::ensure!(argv.len() == 3, "pack preview remove takes one PACKAGE");
-                    return installer.preview_remove(&argv[2]).await;
+                    let (package, with_collections, edited) = parse_pack_remove(&argv[2..], true)?;
+                    return installer
+                        .preview_remove(&package, with_collections, edited.as_deref())
+                        .await;
                 }
                 if operation == "wire" {
                     let (package, agent, remove) = self.parse_pack_wire(&argv[2..])?;
@@ -217,23 +219,10 @@ impl ConfigCommandTool {
                 installer.apply(operation, change, edited, argv).await
             }
             "remove" => {
-                let rest = argv[1..]
-                    .iter()
-                    .filter(|word| *word != "--with-collections")
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let with_collections = rest.len() + 1 < argv.len();
-                let parsed = ParsedArgs::parse(&rest)?;
-                anyhow::ensure!(
-                    parsed.positionals.len() == 1
-                        && parsed.switches.is_empty()
-                        && parsed.options.keys().all(|name| name == "edited"),
-                    "pack remove takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
-                );
-                let edited = parsed.one("edited")?;
+                let (package, with_collections, edited) = parse_pack_remove(&argv[1..], false)?;
                 self.execution.enter_mutation();
                 installer
-                    .remove(&parsed.positionals[0], with_collections, edited, argv)
+                    .remove(&package, with_collections, edited.as_deref(), argv)
                     .await
             }
             "wire" => {
@@ -279,6 +268,29 @@ impl ConfigCommandTool {
         );
         Ok((parsed.positionals[0].clone(), agent, remove))
     }
+}
+
+fn parse_pack_remove(argv: &[String], preview: bool) -> Result<(String, bool, Option<String>)> {
+    let rest = argv
+        .iter()
+        .filter(|word| *word != "--with-collections")
+        .cloned()
+        .collect::<Vec<_>>();
+    let with_collections = rest.len() < argv.len();
+    let parsed = ParsedArgs::parse(&rest)?;
+    let command = if preview {
+        "pack preview remove"
+    } else {
+        "pack remove"
+    };
+    anyhow::ensure!(
+        parsed.positionals.len() == 1
+            && parsed.switches.is_empty()
+            && parsed.options.keys().all(|name| name == "edited"),
+        "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
+    );
+    let edited = parsed.one("edited")?.map(ToOwned::to_owned);
+    Ok((parsed.positionals[0].clone(), with_collections, edited))
 }
 
 fn parse_pack_change(
@@ -363,6 +375,45 @@ mod tests {
             assert!(
                 guidance.contains("integrations.plugins") && !guidance.contains("pack wire"),
                 "{guidance}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_pack_remove_accepts_with_collections_and_edited_for_preview_and_apply() {
+        let words = |raw: &[&str]| {
+            raw.iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>()
+        };
+        for preview in [true, false] {
+            assert_eq!(
+                parse_pack_remove(&words(&["acme/demo"]), preview).unwrap(),
+                ("acme/demo".to_owned(), false, None)
+            );
+            assert_eq!(
+                parse_pack_remove(&words(&["acme/demo", "--with-collections"]), preview).unwrap(),
+                ("acme/demo".to_owned(), true, None)
+            );
+            assert_eq!(
+                parse_pack_remove(
+                    &words(&["acme/demo", "--with-collections", "--edited", "keep"]),
+                    preview
+                )
+                .unwrap(),
+                ("acme/demo".to_owned(), true, Some("keep".to_owned()))
+            );
+            let error = parse_pack_remove(&words(&["acme/demo", "extra"]), preview)
+                .unwrap_err()
+                .to_string();
+            let expected = if preview {
+                "pack preview remove"
+            } else {
+                "pack remove"
+            };
+            assert!(
+                error.contains(expected) && error.contains("--with-collections"),
+                "{error}"
             );
         }
     }

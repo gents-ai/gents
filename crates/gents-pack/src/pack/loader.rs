@@ -398,7 +398,8 @@ fn hydrate_sidecar(
     anyhow::ensure!(
         asset_path::is_distributable_asset(relative)
             && asset_path::has_canonical_asset_spelling(relative),
-        "unsafe/non-canonical pack sidecar path: {relative}"
+        "unsafe/non-canonical pack sidecar path: {relative}; {}",
+        asset_path::CANONICAL_ASSET_SPELLING_RULE
     );
     let path = match config_path.rsplit_once('/') {
         Some((parent, _)) => format!("{parent}/{relative}"),

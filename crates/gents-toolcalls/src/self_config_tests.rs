@@ -4012,6 +4012,30 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
         json!(["pack", "remove", pack]),
         "{removal}"
     );
+    let removal_with_collections = json_of(
+        config_call(
+            &tools,
+            &["pack", "preview", "remove", pack, "--with-collections"],
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(
+        removal_with_collections["committed"], false,
+        "{removal_with_collections}"
+    );
+    assert_eq!(
+        removal_with_collections["apply_with"]["argv"],
+        json!(["pack", "remove", pack, "--with-collections"]),
+        "{removal_with_collections}"
+    );
+    assert!(
+        removal_with_collections["effect"]
+            .as_str()
+            .unwrap()
+            .contains("removable: true"),
+        "{removal_with_collections}"
+    );
 }
 
 async fn account_state_rows(fixture: &SelfConfigFixture) -> Value {
