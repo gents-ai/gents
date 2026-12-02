@@ -56,7 +56,9 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
   const { actions } = useApp();
   const [rows, setRows] = useState<ClientAccessRequestView[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const live = useRef(true);
+  const generation = useRef(0);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -64,13 +66,16 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
     };
   }, []);
   const load = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const next = await actions.listRuntimeAccess(nodeDid);
-      if (!live.current) return;
+      if (!live.current || generation.current !== request) return;
       setRows(next);
       setReadError(null);
     } catch (cause) {
-      if (live.current) setReadError(errorMessage(cause));
+      if (live.current && generation.current === request) {
+        setReadError(errorMessage(cause));
+      }
     }
   }, [actions, nodeDid]);
   /* the node announces no new requests, so an open page reads them again
@@ -84,9 +89,13 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
   /* read again even when a decision fails part way, and only then settle, so
      the rows show what the node now holds before anything can be decided again */
   const decide: Decide = async (decisions) => {
+    setActionError(null);
     try {
       for (const { requestId, decision } of decisions)
         await actions.decideRuntimeAccess({ nodeDid, requestId, decision });
+    } catch (cause) {
+      if (live.current) setActionError(errorMessage(cause));
+      throw cause;
     } finally {
       await load();
     }
@@ -102,6 +111,11 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
       {`Couldn't read which devices may use ${name}: ${readError}`}
     </p>
   );
+  const decisionFailed = actionError && (
+    <p role="alert" className="mb-4 text-sm break-words text-destructive">
+      {actionError}
+    </p>
+  );
   if (rows === null)
     return readError ? (
       <div className="mb-8 flex flex-wrap items-center gap-2">
@@ -115,6 +129,7 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
   return (
     <>
       {failed}
+      {decisionFailed}
       {waiting.length > 0 && (
         <ListGroup title="Devices waiting" action={refresh}>
           {waiting.map((device) => (

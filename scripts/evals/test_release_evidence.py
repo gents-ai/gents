@@ -45,6 +45,15 @@ class ReleaseEvidenceTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 check(self.expected, reports, self.configuration, 3, Decimal("0.5"))
 
+    def test_binary_not_checkout_divergence_is_refused(self):
+        report = self.report(
+            ("first", "case-a", "train", 3, 3),
+            divergences=[{"severity": "narrows", "kind": "binary_not_checkout",
+                          "detail": "gents was built from old, the suites come from new"}],
+        )
+        with self.assertRaisesRegex(ValueError, "binary does not match"):
+            check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+
     def test_case_inventory_comes_from_existing_suite_registry(self):
         selected = required_cases(ROOT, ["hygiene-smoke"], ["train", "validation"])
         self.assertIn(("hygiene-smoke", "kiln-flag-and-question", "train"), selected["hygiene-smoke"])
