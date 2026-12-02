@@ -79,9 +79,10 @@ client without it is refused (`AccountKeyElsewhere`). The active device
 registers the joining device's Node and admits it to the account's device
 group as `gents p2p enrollment admit-device` does (`set_shared_device_membership`,
 `device_registration_evidence`), generates the joining device's key, lists
-the device at the address its signed request names, restarts its node so the
-node admits it, and hands over the key, the deployment's export (genesis
-record, validator key and share), the device list, its dial address, the
+the device at the address its signed request names, has its running node
+admit it without a restart, and hands over the key, the deployment's export
+(genesis record, validator key and share), the device list, the address its
+node bound (or the one it is dialed at instead), the
 account-signed registration and the transport scope. The joining device
 checks that the account registered its own Node, starts its node once as a
 backup to catch up and install the home's schema, keeps the key and the
@@ -107,14 +108,17 @@ directory holds none of them.
 A shared home's record lists the account's devices: each device's key, the
 address its node is reached at and its part. The active device admits every
 other listed device as a backup, and a backup follows the listed active
-device. The list is configuration read when the node starts, so a device
-added to it is admitted after the active device restarts. A new shared
-home's node first listens on a loopback port the system picks, and the home
-records the address the node bound and listens there on every later start,
-since the other devices keep dialing the listed address; if another program
-holds that port, the home does not open until it is free. The record can
-name an address the other devices dial instead, as through a forwarder
-(`dialable`); nothing sets it yet.
+device. The active device starts with switching from its first start, so a
+device paired later is admitted on the running node; a home on one device
+starts with it too, switching to no other device. Each device keeps its own
+list and nothing passes it between devices: a backup paired earlier does not
+learn of a device paired after it. A new shared home's node first listens on
+a loopback port the system picks, and the home records the address the node
+bound and listens there on every later start, since the other devices keep
+dialing the listed address; if another program holds that port, the home
+does not open until it is free. The record can name an address the other
+devices dial instead, as through a forwarder (`dialable`); nothing sets it
+yet.
 
 A device that stays on runs a hub for the account's other devices with
 `gents server --always-on <IP:PORT>`, at a fixed port (port 0 is refused,

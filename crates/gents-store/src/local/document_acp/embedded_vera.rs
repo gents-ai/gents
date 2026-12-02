@@ -325,6 +325,36 @@ pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
     matches!(error, defra_node::Error::EmbeddedVera(hosted) if hosted.is_p2p_bind())
 }
 
+/// Have the running `node` admit `devices` as the account's other devices,
+/// without restarting it.
+pub(super) async fn admit(
+    node: &defra_node::Node,
+    devices: Vec<Device>,
+) -> Result<(), super::DocumentAcpError> {
+    node.set_embedded_vera_devices(devices)
+        .await
+        .map_err(devices_refused)
+}
+
+/// What a person reads when the home's node did not take a new device list.
+pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpError {
+    use super::DocumentAcpError;
+    use vera_embedded::{DeviceRefusal, HostError};
+    match error {
+        defra_node::Error::EmbeddedVera(HostError::Devices(refusal)) => match refusal {
+            DeviceRefusal::Capacity { .. } => DocumentAcpError::TooManyDevices,
+            DeviceRefusal::Holder(_) | DeviceRefusal::Successor(_) => DocumentAcpError::HomeMoving,
+            DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
+            refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
+        },
+        defra_node::Error::EmbeddedVera(HostError::DevicesElapsed(_)) => {
+            DocumentAcpError::DeviceNotAdmittedInTime
+        }
+        defra_node::Error::EmbeddedVera(HostError::NotRunning) => DocumentAcpError::HomeStopped,
+        error => DocumentAcpError::NotPaired(Box::new(error)),
+    }
+}
+
 /// The transport key of `device` as a home's device list names it.
 pub(super) fn transport_key(device: &DeviceKey) -> String {
     use commonware_codec::Encode as _;
@@ -353,6 +383,23 @@ fn switching(
         .map(listed_device)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Switching::new(device, others))
+}
+
+/// The devices of `devices` other than the one whose Node is `own`, as the
+/// running node of that device admits them. A list that names `own` other
+/// than once, or names a key that does not decode, is damaged.
+pub(super) fn others(
+    devices: &[HomeDevice],
+    own: &str,
+) -> Result<Vec<Device>, super::DocumentAcpError> {
+    if devices.iter().filter(|listed| listed.node == own).count() != 1 {
+        return Err(super::DocumentAcpError::DevicesDamaged);
+    }
+    devices
+        .iter()
+        .filter(|listed| listed.node != own)
+        .map(listed_device)
+        .collect()
 }
 
 fn listed_device(listed: &HomeDevice) -> Result<Device, super::DocumentAcpError> {

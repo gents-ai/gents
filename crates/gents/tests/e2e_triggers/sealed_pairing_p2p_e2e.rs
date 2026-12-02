@@ -1,12 +1,15 @@
 //! A device joins a shared home through the enrolment exchange itself: its
 //! signed request names a one-time key and where it listens, the active
 //! device, whose client holds the account's key, registers the joining
-//! device's Node, seals the pairing with that registration into its signed
-//! approval, and the joining device opens it and creates its home from it as
-//! any new home is created, checking the registration. The home opens as a
-//! backup that catches up and verifies the active device's writes, again
-//! after it is closed and reopened, and a home whose recorded registration
-//! or scope was changed does not open.
+//! device's Node, admits it on its running node, seals the pairing with that
+//! registration into its signed approval, and the joining device opens it and
+//! creates its home from it as any new home is created, checking the
+//! registration. The active device keeps running through the pairing and
+//! takes a write made meanwhile. The home opens as a backup that dials the
+//! address the active device's node bound, catches up and verifies the active
+//! device's writes, again after it is closed and reopened and after a second
+//! device paired, and a home whose recorded registration or scope was changed
+//! does not open.
 
 use std::time::Duration;
 
@@ -17,11 +20,14 @@ use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
-use gents_store::local::document_acp::{open_pairing, pair_device, seal_pairing, PairingKey};
+use gents_store::local::document_acp::{
+    open_pairing, pair_device, recorded_devices, seal_pairing, Pairing, PairingKey,
+};
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 use tokio::time::Instant;
 
 use crate::support::test_p2p_db;
+use gents_store::test_support::TestStore;
 
 /// A change to a home's record that its open must refuse.
 type Tamper = fn(&mut serde_json::Value);
@@ -93,36 +99,14 @@ async fn reads_doc(node: &defra_node::Node, actor: &str, policy: &str, doc: &str
         .unwrap_or(false)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() {
-    let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
-    let host = test_p2p_db("sealed-pairing-host").await;
-    let guest = test_p2p_db("sealed-pairing-guest").await;
-    wait_for_peer_identity(&host.node).await;
-    wait_for_peer_identity(&guest.node).await;
-    signed_enrollment_offer(
-        &host.node,
-        NETWORK_ID,
-        "Sealed Pairing Net",
-        host.node_identity.as_ref(),
-        "setup-challenge".to_owned(),
-    )
-    .await;
+/// A device asking to join the home through the enrolment exchange, from
+/// its own runtime `guest` with an invitation of `host`'s network.
+struct Joining {
+    key: PairingKey,
+    request: gents_protocol::enrollment::EnrollmentRequestRecord,
+}
 
-    let homes = tempfile::tempdir().unwrap();
-    let (account_signer, account_secret) = account_key(homes.path(), "account.key").await.unwrap();
-    let account = identity::Did::new(account_signer.did()).unwrap();
-    let active_home = DeviceHome::new(homes.path(), "active", 41, host.node_identity.clone())
-        .await
-        .unwrap();
-    active_home.create_active(&account_signer).await.unwrap();
-    let (active, url) = active_home.serve().await.unwrap();
-    let owner = account_access(&url, &account_signer, &active).unwrap();
-    let dial = active_home.listen().unwrap();
-    let joining_home = DeviceHome::new(homes.path(), "joining", 43, guest.node_identity.clone())
-        .await
-        .unwrap();
-
+async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
         host.node_identity.clone(),
@@ -147,8 +131,13 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .unwrap();
     assert_eq!(request.candidate_sealing_key, Some(key.public_key()));
     assert_eq!(request.candidate_listen, Some(listen.to_string()));
+    Joining { key, request }
+}
 
-    let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
+async fn pending(
+    store: &GraphqlEnrollmentStore,
+    request: &gents_protocol::enrollment::EnrollmentRequestRecord,
+) -> gents_protocol::enrollment::EnrollmentRequestRecord {
     let pending = found("the request reaches the active device", || async {
         store
             .load_projection()
@@ -160,21 +149,22 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
             .map(|item| item.request)
     })
     .await;
-    assert_eq!(pending, request, "the request arrives as it was signed");
+    assert_eq!(&pending, request, "the request arrives as it was signed");
+    pending
+}
 
-    let (pairing, (active, _)) =
-        pair_device(&active_home.data, active, &owner, &pending, dial, |node| {
-            let active_home = &active_home;
-            async move {
-                node.shutdown().await?;
-                drop(node);
-                active_home.serve().await
-            }
-        })
-        .await
-        .unwrap();
+/// Seal `pairing` into the approval of `pending`, and open it on `guest` as
+/// the joining device that asked.
+async fn approve_and_open(
+    store: &GraphqlEnrollmentStore,
+    guest: &TestStore,
+    joining: Joining,
+    pending: &gents_protocol::enrollment::EnrollmentRequestRecord,
+    pairing: Pairing,
+    account: &identity::Did,
+) -> Pairing {
     let device_key = pairing.device_key();
-    let sealed = seal_pairing(pairing, &pending).unwrap();
+    let sealed = seal_pairing(pairing, pending).unwrap();
     eprintln!("the sealed pairing takes {} characters", sealed.len());
     let approval = store
         .approve_request_with_sealed_answer(
@@ -185,7 +175,6 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         .await
         .unwrap();
     assert_eq!(approval.state, "approved");
-
     let decision = found("the approval reaches the joining device", || async {
         let response = gents_store::graphql::graphql_with_transaction_retry(
             &guest.node,
@@ -197,22 +186,118 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         gents_store::graphql::rows::<EnrollmentDecisionRow>(&response, "NetworkEnrollmentDecision")
             .unwrap()
             .into_iter()
-            .find(|row| row.request_id == request.request_id)
+            .find(|row| row.request_id == joining.request.request_id)
             .map(|row| row.to_record().unwrap())
     })
     .await;
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
-
     let pairing = open_pairing(
-        key,
-        &request,
+        joining.key,
+        &joining.request,
         &decision,
-        &account,
+        account,
         guest.node_identity.as_ref(),
     )
     .await
     .unwrap();
     assert_eq!(pairing.device_key(), device_key);
+    pairing
+}
+
+async fn add_doc(node: &defra_node::Node, owner: &str, name: &str) -> String {
+    let response = node
+        .execute_request(
+            QueryRequest::new(format!(
+                "mutation {{ add_Users(input: {{name: \"{name}\"}}) {{ _docID }} }}"
+            ))
+            .with_identity(Some(identity::Did::new(owner).unwrap())),
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    response.data.expect("data")["add_Users"][0]["_docID"]
+        .as_str()
+        .expect("document ID")
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() {
+    let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
+    let host = test_p2p_db("sealed-pairing-host").await;
+    let guest = test_p2p_db("sealed-pairing-guest").await;
+    let second_guest = test_p2p_db("sealed-pairing-second").await;
+    wait_for_peer_identity(&host.node).await;
+    wait_for_peer_identity(&guest.node).await;
+    wait_for_peer_identity(&second_guest.node).await;
+    signed_enrollment_offer(
+        &host.node,
+        NETWORK_ID,
+        "Sealed Pairing Net",
+        host.node_identity.as_ref(),
+        "setup-challenge".to_owned(),
+    )
+    .await;
+
+    let homes = tempfile::tempdir().unwrap();
+    let (account_signer, account_secret) = account_key(homes.path(), "account.key").await.unwrap();
+    let account = identity::Did::new(account_signer.did()).unwrap();
+    let active_home = DeviceHome::new(homes.path(), "active", 41, host.node_identity.clone())
+        .await
+        .unwrap();
+    active_home.create_active(&account_signer).await.unwrap();
+    let (active, url) = active_home.serve().await.unwrap();
+    let owner_access = account_access(&url, &account_signer, &active).unwrap();
+    let bound = active
+        .embedded_vera_consensus_addr()
+        .expect("the active device reports where its node listens");
+    assert_eq!(active_home.listen().unwrap(), bound);
+    let joining_home = DeviceHome::new(homes.path(), "joining", 43, guest.node_identity.clone())
+        .await
+        .unwrap();
+
+    let joining = ask_to_join(&host, &guest).await;
+    let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
+    let first_pending = pending(&store, &joining.request).await;
+
+    let hosted = active
+        .embedded_vera()
+        .expect("the active device runs its node");
+    let owner = active
+        .vera_acp()
+        .expect("access control")
+        .self_did()
+        .expect("actor")
+        .to_owned();
+    let (paired, policy) = tokio::join!(
+        pair_device(&active_home.data, &active, &owner_access, &first_pending),
+        async {
+            active
+                .vera_acp()
+                .expect("access control")
+                .add_policy(&owner, POLICY, None)
+                .await
+        },
+    );
+    let pairing = paired.unwrap();
+    let policy = policy.expect("a write made while the device pairs succeeds");
+    assert!(
+        std::ptr::eq(
+            hosted,
+            active
+                .embedded_vera()
+                .expect("the active device runs its node")
+        ),
+        "the active device keeps the node it ran before the pairing"
+    );
+    assert!(hosted.is_active().await);
+    assert_eq!(active.embedded_vera_consensus_addr(), Some(bound));
+    assert_eq!(
+        pairing.active(),
+        bound,
+        "the joining device dials the address the active device's node bound"
+    );
+    let pairing =
+        approve_and_open(&store, &guest, joining, &first_pending, pairing, &account).await;
     joining_home.create_paired(pairing).await.unwrap();
     for data in [&active_home.data, &joining_home.data] {
         let holding = shared_home::files_holding(data, &account_secret);
@@ -223,39 +308,14 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     }
 
     let (backup, _) = joining_home.serve().await.unwrap();
-    let hosted = backup.embedded_vera().expect("the backup runs its node");
-    assert!(!hosted.is_active().await);
-    assert_eq!(
-        hosted.consensus_key(),
-        active.embedded_vera().expect("node").consensus_key()
-    );
+    let backup_hosted = backup.embedded_vera().expect("the backup runs its node");
+    assert!(!backup_hosted.is_active().await);
+    assert_eq!(backup_hosted.consensus_key(), hosted.consensus_key());
 
-    let owner = active
-        .vera_acp()
-        .expect("access control")
-        .self_did()
-        .expect("actor")
-        .to_owned();
-    let policy = active
-        .vera_acp()
-        .expect("access control")
-        .add_policy(&owner, POLICY, None)
-        .await
-        .unwrap();
     let users =
         format!("type Users @policy(id: \"{policy}\", resource: \"users\") {{ name: String }}");
     active.add_collection(&users).await.unwrap();
-    let response = active
-        .execute_request(
-            QueryRequest::new("mutation { add_Users(input: {name: \"first\"}) { _docID } }")
-                .with_identity(Some(identity::Did::new(&owner).unwrap())),
-        )
-        .await;
-    assert!(!response.has_errors(), "{:?}", response.errors);
-    let doc = response.data.expect("data")["add_Users"][0]["_docID"]
-        .as_str()
-        .expect("document ID")
-        .to_owned();
+    let doc = add_doc(&active, &owner, "first").await;
     eventually("the backup reads the active device's policy", || async {
         backup.add_collection(&users).await.is_ok()
     })
@@ -266,6 +326,71 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     )
     .await;
     assert!(!reads_doc(&backup, STRANGER, &policy, &doc).await);
+
+    let second_home = DeviceHome::new(
+        homes.path(),
+        "second",
+        47,
+        second_guest.node_identity.clone(),
+    )
+    .await
+    .unwrap();
+    let second = ask_to_join(&host, &second_guest).await;
+    let second_pending = pending(&store, &second.request).await;
+    let pairing = pair_device(&active_home.data, &active, &owner_access, &second_pending)
+        .await
+        .unwrap();
+    assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
+    assert!(std::ptr::eq(
+        hosted,
+        active
+            .embedded_vera()
+            .expect("the active device runs its node")
+    ));
+    let pairing = approve_and_open(
+        &store,
+        &second_guest,
+        second,
+        &second_pending,
+        pairing,
+        &account,
+    )
+    .await;
+    second_home.create_paired(pairing).await.unwrap();
+    assert_eq!(
+        recorded_devices(&joining_home.data).unwrap().len(),
+        2,
+        "a backup paired earlier keeps the list it was paired with"
+    );
+    let (second_backup, _) = second_home.serve().await.unwrap();
+    let later = add_doc(&active, &owner, "second").await;
+    eventually(
+        "the first backup still follows after a second device paired",
+        || async { reads_doc(&backup, &owner, &policy, &later).await },
+    )
+    .await;
+    eventually(
+        "the second backup reads the active device's policy",
+        || async { second_backup.add_collection(&users).await.is_ok() },
+    )
+    .await;
+    eventually(
+        "the second backup verifies the active device's documents",
+        || async {
+            reads_doc(&second_backup, &owner, &policy, &doc).await
+                && reads_doc(&second_backup, &owner, &policy, &later).await
+        },
+    )
+    .await;
+    for data in [&active_home.data, &second_home.data] {
+        let holding = shared_home::files_holding(data, &account_secret);
+        assert!(
+            holding.is_empty(),
+            "the account's key in files: {holding:?}"
+        );
+    }
+    second_backup.shutdown().await.unwrap();
+    drop(second_backup);
     backup.shutdown().await.unwrap();
     drop(backup);
 

@@ -393,6 +393,20 @@ pub enum DocumentAcpError {
          and open the home again"
     )]
     ListenerTaken,
+    #[error("this home already has as many devices as it can take")]
+    TooManyDevices,
+    #[error(
+        "this home is moving to another of your devices; add the device once the move has \
+         finished"
+    )]
+    HomeMoving,
+    #[error("this home stopped before the device was added; open it again and add the device")]
+    HomeStopped,
+    #[error(
+        "this home did not take the new device in time; it keeps running, so add the device \
+         again"
+    )]
+    DeviceNotAdmittedInTime,
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -453,6 +467,10 @@ impl DocumentAcpError {
             | Self::PairingTooLarge
             | Self::PairingWithoutAddress
             | Self::ListenerTaken
+            | Self::TooManyDevices
+            | Self::HomeMoving
+            | Self::HomeStopped
+            | Self::DeviceNotAdmittedInTime
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)

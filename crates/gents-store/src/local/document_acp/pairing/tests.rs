@@ -186,15 +186,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         ConfigAccess::local_as(Arc::clone(&active), account_did.clone()),
         account_access(&url, &stranger, &active)?,
     ] {
-        let refused = pair_device(
-            &active_home.data,
-            Arc::clone(&active),
-            &without_the_key,
-            &joining,
-            dial,
-            |_| async { Ok::<(), std::io::Error>(()) },
-        )
-        .await;
+        let refused = pair_device(&active_home.data, &active, &without_the_key, &joining).await;
         assert!(
             matches!(refused, Err(DocumentAcpError::AccountKeyElsewhere)),
             "{refused:?}"
@@ -205,15 +197,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     for unreachable in [None, Some("127.0.0.1:0"), Some("127.0.0.1")] {
         let mut named = joining.clone();
         named.candidate_listen = unreachable.map(str::to_owned);
-        let refused = pair_device(
-            &active_home.data,
-            Arc::clone(&active),
-            &owner,
-            &named,
-            dial,
-            |_| async { Ok::<(), std::io::Error>(()) },
-        )
-        .await;
+        let refused = pair_device(&active_home.data, &active, &owner, &named).await;
         assert!(
             matches!(refused, Err(DocumentAcpError::PairingWithoutAddress)),
             "{unreachable:?}: {refused:?}"
@@ -221,43 +205,21 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         assert_eq!(recorded_devices(&active_home.data)?.len(), 1);
     }
 
-    let kept = std::sync::Mutex::new(None);
-    let refused = pair_device(
-        &active_home.data,
-        active,
-        &owner,
-        &joining,
-        dial,
-        |node| async {
-            *kept.lock().expect("unpoisoned") = Some(node);
-            Err::<(), _>(std::io::Error::other("the node did not start again"))
-        },
-    )
-    .await;
-    let active = kept
-        .into_inner()
-        .expect("unpoisoned")
-        .expect("the refused restart kept the node");
-    assert!(matches!(refused, Err(DocumentAcpError::NotPaired(_))));
-    assert_eq!(
-        recorded_devices(&active_home.data)?.len(),
-        1,
-        "a pairing whose restart failed lists no device"
+    let mut itself = joining.clone();
+    itself.candidate_did = active_home.identity.did().to_owned();
+    let refused = pair_device(&active_home.data, &active, &owner, &itself).await;
+    assert!(
+        matches!(refused, Err(DocumentAcpError::PairingMismatch)),
+        "{refused:?}"
     );
+    assert_eq!(recorded_devices(&active_home.data)?.len(), 1);
 
-    let (pairing, (active, _)) = pair_device(
-        &active_home.data,
-        active,
-        &owner,
-        &joining,
+    let pairing = pair_device(&active_home.data, &active, &owner, &joining).await?;
+    assert_eq!(
+        pairing.active(),
         dial,
-        |node| async {
-            node.shutdown().await?;
-            drop(node);
-            active_home.serve().await
-        },
-    )
-    .await?;
+        "the joining device dials the address the active device's node bound"
+    );
     pairing.verified_registration(joining_home.identity.did())?;
     assert!(matches!(
         pairing.verified_registration(active_home.identity.did()),
@@ -503,11 +465,9 @@ async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     let (account, _) = account_key(directory.path(), "account.key").await?;
     let refused = pair_device(
         &home.data,
-        Arc::clone(&node),
+        &node,
         &account_access("http://127.0.0.1:9/api/v0/graphql", &account, &node)?,
         &joining,
-        "127.0.0.1:9".parse()?,
-        |_| async { Ok::<(), std::io::Error>(()) },
     )
     .await;
     assert!(matches!(refused, Err(DocumentAcpError::NotShared)));

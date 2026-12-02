@@ -23,21 +23,21 @@
 //! approval carries it; the joining device opens it ([`open_pairing`]). The
 //! pairing's only encoding is the one sealed there.
 //!
+//! The active device admits the joining device on its running node; it does
+//! not restart. The joining device dials the active device where the active
+//! device lists itself: the address its node's listener bound at the home's
+//! first start, or the one it is dialed at instead.
+//!
 //! Limits of this step:
-//! - The active device's node reports no address it bound, so the dial
-//!   address comes from configuration ([`pair_device`]'s `dial`). A shared
-//!   home listens on loopback, so a backup on another machine cannot reach
-//!   it yet. The joining device states where it listens in its signed
-//!   request.
-//! - The node admits devices it was started with, so admitting the joining
-//!   device restarts the active device's node ([`admit_listed_devices`]).
-//! - A backup's first start imports the home's whole history before it
-//!   returns.
+//! - A shared home listens on loopback, so a backup on another machine
+//!   cannot reach it yet. The joining device states where it listens in its
+//!   signed request.
+//! - Each device keeps its own list. The joining device gets the whole list
+//!   in its pairing and the active device updates its own; a backup paired
+//!   earlier does not learn of the new device.
 
-use std::future::Future;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::Arc;
 
 use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
 use vera_embedded::{DeviceKey, SoloDeployment};
@@ -159,11 +159,11 @@ impl Pairing {
     }
 }
 
-/// On the active device of the shared home at `data`, whose node is `node`:
-/// generate a device key for the candidate of `request`, list it as a
-/// backup at the address the request names, admit it by handing `node` to
-/// `restart`, and return what the joining device needs, with what `restart`
-/// returned. The joining device dials the active device at `dial`.
+/// On the active device of the shared home at `data`, whose running node is
+/// `node`: generate a device key for the candidate of `request`, list it as a
+/// backup at the address the request names, have `node` admit it while it
+/// runs, and return what the joining device needs. The joining device dials
+/// the active device where the home lists it.
 ///
 /// `owner` is the account's own client, holding the account's key: it
 /// registers the joining device's Node and admits the device to the
@@ -175,24 +175,15 @@ impl Pairing {
 /// request that names no address to reach its device is refused before
 /// anything changes.
 ///
-/// `restart` must shut `node` down, drop it, and start the home's node again
-/// from its record, as the host starts it; until the node runs again the
-/// home takes no writes. If `restart` fails, the device is taken off the
-/// list again; its Node registration and group membership stay, and pairing
-/// the device again reuses them.
-pub async fn pair_device<T, E, F, Fut>(
+/// If `node` does not take the new list, the device is taken off the list
+/// again; its Node registration and group membership stay, and pairing the
+/// device again reuses them.
+pub async fn pair_device(
     data: &Path,
-    node: Arc<defra_node::Node>,
+    node: &defra_node::Node,
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
-    dial: SocketAddr,
-    restart: F,
-) -> Result<(Pairing, T)>
-where
-    F: FnOnce(Arc<defra_node::Node>) -> Fut,
-    Fut: Future<Output = std::result::Result<T, E>>,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
+) -> Result<Pairing> {
     let joining = JoiningDevice::from_request(request)?;
     let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
         path: data.join(DEPLOYMENT_RECORD),
@@ -215,6 +206,19 @@ where
     if !owner.signs_as_account(&account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
+    let own = node
+        .node_identity_did()
+        .ok_or(DocumentAcpError::Unavailable)?
+        .to_owned();
+    if joining.node == own {
+        return Err(DocumentAcpError::PairingMismatch);
+    }
+    let active = record
+        .devices
+        .iter()
+        .find(|listed| listed.node == own && listed.part == DevicePart::Active)
+        .map(|listed| listed.address)
+        .ok_or(DocumentAcpError::DevicesDamaged)?;
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
     let device_node = owner
@@ -248,40 +252,25 @@ where
             hub: None,
         },
     )?;
-    let restarted = match admit_listed_devices(node, restart).await {
-        Ok(restarted) => restarted,
-        Err(error) => {
-            super::devices::replace_devices(data, record.devices)?;
-            return Err(error);
-        }
+    let devices = super::recorded_devices(data)?;
+    let admitted = match embedded_vera::others(&devices, &own) {
+        Ok(others) => embedded_vera::admit(node, others).await,
+        Err(error) => Err(error),
     };
-    Ok((
-        Pairing {
-            account,
-            consensus_key: record.consensus_key,
-            device,
-            deployment,
-            devices: super::recorded_devices(data)?,
-            active: dial,
-            registration,
-            transport,
-        },
-        restarted,
-    ))
-}
-
-/// Make the active device's node admit the devices its home lists. The
-/// pinned node reads the list only when it starts, so this restarts it; a
-/// node that takes a new list while it runs replaces the restart here.
-async fn admit_listed_devices<T, E, F, Fut>(node: Arc<defra_node::Node>, restart: F) -> Result<T>
-where
-    F: FnOnce(Arc<defra_node::Node>) -> Fut,
-    Fut: Future<Output = std::result::Result<T, E>>,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
-    restart(node)
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(source.into()))
+    if let Err(error) = admitted {
+        super::devices::replace_devices(data, record.devices)?;
+        return Err(error);
+    }
+    Ok(Pairing {
+        account,
+        consensus_key: record.consensus_key,
+        device,
+        deployment,
+        devices,
+        active,
+        registration,
+        transport,
+    })
 }
 
 /// A paired device's new home before it is recorded: its record, and the
