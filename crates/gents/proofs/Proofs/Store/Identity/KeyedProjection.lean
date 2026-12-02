@@ -6,6 +6,29 @@ post-write identity; every other Agent's desired grants are unchanged. Full
 reconciliation (`reconcile`, `source_changed`, schema operations without a
 document ID, or an uninitialized projection index) remains full.
 
+External premises:
+- `Agent.agent_did` carries `@index(unique: true) @immutable`
+  (`crates/gents-schemas/schemas/agent/agent.graphql`), so distinct live `Agent`
+  documents never share an `agent_did`; projected baseline, tool-operation, and
+  plugin-delete source tuples are therefore disjoint across `Agent` documents.
+- `ToolPermissionProjection` is the sole writer under its node-scoped
+  `gents-tool-v1:<sha256(node)>:` and `gents-plugin-member-v1:<sha256(node)>:`
+  source prefixes; out-of-band or legacy orphan sources are swept by full
+  reconciliation (`reconcile` / `source_changed`), not by keyed writes.
+- `PackInstallation` maps to `MutationCollection.other` because `ToolCeiling` is
+  static host configuration and plugin delete roots are reconciled at startup
+  (`reconcile_installed`) and via `source_changed` (`stage_plugin_delete_roots`),
+  never by reading `PackInstallation` documents.
+- Pinned DefraDB hook dispatch (`defradb.rs` rev `b16f9c5`): every write path —
+  local CRUD, autocommit, batch, truncate, purge, and P2P merges
+  (`crates/database/db/src/merge/merge_handler/composite_persist.rs` upsert and
+  deletion, and `parked.rs` replay) — calls `NamespaceView::project_document`,
+  which executes `BoundProjection::project` calling `projector.project(...)`
+  before `projector.project_related(...)`.
+- Deterministic duplicate logical-ID tie-breaking: both full reconciliation and
+  keyed lookups iterate candidate documents in ascending `docId` order and take
+  the last matching row (`List.getLast?`), matching `docs` below.
+
 Rust owner: `crates/gents-store/src/local/tool_permission_projection.rs`.
 -/
 
@@ -31,10 +54,10 @@ inductive ProjectionMode where
   deriving BEq, DecidableEq, Repr
 
 /-- The dispatch decision for one `project(collection, doc_id)` callback.
-Unrelated collections are skipped. Collection-level mutations without a
-document ID, or mutations before the transactional projection index is ready,
-fall back to full reconciliation; otherwise only the Agents reachable from the
-mutated document are reprojected. -/
+Unrelated collections (including `PackInstallation`) are skipped.
+Collection-level mutations without a document ID, or mutations before the
+transactional projection index is ready, fall back to full reconciliation;
+otherwise only the Agents reachable from the mutated document are reprojected. -/
 def projectionMode (collection : MutationCollection) (hasDocId indexReady : Bool) :
     ProjectionMode :=
   match collection with
@@ -72,6 +95,9 @@ structure AgentRow where
   contextId : Option String
   deriving BEq, DecidableEq, Repr
 
+def AgentRow.liveManaged (a : AgentRow) : Bool :=
+  a.onNode && a.enabled && a.managed
+
 structure ContextRow where
   onNode : Bool
   contextId : String
@@ -92,7 +118,8 @@ structure SurfaceRow where
   payload : Nat
   deriving BEq, DecidableEq, Repr
 
-/-- A node's four projection collections over a document universe `docs`. -/
+/-- A node's four projection collections over a canonically ordered document
+universe `docs`. -/
 structure NodeConfig where
   docs : List String
   agents : String → Option AgentRow
@@ -137,7 +164,7 @@ def agentProjectionInput (g : NodeConfig) (agentDoc : String) : Option AgentProj
   match g.agents agentDoc with
   | none => none
   | some a =>
-      if !a.onNode || !a.enabled || !a.managed then none
+      if !a.liveManaged then none
       else
         let ctx := a.contextId.bind (lookupContext g.contexts g.docs)
         let tls := ctx.bind fun (_, c) => c.toolsId.bind (lookupTools g.tools g.docs)
@@ -161,8 +188,10 @@ def rowMatchesSurfaceSelection (before after : Option SurfaceRow) (wanted : Opti
    | none => false)
 
 /-- Whether `agentDoc` is in the keyed-update set for a single mutation at
-`(collection, docId)`. This mirrors the transactional reverse-index traversal
-(`ctx_agent`, `tools_ctx`, `surface_tools` / `surface_tools_all`). -/
+`(collection, docId)`. Mirrors the transactional reverse-index traversal
+(`ctx_agent`, `tools_ctx`, `surface_tools` / `surface_tools_all`): disabled and
+unmanaged Agents are not indexed in `ctx_agent` and are untouched by
+`AgentContext`, `Tools`, and `DatastoreToolSurface` writes. -/
 def isAffected (before after : NodeConfig) (collection : MutationCollection)
     (docId agentDoc : String) : Bool :=
   match collection with
@@ -173,7 +202,7 @@ def isAffected (before after : NodeConfig) (collection : MutationCollection)
       | some a =>
           match a.contextId with
           | some cid =>
-              a.onNode &&
+              a.liveManaged &&
                 rowMatchesId ContextRow.onNode ContextRow.contextId
                   (before.contexts docId) (after.contexts docId) cid
           | none => false
@@ -183,7 +212,7 @@ def isAffected (before after : NodeConfig) (collection : MutationCollection)
       | some a =>
           match a.contextId with
           | some cid =>
-              a.onNode &&
+              a.liveManaged &&
                 before.docs.any fun cd =>
                   match before.contexts cd with
                   | some c =>
@@ -201,7 +230,7 @@ def isAffected (before after : NodeConfig) (collection : MutationCollection)
       | some a =>
           match a.contextId with
           | some cid =>
-              a.onNode &&
+              a.liveManaged &&
                 before.docs.any fun cd =>
                   match before.contexts cd with
                   | some c =>
@@ -368,17 +397,15 @@ theorem untouched_agent_input_unchanged (before after : NodeConfig)
       | none => rfl
       | some a =>
           simp only
-          by_cases hLive : (!a.onNode || !a.enabled || !a.managed) = true
-          · simp [hLive]
-          · have hOnNode : a.onNode = true := by
-              cases hOn : a.onNode <;> simp_all
-            simp only [hLive, Bool.false_eq_true, ↓reduceIte]
+          cases hLive : a.liveManaged
+          · simp
+          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             cases hCid : a.contextId with
             | none => rfl
             | some cid =>
                 have hUnm : rowMatchesId ContextRow.onNode ContextRow.contextId
                     (before.contexts docId) (after.contexts docId) cid = false := by
-                  simp [isAffected, hAg, hCid, hOnNode] at hUntouched
+                  simp [isAffected, hAg, hCid, hLive] at hUntouched
                   exact hUntouched
                 have hCtxEq := lookupContext_eq_of_unmatched before.docs before.contexts
                   after.contexts docId cid hC hUnm
@@ -391,11 +418,9 @@ theorem untouched_agent_input_unchanged (before after : NodeConfig)
       | none => rfl
       | some a =>
           simp only
-          by_cases hLive : (!a.onNode || !a.enabled || !a.managed) = true
-          · simp [hLive]
-          · have hOnNode : a.onNode = true := by
-              cases hOn : a.onNode <;> simp_all
-            simp only [hLive, Bool.false_eq_true, ↓reduceIte]
+          cases hLive : a.liveManaged
+          · simp
+          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             cases hCid : a.contextId with
             | none => rfl
             | some cid =>
@@ -412,7 +437,7 @@ theorem untouched_agent_input_unchanged (before after : NodeConfig)
                           lookupContext_mem before.contexts before.docs cid cd c hCtx
                         have hUnm : rowMatchesId ToolsRow.onNode ToolsRow.toolsId
                             (before.tools docId) (after.tools docId) tid = false := by
-                          simp only [isAffected, hAg, hCid, hOnNode, Bool.true_and,
+                          simp only [isAffected, hAg, hCid, hLive, Bool.true_and,
                             List.any_eq_false] at hUntouched
                           have hForCd := hUntouched cd hCdMem
                           simp [hCdRow, hCdOn, hCdId, hTid] at hForCd
@@ -428,11 +453,9 @@ theorem untouched_agent_input_unchanged (before after : NodeConfig)
       | none => rfl
       | some a =>
           simp only
-          by_cases hLive : (!a.onNode || !a.enabled || !a.managed) = true
-          · simp [hLive]
-          · have hOnNode : a.onNode = true := by
-              cases hOn : a.onNode <;> simp_all
-            simp only [hLive, Bool.false_eq_true, ↓reduceIte]
+          cases hLive : a.liveManaged
+          · simp
+          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             cases hCid : a.contextId with
             | none => rfl
             | some cid =>
@@ -457,7 +480,7 @@ theorem untouched_agent_input_unchanged (before after : NodeConfig)
                               lookupTools_mem before.tools before.docs tid td t hTls
                             have hUnm : rowMatchesSurfaceSelection
                                 (before.surfaces docId) (after.surfaces docId) t.surfaceIds = false := by
-                              simp only [isAffected, hAg, hCid, hOnNode, Bool.true_and,
+                              simp only [isAffected, hAg, hCid, hLive, Bool.true_and,
                                 List.any_eq_false] at hUntouched
                               have hForCd := hUntouched cd hCdMem
                               simp only [hCdRow, hCdOn, hCdId, beq_self_eq_true, Bool.and_self,
@@ -504,5 +527,37 @@ theorem untouched_agent_is_not_recomputed {α : Type}
     keyedProjection evaluate before after collection docId installed agentDoc =
       installed agentDoc := by
   simp [keyedProjection, hUntouched]
+
+/-- Disabled or unmanaged Agents are never affected by `AgentContext`, `Tools`,
+or `DatastoreToolSurface` writes. -/
+theorem inactive_agent_untouched_by_dependency_writes (before after : NodeConfig)
+    (collection : MutationCollection) (docId agentDoc : String) (a : AgentRow)
+    (hRow : before.agents agentDoc = some a) (hInactive : a.liveManaged = false)
+    (hNotAgent : collection ≠ .agent) :
+    isAffected before after collection docId agentDoc = false := by
+  cases collection with
+  | agent => exact False.elim (hNotAgent rfl)
+  | other => rfl
+  | agentContext =>
+      cases hCid : a.contextId <;> simp [isAffected, hRow, hCid, hInactive]
+  | tools =>
+      cases hCid : a.contextId <;> simp [isAffected, hRow, hCid, hInactive]
+  | datastoreToolSurface =>
+      cases hCid : a.contextId <;> simp [isAffected, hRow, hCid, hInactive]
+
+/-- When two `AgentContext` documents share the same `contextId`, mutating
+either document still marks every live managed Agent referencing that
+`contextId` affected, and `lookupContext` resolves both before and after using
+the same ascending `docId` order. -/
+theorem duplicate_context_id_marks_agents_affected (before after : NodeConfig)
+    (docId agentDoc cid : String) (a : AgentRow) (c : ContextRow)
+    (hAgent : before.agents agentDoc = some a)
+    (hLive : a.liveManaged = true)
+    (hCid : a.contextId = some cid)
+    (hCtx : before.contexts docId = some c)
+    (hOnNode : c.onNode = true)
+    (hMatch : c.contextId = cid) :
+    isAffected before after .agentContext docId agentDoc = true := by
+  simp [isAffected, hAgent, hLive, hCid, rowMatchesId, hCtx, hOnNode, hMatch]
 
 end Identity.KeyedProjection

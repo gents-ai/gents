@@ -322,3 +322,107 @@ fn a_stored_tools_document_is_held_to_write_rules_only_when_it_is_written() {
         .validate_affected(&BTreeSet::from([(Collection::Tools, "tools".to_owned())]))
         .is_err());
 }
+
+#[test]
+fn referenced_collections_matches_references_of_for_every_collection() {
+    let samples = |collection: Collection| -> Vec<Value> {
+        match collection {
+            Collection::DefaultAgentSelection => {
+                vec![json!({"node_did":"owner", "default_agent_did":"agent"})]
+            }
+            Collection::Agent => vec![json!({
+                "node_did":"owner", "agent_did":"agent", "creation_nonce":"nonce",
+                "context_id":"ctx", "inference_profile_id":"profile"
+            })],
+            Collection::AgentContext => vec![json!({
+                "node_did":"owner", "context_id":"ctx", "tools_id":"tools",
+                "compaction_id":"comp", "skill_ids":["skill"]
+            })],
+            Collection::Compaction => vec![json!({
+                "node_did":"owner", "compaction_id":"comp", "inference_profile_id":"profile"
+            })],
+            Collection::Tools => vec![json!({
+                "node_did":"owner", "tools_id":"tools",
+                "remote":{"services":[{"mcp_service_id":"svc", "tool_names":["t"]}]},
+                "agents":{"target_ids":["target"]},
+                "datastore":{"datastore_tool_surface_ids":["surf"]}
+            })],
+            Collection::AgentTarget => vec![json!({
+                "node_did":"owner", "target_id":"target", "name":"target",
+                "target_node_did":"owner", "agent_did":"agent"
+            })],
+            Collection::InferenceProfile => vec![json!({
+                "node_did":"owner", "profile_id":"profile", "backend_id":"backend",
+                "model_name":"model", "sampling_id":"sampling", "execution_id":"exec"
+            })],
+            Collection::InferenceExecution => vec![json!({
+                "node_did":"owner", "execution_id":"exec", "retry_policy_id":"retry"
+            })],
+            Collection::ProjectionAcpBinding => vec![json!({
+                "node_did":"owner", "binding_id":"bind", "agent_did":"agent",
+                "projection_id":"proj", "policy_id":"pol", "resource_map_json":"{}"
+            })],
+            Collection::Task => vec![json!({
+                "node_did":"owner", "task_id":"task", "agent_did":"agent",
+                "prompt_template":"work", "outcome_readers":[{"agent_did":"agent"}]
+            })],
+            Collection::RepositoryPlacement => vec![json!({
+                "node_did":"owner", "repository_id":"repo", "host_path":"./repo",
+                "readers":[{"agent_did":"agent"}]
+            })],
+            Collection::Trigger => vec![
+                json!({
+                    "node_did":"owner", "trigger_id":"t1", "task_id":"task",
+                    "source":{"kind":"schedule", "schedule_id":"sched"}
+                }),
+                json!({
+                    "node_did":"owner", "trigger_id":"t2", "task_id":"task",
+                    "source":{"kind":"event", "event_source_id":"ev"}
+                }),
+            ],
+            Collection::Callback => vec![json!({
+                "node_did":"owner", "callback_id":"cb",
+                "handler":{
+                    "kind":"module",
+                    "module_id":"mod",
+                    "workspace_agents":{
+                        "writer_agent_did":"a1",
+                        "integrator_agent_did":"a2",
+                        "readers":[{"agent_did":"a3"}]
+                    }
+                }
+            })],
+            Collection::CallbackBinding => vec![json!({
+                "node_did":"owner", "binding_id":"bind", "agent_did":"agent",
+                "event_source_id":"ev", "callback_id":"cb"
+            })],
+            Collection::Node
+            | Collection::InferenceBackend
+            | Collection::InferenceSampling
+            | Collection::InferenceRetryPolicy
+            | Collection::DatastoreToolSurface
+            | Collection::Schedule
+            | Collection::EventSource
+            | Collection::ToolServiceRegistry
+            | Collection::EvalDefinition
+            | Collection::Skill
+            | Collection::Page
+            | Collection::PluginSource
+            | Collection::CallbackModule => vec![json!({"node_did":"owner"})],
+        }
+    };
+    for collection in Collection::ALL {
+        let mut emitted = BTreeSet::new();
+        for sample in samples(collection) {
+            for reference in references_of(collection, &sample, "owner").unwrap() {
+                emitted.insert(reference.collection);
+            }
+        }
+        let declared: BTreeSet<Collection> =
+            referenced_collections(collection).iter().copied().collect();
+        assert_eq!(
+            emitted, declared,
+            "referenced_collections({collection:?}) drifted from references_of"
+        );
+    }
+}

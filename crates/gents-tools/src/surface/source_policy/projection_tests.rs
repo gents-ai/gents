@@ -3398,3 +3398,378 @@ async fn keyed_projection_matches_full_reconcile_and_skips_untouched_agents() ->
     node.shutdown().await?;
     Ok(())
 }
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum KeyedMutationCollection {
+    Agent,
+    AgentContext,
+    Tools,
+    DatastoreToolSurface,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum KeyedMutationKind {
+    Create,
+    Update,
+    Delete,
+}
+
+fn keyed_tools_datastore_literal(surface_ids: Option<&[String]>) -> anyhow::Result<String> {
+    let value = match surface_ids {
+        Some(ids) => serde_json::json!({ "datastore_tool_surface_ids": ids }),
+        None => serde_json::json!({ "datastore_tool_surface_ids": "wildcard" }),
+    };
+    Ok(gents_protocol::graphql::graphql_input_literal(&value)?)
+}
+
+fn keyed_agent_mutation_input(
+    node_value: &str,
+    did: &str,
+    nonce: &str,
+    enabled: bool,
+    context_id: Option<&str>,
+) -> String {
+    let did = escape_graphql_string(did);
+    let nonce = escape_graphql_string(nonce);
+    match context_id {
+        Some(cid) => format!(
+            r#"{{node_did:"{node_value}",agent_did:"{did}",creation_nonce:"{nonce}",context_id:"{}",enabled:{enabled}}}"#,
+            escape_graphql_string(cid)
+        ),
+        None => format!(
+            r#"{{node_did:"{node_value}",agent_did:"{did}",creation_nonce:"{nonce}",enabled:{enabled}}}"#
+        ),
+    }
+}
+
+fn keyed_context_mutation_input(
+    node_value: &str,
+    context_id: &str,
+    tools_id: Option<&str>,
+) -> String {
+    let context_id = escape_graphql_string(context_id);
+    match tools_id {
+        Some(tid) => format!(
+            r#"{{node_did:"{node_value}",context_id:"{context_id}",tools_id:"{}"}}"#,
+            escape_graphql_string(tid)
+        ),
+        None => format!(r#"{{node_did:"{node_value}",context_id:"{context_id}"}}"#),
+    }
+}
+
+struct KeyedFamilyDocs {
+    surfaces: rapidhash::RapidHashMap<String, String>,
+    tools: rapidhash::RapidHashMap<String, String>,
+    contexts: rapidhash::RapidHashMap<String, String>,
+    agents: rapidhash::RapidHashMap<String, String>,
+    agent_keys_by_doc: rapidhash::RapidHashMap<String, String>,
+}
+
+async fn seed_keyed_family_fixture(
+    owner: &gents_store::config_client::ConfigAccess,
+    runtime: &gents_store::identity::KeyIdentity,
+    directory: &std::path::Path,
+    node_value: &str,
+    entries: &str,
+    input: &gents_lean_vocab::families::identity_keyed_projection_affected_agents::AffectedInput<
+        KeyedMutationCollection,
+        KeyedMutationKind,
+    >,
+) -> anyhow::Result<KeyedFamilyDocs> {
+    let mut docs = KeyedFamilyDocs {
+        surfaces: rapidhash::RapidHashMap::default(),
+        tools: rapidhash::RapidHashMap::default(),
+        contexts: rapidhash::RapidHashMap::default(),
+        agents: rapidhash::RapidHashMap::default(),
+        agent_keys_by_doc: rapidhash::RapidHashMap::default(),
+    };
+    for surface in &input.surfaces {
+        let sid = escape_graphql_string(&surface.surface_id);
+        let response = owner
+            .write(
+                "test.keyed_family.seed_surface",
+                &format!(
+                    r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{node_value}",surface_id:"{sid}",enabled:true,entries:{entries}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?;
+        docs.surfaces.insert(
+            surface.key.clone(),
+            gents_store::graphql::created_doc_id(&response, "DatastoreToolSurface")?,
+        );
+    }
+    for tools in &input.tools {
+        let tid = escape_graphql_string(&tools.tools_id);
+        let datastore = keyed_tools_datastore_literal(tools.surface_ids.as_deref())?;
+        let response = owner
+            .write(
+                "test.keyed_family.seed_tools",
+                &format!(
+                    r#"mutation {{ create_Tools(input: {{node_did:"{node_value}",tools_id:"{tid}",datastore:{datastore},built_ins:{{enable_schema_tool:true}}}}) {{_docID}} }}"#
+                ),
+            )
+            .await?;
+        docs.tools.insert(
+            tools.key.clone(),
+            gents_store::graphql::created_doc_id(&response, "Tools")?,
+        );
+    }
+    for context in &input.contexts {
+        let body = keyed_context_mutation_input(
+            node_value,
+            &context.context_id,
+            context.tools_id.as_deref(),
+        );
+        let response = owner
+            .write(
+                "test.keyed_family.seed_context",
+                &format!(r#"mutation {{ create_AgentContext(input: {body}) {{_docID}} }}"#),
+            )
+            .await?;
+        docs.contexts.insert(
+            context.key.clone(),
+            gents_store::graphql::created_doc_id(&response, "AgentContext")?,
+        );
+    }
+    for agent in &input.agents {
+        let (did, nonce) = if agent.managed {
+            let binding = gents_store::identity::provision_agent_identity(runtime)?;
+            (binding.agent_did, binding.creation_nonce)
+        } else {
+            let foreign = gents_store::identity::KeyIdentity::load_or_create(
+                directory.join(format!("foreign-{}", agent.key)),
+                None,
+            )?;
+            (foreign.did().to_owned(), "0".repeat(64))
+        };
+        let body = keyed_agent_mutation_input(
+            node_value,
+            &did,
+            &nonce,
+            agent.enabled,
+            agent.context_id.as_deref(),
+        );
+        let response = owner
+            .write(
+                "test.keyed_family.seed_agent",
+                &format!(r#"mutation {{ create_Agent(input: {body}) {{_docID}} }}"#),
+            )
+            .await?;
+        let doc_id = gents_store::graphql::created_doc_id(&response, "Agent")?;
+        docs.agents.insert(agent.key.clone(), doc_id.clone());
+        docs.agent_keys_by_doc.insert(doc_id, agent.key.clone());
+    }
+    Ok(docs)
+}
+
+async fn apply_keyed_family_mutation(
+    owner: &gents_store::config_client::ConfigAccess,
+    runtime: &gents_store::identity::KeyIdentity,
+    node_value: &str,
+    docs: &mut KeyedFamilyDocs,
+    input: &gents_lean_vocab::families::identity_keyed_projection_affected_agents::AffectedInput<
+        KeyedMutationCollection,
+        KeyedMutationKind,
+    >,
+) -> anyhow::Result<()> {
+    match (input.collection, input.op) {
+        (KeyedMutationCollection::Agent, KeyedMutationKind::Create) => {
+            let next = input.next_agent.as_ref().expect("next_agent for create");
+            let binding = gents_store::identity::provision_agent_identity(runtime)?;
+            let body = keyed_agent_mutation_input(
+                node_value,
+                &binding.agent_did,
+                &binding.creation_nonce,
+                next.enabled,
+                next.context_id.as_deref(),
+            );
+            let response = owner
+                .write(
+                    "test.keyed_family.create_agent",
+                    &format!(r#"mutation {{ create_Agent(input: {body}) {{_docID}} }}"#),
+                )
+                .await?;
+            let doc_id = gents_store::graphql::created_doc_id(&response, "Agent")?;
+            docs.agent_keys_by_doc.insert(doc_id, next.key.clone());
+        }
+        (KeyedMutationCollection::Agent, KeyedMutationKind::Update) => {
+            let next = input.next_agent.as_ref().expect("next_agent for update");
+            let doc_id = escape_graphql_string(&docs.agents[&input.target_key]);
+            let context_field = match next.context_id.as_deref() {
+                Some(cid) => format!(r#",context_id:"{}""#, escape_graphql_string(cid)),
+                None => String::new(),
+            };
+            owner
+                .write(
+                    "test.keyed_family.update_agent",
+                    &format!(
+                        r#"mutation {{ update_Agent(docID:"{doc_id}", input:{{enabled:{}{context_field}}}) {{_docID}} }}"#,
+                        next.enabled
+                    ),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::Agent, KeyedMutationKind::Delete) => {
+            let doc_id = escape_graphql_string(&docs.agents[&input.target_key]);
+            owner
+                .write(
+                    "test.keyed_family.delete_agent",
+                    &format!(r#"mutation {{ delete_Agent(docID:"{doc_id}") {{_docID}} }}"#),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::AgentContext, KeyedMutationKind::Update) => {
+            let next = input
+                .next_context
+                .as_ref()
+                .expect("next_context for update");
+            let doc_id = escape_graphql_string(&docs.contexts[&input.target_key]);
+            let cid = escape_graphql_string(&next.context_id);
+            let tools_field = match next.tools_id.as_deref() {
+                Some(tid) => format!(r#",tools_id:"{}""#, escape_graphql_string(tid)),
+                None => String::new(),
+            };
+            owner
+                .write(
+                    "test.keyed_family.update_context",
+                    &format!(
+                        r#"mutation {{ update_AgentContext(docID:"{doc_id}", input:{{context_id:"{cid}"{tools_field}}}) {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::AgentContext, KeyedMutationKind::Delete) => {
+            let doc_id = escape_graphql_string(&docs.contexts[&input.target_key]);
+            owner
+                .write(
+                    "test.keyed_family.delete_context",
+                    &format!(r#"mutation {{ delete_AgentContext(docID:"{doc_id}") {{_docID}} }}"#),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::Tools, KeyedMutationKind::Update) => {
+            let next = input.next_tools.as_ref().expect("next_tools for update");
+            let doc_id = escape_graphql_string(&docs.tools[&input.target_key]);
+            let tid = escape_graphql_string(&next.tools_id);
+            let datastore = keyed_tools_datastore_literal(next.surface_ids.as_deref())?;
+            owner
+                .write(
+                    "test.keyed_family.update_tools",
+                    &format!(
+                        r#"mutation {{ update_Tools(docID:"{doc_id}", input:{{tools_id:"{tid}",datastore:{datastore},built_ins:{{enable_schema_tool:false}}}}) {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::Tools, KeyedMutationKind::Delete) => {
+            let doc_id = escape_graphql_string(&docs.tools[&input.target_key]);
+            owner
+                .write(
+                    "test.keyed_family.delete_tools",
+                    &format!(r#"mutation {{ delete_Tools(docID:"{doc_id}") {{_docID}} }}"#),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::DatastoreToolSurface, KeyedMutationKind::Update) => {
+            let next = input
+                .next_surface
+                .as_ref()
+                .expect("next_surface for update");
+            let doc_id = escape_graphql_string(&docs.surfaces[&input.target_key]);
+            let sid = escape_graphql_string(&next.surface_id);
+            owner
+                .write(
+                    "test.keyed_family.update_surface",
+                    &format!(
+                        r#"mutation {{ update_DatastoreToolSurface(docID:"{doc_id}", input:{{surface_id:"{sid}",enabled:false}}) {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::DatastoreToolSurface, KeyedMutationKind::Delete) => {
+            let doc_id = escape_graphql_string(&docs.surfaces[&input.target_key]);
+            owner
+                .write(
+                    "test.keyed_family.delete_surface",
+                    &format!(
+                        r#"mutation {{ delete_DatastoreToolSurface(docID:"{doc_id}") {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+        }
+        (KeyedMutationCollection::Other, KeyedMutationKind::Create) => {
+            let coord = escape_graphql_string(&format!("team/{}", input.target_key));
+            owner
+                .write(
+                    "test.keyed_family.create_other",
+                    &format!(
+                        r#"mutation {{ create_PackInstallation(input:{{node_did:"{node_value}",coordinate:"{coord}",version:"1.0.0"}}) {{_docID}} }}"#
+                    ),
+                )
+                .await?;
+        }
+        other => panic!(
+            "unexpected modeled mutation {other:?} in case {}",
+            input.name
+        ),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Result<()> {
+    use gents_lean_vocab::families::identity_keyed_projection_affected_agents as family;
+
+    let entries = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "entries": [{"kind": "query", "tool_name": "find_probe", "collection": "Probe",
+            "description": "Find a probe", "fields": ["name"]}]
+    }))?;
+
+    for case in family::cases::<KeyedMutationCollection, KeyedMutationKind>() {
+        let input = &case.input;
+        let (directory, runtime, node, projector) = projection_node_with_projector().await?;
+        let owner = gents_store::config_client::ConfigAccess::local_as(
+            node.clone(),
+            identity::Did::new(runtime.did())?,
+        );
+        let node_value = escape_graphql_string(runtime.did());
+        let mut docs = seed_keyed_family_fixture(
+            &owner,
+            &runtime,
+            directory.path(),
+            &node_value,
+            &entries,
+            input,
+        )
+        .await?;
+
+        projector.reset_touched_agent_docs();
+        projector.reset_zanzibar_read_counts();
+        apply_keyed_family_mutation(&owner, &runtime, &node_value, &mut docs, input).await?;
+
+        let mut observed = projector
+            .touched_agent_docs()
+            .into_iter()
+            .map(|doc_id| {
+                docs.agent_keys_by_doc
+                    .get(&doc_id)
+                    .cloned()
+                    .unwrap_or_else(|| panic!("unknown touched doc_id {doc_id} in {}", input.name))
+            })
+            .collect::<Vec<_>>();
+        observed.sort();
+        case.check(observed);
+        assert_eq!(
+            projector.zanzibar_read_counts().0,
+            0,
+            "case {} scanned NODE_OBJECT_ID",
+            input.name
+        );
+        node.database().reconcile_document_projector().await?;
+        node.shutdown().await?;
+    }
+    Ok(())
+}

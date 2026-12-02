@@ -365,6 +365,8 @@ pub struct ToolPermissionProjection {
     zanzibar_total_reads: AtomicUsize,
     #[cfg(any(test, feature = "test-fixtures"))]
     agent_evaluations: AtomicUsize,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    touched_agent_docs: std::sync::Mutex<BTreeSet<String>>,
 }
 
 impl ToolPermissionProjection {
@@ -386,6 +388,8 @@ impl ToolPermissionProjection {
             zanzibar_total_reads: AtomicUsize::new(0),
             #[cfg(any(test, feature = "test-fixtures"))]
             agent_evaluations: AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            touched_agent_docs: std::sync::Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -411,6 +415,22 @@ impl ToolPermissionProjection {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn reset_agent_evaluation_count(&self) {
         self.agent_evaluations.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn touched_agent_docs(&self) -> BTreeSet<String> {
+        self.touched_agent_docs
+            .lock()
+            .expect("touched_agent_docs lock")
+            .clone()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn reset_touched_agent_docs(&self) {
+        self.touched_agent_docs
+            .lock()
+            .expect("touched_agent_docs lock")
+            .clear();
     }
 
     pub(super) fn node(&self) -> &identity::Did {
@@ -897,6 +917,13 @@ impl ToolPermissionProjection {
             return Ok(None);
         };
         let node = self.node.as_str();
+        if field(&value, "node_did") != Some(node)
+            || value.get("enabled").and_then(serde_json::Value::as_bool) == Some(false)
+        {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            self.agent_evaluations.fetch_add(1, Ordering::Relaxed);
+            return Ok(None);
+        }
         let resolved_ids = match field(&value, "context_id") {
             Some(context_id) => {
                 match self
@@ -958,6 +985,11 @@ impl ToolPermissionProjection {
         if affected_agents.is_empty() {
             return Ok(());
         }
+        #[cfg(any(test, feature = "test-fixtures"))]
+        self.touched_agent_docs
+            .lock()
+            .expect("touched_agent_docs lock")
+            .extend(affected_agents.iter().cloned());
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             ctx.view.sibling(Namespace::Acpstore),
         ));
@@ -1023,10 +1055,13 @@ impl ToolPermissionProjection {
                 surfaces.push(value);
             }
         }
+        let mut context_rows = contexts.into_iter().map(row).collect::<Result<Vec<_>>>()?;
+        // Sort by doc_id ascending so full reconciliation matches keyed
+        // `BTreeSet<String>` tie-breaking order for duplicate logical IDs.
+        context_rows.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut context_by_id = BTreeMap::new();
         let mut indexed_contexts = Vec::new();
-        for doc in contexts {
-            let (id, value) = row(doc)?;
+        for (id, value) in context_rows {
             if field(&value, "node_did") == Some(node) {
                 if let Some(key) = field(&value, "context_id") {
                     indexed_contexts.push((
@@ -1040,12 +1075,13 @@ impl ToolPermissionProjection {
                 }
             }
         }
+        let mut tools_rows = tools.into_iter().map(row).collect::<Result<Vec<_>>>()?;
+        tools_rows.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut tools_by_id = BTreeMap::new();
         let mut indexed_tools = Vec::new();
         let mut evaluated_tools: RapidHashMap<String, Option<EvaluatedTools>> =
             RapidHashMap::default();
-        for doc in tools {
-            let (id, value) = row(doc)?;
+        for (id, value) in tools_rows {
             if field(&value, "node_did") == Some(node) {
                 if let Some(key) = field(&value, "tools_id") {
                     indexed_tools.push((
