@@ -312,6 +312,10 @@ impl Default for PluginExecutor {
 }
 
 impl PluginExecutor {
+    pub async fn shutdown_managed_services(&self) {
+        self.services.shutdown().await;
+    }
+
     pub fn call_sealed_artifact(
         artifact: &[u8],
         input: &serde_json::Value,

@@ -8,6 +8,20 @@ open Lean
 open Conformance.Contracts
 open _root_.Eval
 
+attribute [conformance_function] _root_.Eval.browserMayObserve
+
+structure BrowserObservationScopeInput where
+  trialParent : Bool
+  matchesPublication : Option Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def browserObservationScope : Family BrowserObservationScopeInput Bool where
+  inputs := [false, true].flatMap fun trialParent =>
+    [none, some false, some true].map fun matchesPublication =>
+      { trialParent, matchesPublication }
+  model := fun i => browserObservationMatches i.trialParent i.matchesPublication
+
 deriving instance Lean.ToJson for OutcomeKind, ProviderReason, EvidenceClass
 
 structure OutcomeInput where

@@ -156,6 +156,9 @@ pub(super) async fn install(
     )
     .await
     .context("installing the trial inference binding")?;
+    if spec.browser_case_id.is_some() {
+        super::browser::install(home, spec, core_pack_archives).await?;
+    }
     install_pack_documents(
         &access,
         &node_did,

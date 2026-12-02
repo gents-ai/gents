@@ -40,6 +40,17 @@ resources:
         expr: parent->read
       - name: update
       - name: delete
+  - name: eval_fixture_observations
+    relations:
+      - name: parent
+        types: [nodes]
+    permissions:
+      - name: read
+        expr: parent->update
+      - name: update
+      - name: delete
+    collection:
+      create: parent->update
   - name: owed_deliveries
     relations:
       - name: parent

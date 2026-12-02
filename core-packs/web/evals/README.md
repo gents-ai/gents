@@ -4,9 +4,16 @@ This directory ships with the browser-use plugin. `manifest.json` is a separatel
 installable native Gents documents pack containing `browser-use-core`.
 `subject/` supplies the browser-only agent and the `browser` inference slot.
 
-The definitions are pack-validated. The embedded `gents utils eval` runner has
-no browser-specific trial provisioning or observation bridge, so
-`../worker/tests/live_model.py` and `run_live.py` are the end-to-end runners.
+Run the definitions with a Gents build that carries the `gents/web` core pack.
+The fixture and oracle use `python3`. The managed worker uses `uv`, Python 3.13
+and a local Chrome or Chromium. Bind the subject to a configured inference
+profile and leave `GENTS_BROWSER_CDP` unset for a fresh browser.
+
+```sh
+gents config pack install ./core-packs/web/evals
+gents utils eval run browser-use-core \
+  --cell browser=./core-packs/web/evals/subject --profile browser=PROFILE
+```
 
 | Case | Acceptance evidence |
 | --- | --- |
@@ -25,15 +32,15 @@ not independently prove browser identity or absence of reloads.
 
 ## Trial integration contract
 
-A runner that provisions these trials does the following:
+The embedded runner provisions and grades each trial as follows.
 
 1. Install `gents/web` in the fresh trial home with its authority grant. Grant
    the subject only its declared browser tool.
 2. Use a fresh worker/browser state and fixture server for every trial. Start
    `../worker/tests/model_fixture.py --port 19472 --output <private-state-file>`.
-   Keep the state file outside the subject workspace. The worker and fixture use
-   fixed ports 18765 and 19472, so trials run one at a time unless each has its
-   own network namespace.
+   The state file lives outside the subject workspace. The worker and fixture use
+   fixed ports 18765 and 19472. Browser trials run one at a time in a native
+   runner. Run one native browser eval command at a time per network namespace.
 3. Supply a unique browser session name in the subject's runtime context.
    Omit connection to use the native managed worker. Reuse
    the browser session across stages within a case. Reset between trials.
@@ -42,7 +49,8 @@ A runner that provisions these trials does the following:
    returned document to `BrowserEvalObservation` in that trial home **before**
    native stage capture. `--trial-id` is the trial home's DID (the value bound by
    `$trial`), not the run ID or trial directory name. Keep exactly one observation
-   per trial/case/stage. The subject must never publish its own oracle row.
+   per trial/case/stage. The trial evaluator writes it under the trial Node.
+   DefraDB checks Node administration when it creates the observation.
 5. Retain the original snapshot, traces and observation alongside the trial.
    Close the browser and stop the fixture and worker on completion or cancellation.
 

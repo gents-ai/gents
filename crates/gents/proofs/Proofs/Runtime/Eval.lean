@@ -41,6 +41,24 @@ theorem backend_metadata_captured (fields filterFields : List String)
   rw [documentCaptureAllowed, contains]
   decide
 
+/-- A browser observation is taken after the native request's successful
+terminal observation, at a stage boundary the runner has not cancelled. The
+fixture writes a complete snapshot before answering each website request. -/
+def browserMayObserve (completed successful cancelled : Bool) : Bool :=
+  completed && successful && !cancelled
+
+theorem browser_observation_requires_completion (successful cancelled : Bool) :
+    browserMayObserve false successful cancelled = false := by rfl
+
+/-- Browser captures name the trial Node through the immutable relation on the
+observation. A stage also names the physical document returned by its oracle
+publication; recollection has the trial Node and the authored case filter. -/
+def browserObservationMatches (trialParent : Bool) (matchesPublication : Option Bool) : Bool :=
+  trialParent && matchesPublication.getD true
+
+theorem browser_observation_requires_trial_parent (publication : Option Bool) :
+    browserObservationMatches false publication = false := by rfl
+
 inductive OutcomeKind where
   | passed | modelAcceptance | deadline | tool | runtime | skippedPrerequisite
   | provider | infrastructure | inconclusive | grader | unknown

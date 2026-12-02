@@ -31,6 +31,8 @@ pub(super) fn trial_spec(
             frozen.definition.fixtures.as_ref(),
             case.fixtures.as_ref(),
         )?,
+        browser_case_id: (frozen.definition.definition_id == "browser-use-core")
+            .then(|| case.case_id.clone()),
         host_bash: frozen.definition.subject.host_bash,
         core_packs: frozen.definition.subject.core_packs.clone(),
         enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),

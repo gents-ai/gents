@@ -74,6 +74,12 @@ pub struct CorePackSource {
     requested: Value,
 }
 
+impl CorePackSource {
+    pub fn resolved_pack(&self) -> &gents_pack::pack::resolved_pack::ResolvedPack {
+        &self.source
+    }
+}
+
 pub async fn resolve(
     home: &Path,
     pack: CorePack,

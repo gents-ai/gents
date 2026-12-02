@@ -67,6 +67,7 @@ def resource : Family ResourceInput (Option String) where
     "EvalRun",
     "EvalTrial",
     "EvalVerdict",
+    "BrowserEvalObservation",
     "OptimizationJob",
     "Callback",
     "CallbackBinding",

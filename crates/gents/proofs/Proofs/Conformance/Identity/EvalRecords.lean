@@ -40,4 +40,10 @@ def published : Family PublishInput PublishOutput where
   inputs := cases.map PublishInput.ofCase
   model := publishOutput
 
+/-- Replay each actor creating an actual protected observation in a trial. -/
+@[conformance_family]
+def browserObservationCreate : Family Bool Bool where
+  inputs := [true, false]
+  model := browserObservationMayCreate
+
 end Conformance.EvalRecords

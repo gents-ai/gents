@@ -3,7 +3,7 @@
   "name": "browser_use_evals",
   "namespace": "gents",
   "version": "0.1.0",
-  "description": "Native browser-use acceptance definitions; requires browser trial provisioning and trusted fixture observations.",
+  "description": "Native browser-use acceptance cases and their fixture oracle.",
   "authors": [
     "gents contributors"
   ],

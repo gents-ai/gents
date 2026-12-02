@@ -415,6 +415,14 @@ pub(in crate::runner::embedded) async fn capture_documents_with_access(
     fields: &[String],
     trial_did: &str,
 ) -> Result<Vec<Value>> {
+    let scoped;
+    let filter = if collection == gents_protocol::schemas::BROWSER_EVAL_OBSERVATION_NAME {
+        let parent = super::browser::trial_node_document(access, trial_did).await?;
+        scoped = restrict_document_filter(filter, "_nodeID", &parent);
+        &scoped
+    } else {
+        filter
+    };
     let query = documents_capture_query(collection, filter, fields, trial_did)?;
     if collection == gents_protocol::schemas::INFERENCE_BACKEND_NAME {
         return capture_inference_backends(access, filter, fields, trial_did).await;
@@ -426,6 +434,14 @@ pub(in crate::runner::embedded) async fn capture_documents_with_access(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default())
+}
+
+pub(super) fn restrict_document_filter(filter: &Value, field: &str, value: &str) -> Value {
+    let restriction = serde_json::json!({ (field): {"_eq": value} });
+    if filter.is_null() {
+        return restriction;
+    }
+    serde_json::json!({"_and": [filter, restriction]})
 }
 
 async fn capture_inference_backends(

@@ -1,4 +1,5 @@
 mod action;
+mod browser;
 pub(super) mod capture;
 pub(super) mod evidence;
 pub(crate) mod install;
@@ -19,6 +20,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use self::browser::BrowserTrial;
 use self::capture::{run_captures_with_access, CaptureBindings};
 use self::evidence::{anchor, home_usage_with_access, session_requests_with_access};
 use self::install::install;
@@ -187,14 +189,28 @@ impl EmbeddedExecutor {
                 return infrastructure(&spec.trial_id, locator, &error);
             }
         };
+        let browser = match BrowserTrial::start(spec, &home, &cancel).await {
+            Ok(browser) => browser,
+            Err(error) => {
+                close(home).await;
+                return infrastructure(&spec.trial_id, locator, &error);
+            }
+        };
+        if cancel.is_cancelled() {
+            stop_browser(browser).await;
+            close(home).await;
+            return TrialEvidence::infrastructure(locator);
+        }
         let (event_sources_ready, ready) = watch::channel(None);
         let mut options = self.runtime_options.clone();
         options.plugin_home = Some(home.path().to_path_buf());
         options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReady(event_sources_ready)));
         options.tool_ceiling = trial_tool_ceiling(&workspace, spec.host_bash, self.isolation);
-        let runtime = match boot_runtime(&home, home.node_identity.clone(), options).await {
-            Ok((runtime, _agent)) => runtime,
+        let (runtime, agent) = match boot_runtime(&home, home.node_identity.clone(), options).await
+        {
+            Ok(running) => running,
             Err(error) => {
+                stop_browser(browser).await;
                 close(home).await;
                 return infrastructure(&spec.trial_id, locator, &error);
             }
@@ -209,6 +225,7 @@ impl EmbeddedExecutor {
             workspace: &workspace,
             ready: &ready,
             fixture: fixture.as_ref(),
+            browser: browser.as_ref(),
         };
         let stages = observed_live(spec, &home, &locator, run_stages(spec, &environment)).await;
 
@@ -219,6 +236,11 @@ impl EmbeddedExecutor {
                 "eval trial runtime did not shut down cleanly"
             );
         }
+        if browser.is_some() {
+            agent.shutdown_managed_services().await;
+        }
+        drop(agent);
+        stop_browser(browser).await;
         let rows = match home.client_access(&spec.evaluator_did) {
             Ok(access) => home_rows(&access).await,
             Err(error) => Err(error),
@@ -237,6 +259,13 @@ impl EmbeddedExecutor {
         let mut evidence = TrialEvidence::new(locator, stages, home_charge(&rows).usage, anchor);
         evidence.subject_usage = subject_usage;
         evidence
+    }
+}
+
+async fn stop_browser(browser: Option<BrowserTrial>) {
+    let Some(browser) = browser else { return };
+    if let Err(error) = browser.stop().await {
+        tracing::warn!(%error, "the browser fixture did not shut down cleanly");
     }
 }
 
@@ -320,6 +349,7 @@ pub async fn install_subject_for_tests(
             seed: 0,
         },
         fixtures: TrialFixtures::default(),
+        browser_case_id: None,
         host_bash,
         core_packs: core_packs.to_vec(),
         enabled_core_packs: enabled_core_packs.to_vec(),

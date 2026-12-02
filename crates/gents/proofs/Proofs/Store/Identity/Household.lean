@@ -111,6 +111,11 @@ resource names it as a relation type or a parent, so holding any permission on
 it reaches no other document, and the overlay grants no access to the
 collections it names (`Identity.ApplicationPairingAccess`).
 
+`eval_fixture_observations` is a trial Node's independent website evidence.
+Only a Node owner or administrator can publish under that Node. The selected
+Agent's document permissions do not let it create a grading observation, and
+reading the trial Node does not grant read access to its observations.
+
 `session_interrupts` holds a session's interrupt marker
 (`SessionQueue.InterruptGeneration`), one per session, its parent that
 session. Decision: it grants no new authority. It is created with the session,
@@ -180,6 +185,11 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
         permission "update" [] [], permission "delete" [] []] }
+  , { name := "eval_fixture_observations"
+      relations := [⟨"parent", ["nodes"], []⟩]
+      permissions := [permission "read" [] [("parent", "update")],
+        permission "update" [] [], permission "delete" [] []]
+      create := some ("parent", "update") }
   , { name := "owed_deliveries"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "update")],
@@ -618,6 +628,23 @@ def gatedCreateAllowed (definitions : List ResourceDefinition) (state : State)
   match (definitions.find? (·.name == resource)).bind (·.create) with
   | none => true
   | some (_, required) => allowedIn definitions 5 state actor parentResource parentId required
+
+/-- The browser evaluator is the trial Node's init User. The subject Agent
+can read its trial Node through `runtime_reader`, but does not administer it. -/
+def browserObservationTrial : State :=
+  { objects := [⟨"nodes", "trial", "evaluator"⟩]
+    relations := [⟨"nodes", "trial", "runtime_reader", .actor "subject"⟩]
+    enrolled := [] }
+
+def browserObservationMayCreate (asEvaluator : Bool) : Bool :=
+  gatedCreateAllowed policy browserObservationTrial
+    (if asEvaluator then "evaluator" else "subject") "eval_fixture_observations" "nodes" "trial"
+
+theorem evaluator_can_write_browser_observation : browserObservationMayCreate true = true := by
+  native_decide
+
+theorem subject_cannot_write_browser_observation : browserObservationMayCreate false = false := by
+  native_decide
 
 /-- Whether a relationship may link a document to a parent. External premise
 (defradb.rs `ZanzibarDocumentACP::check_parent_link`, run on every added

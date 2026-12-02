@@ -482,6 +482,7 @@ pub const PROTECTED_DATASTORE_COLLECTIONS: &[&str] = &[
     gents_protocol::schemas::EVAL_RUN_NAME,
     gents_protocol::schemas::EVAL_TRIAL_NAME,
     gents_protocol::schemas::EVAL_VERDICT_NAME,
+    gents_protocol::schemas::BROWSER_EVAL_OBSERVATION_NAME,
     gents_protocol::schemas::OPTIMIZATION_JOB_NAME,
     gents_protocol::schemas::PENDING_CHAT_SUBMISSION_NAME,
     gents_protocol::schemas::CLIENT_AUTHORED_SUBMISSION_NAME,

@@ -149,6 +149,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         workspace: &workspace,
         ready: &ready,
         fixture: Some(&fixture),
+        browser: None,
     };
 
     let unnamed = run_stage(
