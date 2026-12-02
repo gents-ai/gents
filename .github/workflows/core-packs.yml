@@ -118,15 +118,17 @@ jobs:
             exit 1
           fi
 
-      # Beside the empty core packs directory gate.py gives the role's other
-      # builds, so a kept tree relinks only what the change touched.
+      # Use the portable test gate's profile and empty core packs directory
+      # so both jobs can reuse compatible units in the runner's kept tree.
       - name: Build the CLI that builds the packs
+        env:
+          PROFILE: ci-native
         run: |
           set -euo pipefail
           export GENTS_CORE_PACKS_DIR="$CARGO_TARGET_DIR/core-packs-none"
           mkdir -p "$GENTS_CORE_PACKS_DIR" "$(dirname "$CORE_PACK_TOOL")"
-          make fast-dev-cli
-          cp "$CARGO_TARGET_DIR/fast-dev/gents" "$CORE_PACK_TOOL"
+          cargo build --locked -p gents-cli --profile "$PROFILE"
+          cp "$CARGO_TARGET_DIR/$PROFILE/gents" "$CORE_PACK_TOOL"
 
       # The pack build skips a plugin whose stamp records its mirrored source
       # digest, builder and artifact hash. The stamp does not cover the build
