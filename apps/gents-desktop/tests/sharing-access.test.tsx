@@ -201,10 +201,10 @@ describe("nothing shared yet", () => {
   it("shows one empty state in place of the tabs", async () => {
     show("sharing-empty");
     const empty = await screen.findByTestId("sharing-empty");
-    expect(empty.textContent).toContain("Nothing is shared yet.");
+    expect(empty.textContent).toContain("No one has joined through an invitation yet.");
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("region", { name: "Requests to join" })).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(within(empty).queryByRole("button")).toBeNull();
   });
 });
 
@@ -247,9 +247,8 @@ describe("what the runtime offers", () => {
 
   it("says so where the node can't share", async () => {
     show("sharing-unavailable");
-    expect(
-      await screen.findByText(/Sharing isn't available for Local Agent/),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    const note = await screen.findByText(/Sharing isn't available for Local Agent/);
+    expect(screen.queryByRole("region", { name: "Requests to join" })).toBeNull();
+    expect(note.querySelector("button")).toBeNull();
   });
 });

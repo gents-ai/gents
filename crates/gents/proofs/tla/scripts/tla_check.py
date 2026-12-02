@@ -537,16 +537,18 @@ def without_checks(text, keep_property):
     return body.rstrip() + f"\nPROPERTY {keep_property}\n"
 
 
-def tlc_command(java, jar, heap, scratch, config, module):
+def tlc_command(java, jar, heap, scratch, config, module, *, final_liveness=False):
     """One TLC run: breadth-first, one worker, fixed fingerprint, machine-readable output."""
+    liveness = ["-lncheck", "final"] if final_liveness else []
     return [str(java), f"-Xmx{heap}", *JVM_OPTIONS, f"-Djava.io.tmpdir={scratch}",
             f"-DTLA-Library={GENERATED}", "-cp", str(jar), "tlc2.TLC", "-tool", "-workers", "1",
-            "-fp", "1", "-metadir", str(Path(scratch) / "states"), "-config", str(config), module]
+            "-fp", "1", "-metadir", str(Path(scratch) / "states"), "-config", str(config), *liveness, module]
 
 
 class Tlc:
-    def __init__(self, java, jar, timeout, heap):
+    def __init__(self, java, jar, timeout, heap, *, final_liveness=False):
         self.java, self.jar, self.timeout, self.heap = java, jar, timeout, heap
+        self.final_liveness = final_liveness
 
     def execute(self, cfg, text=None):
         """Model-check one config and retain its numbered state messages."""
@@ -556,7 +558,8 @@ class Tlc:
             if text is not None:
                 config = scratch / cfg.name
                 config.write_text(text)
-            command = tlc_command(self.java, self.jar, self.heap, scratch, config, cfg.stem)
+            command = tlc_command(self.java, self.jar, self.heap, scratch, config, cfg.stem,
+                                  final_liveness=self.final_liveness)
             started = time.time()
             try:
                 done = subprocess.run(command, cwd=TLA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -771,8 +774,10 @@ def trace_bytes(tlc, spec, cfg):
 
 
 def traces(check):
+    """Capture witnesses after exploration, independent of periodic liveness scheduling."""
     nodes = graph()
-    tlc = Tlc(*install(), int(os.getenv("TLA_TIMEOUT", "1800")), os.getenv("TLA_HEAP", "4g"))
+    tlc = Tlc(*install(), int(os.getenv("TLA_TIMEOUT", "1800")), os.getenv("TLA_HEAP", "4g"),
+              final_liveness=True)
     directory = GENERATED / "traces"
     def generate(entry):
         spec, cfg = entry

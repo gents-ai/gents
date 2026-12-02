@@ -339,7 +339,13 @@ async fn managed_parent_receives_child_completion_without_unrelated_reader_acces
 /// wake is answered before its notice is written, so the notice need not be a
 /// canonical transcript message.
 #[tokio::test]
-async fn nested_delegation_answers_from_the_wake() {
+async fn nested_delegation_answers_from_the_retried_wake() {
+    use gents_protocol::request_admission::{
+        AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+    };
+    use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestQueue};
+    use gents_session::request::lifecycle::runtime_publication;
+
     let PublishedSessionMessage {
         admission,
         caused_request_doc_id,
@@ -419,31 +425,38 @@ async fn nested_delegation_answers_from_the_wake() {
     );
 
     let wake_id = uuid::Uuid::new_v4().to_string();
-    let mut wake = gents_protocol::request_admission::AgentRequestCreate::base(
-        gents_protocol::request_admission::RequestPurpose::Normal,
+    let mut wake = AgentRequestCreate::base(
+        RequestPurpose::Normal,
         &wake_id,
-        gents_protocol::request_admission::RequestScope::new(did, &requester, &agent, &session),
-        "the helper answered",
-        "interactive",
+        RequestScope::new(did, &requester, &agent, &session),
+        gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
+        "scheduled",
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(&agent),
+        AgentRequestAdmissionRecord::runtime_local_control(&agent, &caused_id),
     );
-    gents_session::request::admission::sign_agent_request_create(&signer, &mut wake)
+    wake.caused_by_parent_request_id = Some(caused_id.clone());
+    wake.caused_by_parent_request_doc_id = Some(caused_request_doc_id.clone());
+    wake.input.queue = Some(RequestQueue {
+        source: QueueSource::BackgroundCompletion,
+        policy: QueuePolicy::Coalesce,
+        key: Some(QueueSource::BackgroundCompletion.queue_key(&session)),
+        queued_after_request_id: Some(caused_id),
+        background_completion_wake_version: Some(1),
+        delivery: Default::default(),
+        position: None,
+        interrupted_request_id: None,
+    });
+    let wake_doc = owner
+        .transact_write("test.nested_wake", |txn| {
+            let create = &wake;
+            Box::pin(async move {
+                runtime_publication::publish(txn, create)
+                    .await
+                    .map_err(anyhow::Error::from)
+            })
+        })
         .await
         .unwrap();
-    let created = owner
-        .write("test.nested_wake", &wake.graphql_mutation().unwrap())
-        .await
-        .unwrap();
-    let wake_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
-    crate::call::lifecycle::admission_fixture::complete_child_managed_verified(
-        node,
-        &wake_id,
-        "relayed PONG-7391",
-        &signer,
-        admission.runtime.clone(),
-    )
-    .await;
     owner
         .write("test.nested_settled", &mark("completionPending"))
         .await
@@ -475,6 +488,54 @@ async fn nested_delegation_answers_from_the_wake() {
         .write("test.nested_delivered", &mark("completed"))
         .await
         .unwrap();
+
+    let mut retry = wake;
+    let retry_id = uuid::Uuid::new_v4().to_string();
+    retry.request_id = retry_id.clone();
+    retry.retry_parent_request = Some(wake_id.clone());
+    retry.retry_parent_request_doc_id = Some(wake_doc.clone());
+    retry.retry_root_request = Some(wake_id.clone());
+    retry.retry_count = 1;
+    retry.retry_key = Some(format!("retry:doc:{wake_doc}"));
+    retry.caused_by_parent_request_id = Some(wake_id.clone());
+    retry.caused_by_parent_request_doc_id = Some(wake_doc.clone());
+    retry.admission = AgentRequestAdmissionRecord::runtime_local_control(&agent, &wake_id);
+    let rejected = format!(
+        r#"mutation {{ update_AgentRequest(docID: "{}", input: {{
+            lifecycle_state: "failed", failure_reason: "initial wake failed"
+        }}) {{ _docID }} }}"#,
+        escape_graphql_string(&wake_doc)
+    );
+    owner
+        .write("test.nested_failed_wake", &rejected)
+        .await
+        .unwrap();
+    owner
+        .transact_write("test.nested_wake_retry", |txn| {
+            let create = &retry;
+            Box::pin(async move {
+                runtime_publication::publish(txn, create)
+                    .await
+                    .map_err(anyhow::Error::from)
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(settle().await.unwrap(), 0);
+    assert!(
+        session_message_notifications(&owner, did, admission.tool.session_id())
+            .await
+            .is_empty()
+    );
+
+    crate::call::lifecycle::admission_fixture::complete_child_managed_verified(
+        node,
+        &retry_id,
+        "relayed PONG-7391",
+        &signer,
+        admission.runtime.clone(),
+    )
+    .await;
     assert_eq!(settle().await.unwrap(), 1);
     let notifications =
         session_message_notifications(&owner, did, admission.tool.session_id()).await;
@@ -483,6 +544,7 @@ async fn nested_delegation_answers_from_the_wake() {
         notifications[0].contains("relayed PONG-7391"),
         "{notifications:?}"
     );
+    assert_eq!(settle().await.unwrap(), 0);
     node.shutdown().await.unwrap();
     std::fs::remove_dir_all(&admission.path).unwrap();
 }

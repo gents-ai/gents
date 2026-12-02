@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use super::{systemd_environment, NativeServicePlatform};
+use super::{systemd_environment, NativeServicePlatform, DESKTOP_STORE_MEMORY, STORE_MEMORY_ENV};
 
 pub fn read_environment_file(path: &Path) -> Result<BTreeMap<String, String>> {
     let bytes = std::fs::read(path).context("reading the service environment file")?;
@@ -83,6 +83,7 @@ pub(super) fn apply(
             let dictionary = plist
                 .as_dictionary()
                 .context("installed service is not a dictionary")?;
+            let desktop_bundle = dictionary.contains_key("AssociatedBundleIdentifiers");
             let Some(environment) = dictionary.get("EnvironmentVariables") else {
                 return Ok(definition);
             };
@@ -90,10 +91,16 @@ pub(super) fn apply(
                 .as_dictionary()
                 .context("installed service environment is not a dictionary")?
                 .iter()
-                // The LaunchAgent template renders HOME itself; read back as
-                // custom it would re-serialize the whole plist.
-                .filter(|(key, _)| {
-                    !owned(key) && !(platform == NativeServicePlatform::Macos && *key == "HOME")
+                // The LaunchAgent template renders HOME and a desktop
+                // install's store memory itself; read back as custom they
+                // would re-serialize the whole plist.
+                .filter(|(key, value)| {
+                    !owned(key)
+                        && !(platform == NativeServicePlatform::Macos
+                            && (*key == "HOME"
+                                || (desktop_bundle
+                                    && *key == STORE_MEMORY_ENV
+                                    && value.as_string() == Some(DESKTOP_STORE_MEMORY))))
                 })
                 .map(|(key, value)| {
                     Ok((

@@ -6,6 +6,26 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- Opening a store whose key is in the macOS login Keychain logs the read and
+  waits at most 60 seconds for the Keychain. When the Keychain does not
+  answer (an access dialog for a binary its item does not trust), the command
+  exits 69 with a message naming the item and how to grant access instead of
+  hanging without output (#4408).
+- `gents server` sizes its store with `--store-memory server|desktop`, and
+  `--write-buffer-mb` and `--write-buffers` now sit beside `--block-cache-mb`
+  (also `GENTS_STORE_MEMORY`, `GENTS_BLOCK_CACHE_MB`, `GENTS_WRITE_BUFFER_MB`
+  and `GENTS_WRITE_BUFFERS`, settable through a service environment file).
+  The desktop client's store and the runtime service the desktop app installs
+  on macOS use the desktop preset: a 64 MiB block cache and two 16 MiB
+  memtables, against 512 MiB and two 32 MiB for servers (#4409).
+- A pack's `${NAME}` / `${NAME:-default}` install-variable substitution now
+  fills a number or a boolean field, not only text: the field's authored type
+  decides, so `"threshold": "${FACTORY_COMPACTION_THRESHOLD:-0.3}"` decodes to
+  the number `0.3` (or the value each dev supplies) while a text field whose
+  substitution reads `"123"` stays the string `"123"`. Substituted text that is
+  not the field's scalar is refused, naming the field's path and the variable.
+  Breaking only for a pack that relied on such a substitution being rejected.
+
 ## 1.0.0-rc3 - 2026-11-30
 
 - Embedded core packs ship with the runtime: `pack_builder`, `web`,

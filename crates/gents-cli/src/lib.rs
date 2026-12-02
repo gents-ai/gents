@@ -70,6 +70,7 @@ const TOKIO_WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 const DEFAULT_LOG_FILTER: &str = concat!(
     "warn,",
     "gents_host::serve=info,",
+    "gents_store::local::store_key=info,",
     "gents::shutdown=info,",
     "gents::runtime::agent::runtime=info,",
     "gents::runtime::agent::daemon=info,",
@@ -337,12 +338,22 @@ pub fn run_cli() -> CliExit {
     let cli = Cli::parse();
     let stderr = gents::runtime::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
-    let result = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(TOKIO_WORKER_STACK_SIZE)
-        .build()
-        .context("building tokio runtime")
-        .and_then(|runtime| runtime.block_on(async_main(cli, runtime.handle().clone())));
+    let result = std::thread::Builder::new()
+        .name("gents-cli".into())
+        .stack_size(TOKIO_WORKER_STACK_SIZE)
+        .spawn(move || {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(TOKIO_WORKER_STACK_SIZE)
+                .build()
+                .context("building tokio runtime")
+                .and_then(|runtime| runtime.block_on(async_main(cli, runtime.handle().clone())))
+        })
+        .context("spawning CLI runtime thread")
+        .and_then(|join| match join.join() {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        });
     CliExit { stderr, result }
 }
 
@@ -798,7 +809,7 @@ pub(crate) async fn persistent_node_builder(
     Ok(gents_store::local::store_key::persistent_builder(
         data_dir,
         &key,
-        gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        gents_store::local::storage_backend::StoreMemory::SERVER,
     )?)
 }
 

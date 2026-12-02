@@ -236,8 +236,7 @@ function retireListing(key: string, entry: Known): void {
 }
 
 /* The selection left a node: its pages stop at once, not when the next
-   node's scan gets to them. A frame left running would make its data calls
-   against the node now selected, under grants its own node gave it. */
+   node's scan gets to them. */
 function leaveNode(next: string | null): void {
   nodeEpoch += 1;
   pageNode = next;
@@ -358,6 +357,7 @@ async function loadListing(entry: Scanned): Promise<void> {
       producer: entry.producer,
       pack: entry.pack ?? undefined,
       listing: carriesGrants(entry) ? entry.id : undefined,
+      dataNodeDid: isDocument(entry) ? entry.node : undefined,
       declared: entry.contributes ?? undefined,
       defaultEnabled: listingDefaultEnabled(entry),
       scope: scopeOf(entry),

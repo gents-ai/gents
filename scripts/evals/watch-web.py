@@ -91,6 +91,12 @@ class Snapshots:
                             updated_at=progress.get("holder", {}).get("written_at") or snapshot.get("written_at"))
                 if selected:
                     item["slots"] = slots
+                    item["subjects"] = [
+                        {"cell_id": cell["cell_id"], "label": cell.get("label"),
+                         "subject": {field: (cell.get("subject") or {}).get(field)
+                                     for field in ("agent_slot", "pack_digest")}}
+                        for cell in report.get("cells", [])
+                    ]
                     definition = self.read(path.parent / "definition.json")
                     item["cases"] = [{"case_id": c["case_id"], "stages": [s["stage_id"] for s in c.get("stages", [])]}
                                      for c in definition.get("cases", [])]

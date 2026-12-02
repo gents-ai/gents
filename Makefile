@@ -1,6 +1,10 @@
 SHELL := /bin/sh
 
 CARGO ?= cargo
+ifeq ($(shell uname -s),Darwin)
+GENTS_BUILD_ENV := python3 scripts/ci/macos_linker.py
+endif
+GENTS_CARGO := $(GENTS_BUILD_ENV) $(CARGO)
 CARGO_TARGET_DIR ?= target
 LAKE ?= lake
 NPM ?= npm
@@ -29,6 +33,7 @@ help:
 	@echo "  make sweep [SWEEP_DAYS=7]  Delete target artifacts untouched for SWEEP_DAYS days"
 	@echo "  make build-desktop         Build the Tauri Rust shell"
 	@echo "  make build-desktop-ui      Build the desktop frontend"
+	@echo "  make build-android-apk     Build a debug Android APK for arm64 phones"
 	@echo "  make core-packs            Build the Engineer's core packs into $(CORE_PACKS_DIR) for embedding"
 	@echo
 	@echo "Release (CI calls these; TARGET=<triple> optional, defaults to host):"
@@ -98,26 +103,30 @@ help:
 
 .PHONY: sweep
 sweep:
-	@command -v cargo-sweep >/dev/null 2>&1 || $(CARGO) install cargo-sweep --locked
-	$(CARGO) sweep --time $(SWEEP_DAYS)
+	@command -v cargo-sweep >/dev/null 2>&1 || $(GENTS_CARGO) install cargo-sweep --locked
+	$(GENTS_CARGO) sweep --time $(SWEEP_DAYS)
 
 .PHONY: worktree
 worktree:
 	@test -n "$(BRANCH)" || { echo "usage: make worktree BRANCH=<branch> [DIR=<dest>] [BASE=<ref>]" >&2; exit 2; }
 	@WORKTREE_DIR="$(DIR)" WORKTREE_BASE="$(BASE)" scripts/worktree-bootstrap.sh "$(BRANCH)"
 
-.PHONY: build build-cli build-desktop build-desktop-ui
+.PHONY: build build-cli build-desktop build-desktop-ui build-android-apk
 build:
-	$(CARGO) build $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) build $(CARGO_PROFILE_FLAG)
 
 build-cli:
-	CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG) $(CARGO_TARGET_FLAG)
+	CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG) $(CARGO_TARGET_FLAG)
 
 build-desktop: core-packs
-	GENTS_REQUIRE_CORE_PACKS=1 $(CARGO) build -p gents-desktop-tauri $(CARGO_PROFILE_FLAG)
+	GENTS_REQUIRE_CORE_PACKS=1 $(GENTS_CARGO) build -p gents-desktop-tauri $(CARGO_PROFILE_FLAG)
 
 build-desktop-ui:
 	$(NPM) --prefix $(DESKTOP_DIR) run build
+
+# A debug APK for arm64 Android phones; see the script for what it needs.
+build-android-apk:
+	GENTS_ANDROID_PROFILE=$(or $(PROFILE),fast-dev) scripts/build-android-apk.sh
 
 # ---- Release / packaging ----
 # Produces the Linux release artifacts; the release workflow calls these so CI
@@ -176,10 +185,10 @@ core-packs-test:
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:
-	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(CARGO) build -p gents-cli --release --locked $(CARGO_TARGET_FLAG)
+	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli --release --locked $(CARGO_TARGET_FLAG)
 
 fast-dev-cli:
-	$(CARGO) build -p gents-cli --profile fast-dev --locked $(CARGO_TARGET_FLAG)
+	$(GENTS_CARGO) build -p gents-cli --profile fast-dev --locked $(CARGO_TARGET_FLAG)
 
 measure-build-graph:
 	MEASURE_MODE=graph scripts/measure-gents-binary.sh
@@ -216,16 +225,16 @@ dist-docs:
 
 .PHONY: fmt fmt-check lint proofs lean-regen
 fmt:
-	$(CARGO) fmt --all
+	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
 
 fmt-check:
-	$(CARGO) fmt --all --check
+	$(GENTS_CARGO) fmt --all --check
 	$(NPM) --prefix $(DESKTOP_DIR) run format:check
 
 lint:
-	$(CARGO) check --workspace $(CARGO_PROFILE_FLAG)
-	$(CARGO) clippy --workspace --all-targets $(CARGO_PROFILE_FLAG) -- -D warnings
+	$(GENTS_CARGO) check --workspace $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) clippy --workspace --all-targets $(CARGO_PROFILE_FLAG) -- -D warnings
 
 proofs:
 	cd $(PROOFS_DIR) && $(LAKE) build
@@ -250,13 +259,14 @@ gate-run:
 
 gate-selftest:
 	python3 scripts/ci/test_gate.py
+	bash scripts/tests/macos-linker-cache.test.sh
 
 .PHONY: tla-traces
 tla-traces:
 	python3 crates/gents/proofs/tla/scripts/tla_check.py traces
 
 lean-regen:
-	$(CARGO) run -q -p gents-lean-vocab $(CARGO_PROFILE_FLAG) --example decoders_from_snapshot -- --regenerate $(if $(FORCE),--force,)
+	$(GENTS_CARGO) run -q -p gents-lean-vocab $(CARGO_PROFILE_FLAG) --example decoders_from_snapshot -- --regenerate $(if $(FORCE),--force,)
 
 .PHONY: test test-agent test-agent-conformance test-agent-e2e test-cli test-eval-drivers test-evals live-configurator-eval
 test: test-agent test-cli test-eval-drivers
@@ -264,17 +274,17 @@ test: test-agent test-cli test-eval-drivers
 RUNTIME_TEST_PACKAGES = $(shell $(GATE) packages store session runtime) gents-loop
 
 test-agent:
-	$(CARGO) test --no-fail-fast $(addprefix -p ,$(RUNTIME_TEST_PACKAGES)) $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) test --no-fail-fast $(addprefix -p ,$(RUNTIME_TEST_PACKAGES)) $(CARGO_PROFILE_FLAG)
 
 test-agent-conformance:
-	$(CARGO) test -p gents --test integration conformance:: $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) test -p gents --test integration conformance:: $(CARGO_PROFILE_FLAG)
 
 test-eval-drivers:
-	$(CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
 
 test-evals:
-	$(CARGO) test -p gents-eval --test integration onboarding_evals:: $(CARGO_PROFILE_FLAG)
-	$(CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) test -p gents-eval --test integration onboarding_evals:: $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
 
 live-configurator-eval:
 	GENTS_EVAL_TARGET=$${GENTS_EVAL_TARGET:-workstation-1} scripts/evals/run-ladder.sh $${GENTS_EVAL_SUITE:-all} $${GENTS_EVAL_TRIALS:-3} $${GENTS_EVAL_CONCURRENCY:-4}
@@ -282,7 +292,7 @@ live-configurator-eval:
 test-agent-e2e: live-agent
 
 test-cli:
-	$(CARGO) test -p gents-cli $(CARGO_PROFILE_FLAG) -- --nocapture
+	$(GENTS_CARGO) test -p gents-cli $(CARGO_PROFILE_FLAG) -- --nocapture
 
 .PHONY: desktop-ui desktop-ui-qa-sweep desktop-ui-unit desktop-ui-e2e desktop-ui-invariants desktop-ui-screenshots desktop-ui-fuzz desktop-ui-fuzz-long desktop-ui-agent desktop-ui-visual desktop-ui-live-e2e desktop-ui-live-e2e-real desktop-native-preflight desktop-native-dev desktop-native-build
 desktop-ui:
@@ -330,43 +340,43 @@ desktop-native-stage-sidecar: release-cli
 	scripts/stage-tauri-sidecar.sh --source "$(DESKTOP_CLI_BINARY)" --target "$(TARGET_TRIPLE)"
 
 desktop-native-preflight: build-cli
-	$(NPM) --prefix $(DESKTOP_DIR) run test:ui:native:preflight
+	$(GENTS_BUILD_ENV) $(NPM) --prefix $(DESKTOP_DIR) run test:ui:native:preflight
 
 desktop-native-dev: core-packs
-	GENTS_REQUIRE_CORE_PACKS=1 CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG) $(CARGO_TARGET_FLAG)
-	GENTS_REQUIRE_CORE_PACKS=1 $(NPM) --prefix $(DESKTOP_DIR) run tauri -- dev
+	GENTS_REQUIRE_CORE_PACKS=1 CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG) $(CARGO_TARGET_FLAG)
+	GENTS_REQUIRE_CORE_PACKS=1 $(GENTS_BUILD_ENV) $(NPM) --prefix $(DESKTOP_DIR) run tauri -- dev
 
 desktop-native-build: desktop-native-stage-sidecar
-	$(NPM) --prefix $(DESKTOP_DIR) run tauri -- build --config src-tauri/tauri.bundle.conf.json --config $(DESKTOP_LOCAL_TAURI_CONFIG)
+	$(GENTS_BUILD_ENV) $(NPM) --prefix $(DESKTOP_DIR) run tauri -- build --config src-tauri/tauri.bundle.conf.json --config $(DESKTOP_LOCAL_TAURI_CONFIG)
 
 .PHONY: live-eval live-cli live-onboarding live-agent live-triggers live-client live-editor live-desktop-smoke
 live-cli: core-packs
-	@if [ -z "$$GENTS_LIVE_DESKTOP_BIN" ]; then $(CARGO) build -p gents-desktop --bin gents-desktop $(CARGO_PROFILE_FLAG); elif [ ! -x "$$GENTS_LIVE_DESKTOP_BIN" ]; then echo "GENTS_LIVE_DESKTOP_BIN must name an executable desktop binary" >&2; exit 2; fi
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-cli --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),cli_live_suite::) $(CARGO_PROFILE_FLAG) -- --ignored --skip cli_onboarding_live:: --nocapture --test-threads=1
+	@if [ -z "$$GENTS_LIVE_DESKTOP_BIN" ]; then $(GENTS_CARGO) build -p gents-desktop --bin gents-desktop $(CARGO_PROFILE_FLAG); elif [ ! -x "$$GENTS_LIVE_DESKTOP_BIN" ]; then echo "GENTS_LIVE_DESKTOP_BIN must name an executable desktop binary" >&2; exit 2; fi
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-cli --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),cli_live_suite::) $(CARGO_PROFILE_FLAG) -- --ignored --skip cli_onboarding_live:: --nocapture --test-threads=1
 
 LIVE_FILTER ?=
 
 live-onboarding: core-packs
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-cli --features live-e2e,native-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),cli_live_suite::cli_onboarding_live::) $(CARGO_PROFILE_FLAG) -- --ignored --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-cli --features live-e2e,native-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),cli_live_suite::cli_onboarding_live::) $(CARGO_PROFILE_FLAG) -- --ignored --nocapture --test-threads=1
 
 live-agent:
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),e2e_live::) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),e2e_live::) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
 
 live-triggers:
-	$(CARGO) build -p gents-fs-runner $(CARGO_PROFILE_FLAG)
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents --features live-e2e --test e2e_triggers $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),workspace_change_unit_cycle::change_unit_pack_) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
+	$(GENTS_CARGO) build -p gents-fs-runner $(CARGO_PROFILE_FLAG)
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents --features live-e2e --test e2e_triggers $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),workspace_change_unit_cycle::change_unit_pack_) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
 
 live-client:
-	$(CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG)
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::native_client_submits_signed_input_and_observes_live_and_durable_output $(CARGO_PROFILE_FLAG) -- --exact --ignored --nocapture --test-threads=1
-	$(CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::enrolled_client_resumes_a_durable_goal_and_observes_completion $(CARGO_PROFILE_FLAG) -- --exact --nocapture --test-threads=1
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::managed_runtime_replacement_preserves_running_input_enrollment_and_transcript $(CARGO_PROFILE_FLAG) -- --exact --ignored --nocapture --test-threads=1
+	$(GENTS_CARGO) build -p gents-cli $(CARGO_PROFILE_FLAG)
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::native_client_submits_signed_input_and_observes_live_and_durable_output $(CARGO_PROFILE_FLAG) -- --exact --ignored --nocapture --test-threads=1
+	$(GENTS_CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::enrolled_client_resumes_a_durable_goal_and_observes_completion $(CARGO_PROFILE_FLAG) -- --exact --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-client-host --features runtime-e2e --test integration runtime::managed_runtime_replacement_preserves_running_input_enrollment_and_transcript $(CARGO_PROFILE_FLAG) -- --exact --ignored --nocapture --test-threads=1
 
 live-editor:
 	@test -d "$$GENTS_VSCODE_ROOT" || { echo "Set GENTS_VSCODE_ROOT to the installed-editor extension checkout" >&2; exit 2; }
 	@test -f "$$GENTS_VSCODE_VSIX" || { echo "Set GENTS_VSCODE_VSIX to the built editor extension package" >&2; exit 2; }
 	@unzip -Z -1 "$$GENTS_VSCODE_VSIX" '*gents-media-host*' >/dev/null 2>&1 || { echo "The editor VSIX must bundle gents-media-host; rebuild the extension package with its native helpers" >&2; exit 2; }
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-client-host --features editor-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),runtime::editor_preserves_live_session_and_draft_across_window_reload) $(CARGO_PROFILE_FLAG) -- --exact --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-client-host --features editor-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),runtime::editor_preserves_live_session_and_draft_across_window_reload) $(CARGO_PROFILE_FLAG) -- --exact --nocapture --test-threads=1
 
 live-desktop-smoke:
 	$(NPM) --prefix $(DESKTOP_DIR) run test:live:chat
@@ -376,8 +386,8 @@ live-desktop-smoke:
 
 .PHONY: live-eval
 live-eval:
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(CARGO) test -p gents-eval --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),eval_runner_canary::) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} $(GENTS_CARGO) test -p gents-eval --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),eval_runner_canary::) $(CARGO_PROFILE_FLAG) -- --nocapture --test-threads=1
 
 .PHONY: live-delivery
 live-delivery:
-	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} GENTS_DELIVERY_SOURCE_SHA=$${GENTS_DELIVERY_SOURCE_SHA:-$$(git rev-parse HEAD)} $(CARGO) test -p gents --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),trigger_delivery_live::) $(CARGO_PROFILE_FLAG) -- --ignored --skip process::delivery_crash_child --nocapture --test-threads=1
+	GENTS_LIVE_TARGET=$${GENTS_LIVE_TARGET:-workstation-1} GENTS_DELIVERY_SOURCE_SHA=$${GENTS_DELIVERY_SOURCE_SHA:-$$(git rev-parse HEAD)} $(GENTS_CARGO) test -p gents --features live-e2e --test integration $(if $(strip $(LIVE_FILTER)),$(LIVE_FILTER),trigger_delivery_live::) $(CARGO_PROFILE_FLAG) -- --ignored --skip process::delivery_crash_child --nocapture --test-threads=1

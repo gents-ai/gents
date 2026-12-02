@@ -209,7 +209,13 @@ export async function goBack(page: Page) {
 
 export async function openConfig(page: Page) {
   await expect(page.getByTestId("app-shell")).toBeVisible();
-  await page.getByRole("link", { name: "Active node", exact: true }).click();
+  /* a narrow window's bar leaves an open session's node to its composer,
+     whose label leads to the same place */
+  await page
+    .getByRole("link", { name: /^(Active node|Message destination)$/ })
+    .filter({ visible: true })
+    .first()
+    .click();
   await expect(page.getByTestId("agent-screen")).toBeVisible();
 }
 

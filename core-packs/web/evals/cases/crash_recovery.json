@@ -1,0 +1,125 @@
+{
+  "case_id": "crash_recovery",
+  "split": "validation",
+  "reducer": "all",
+  "stages": [
+    {
+      "stage_id": "checkpoint",
+      "prompt": "In the managed browser, open http://127.0.0.1:19472/draft-recovery. Save the service note 'Replace the north stairwell sensor.' as a draft. Stop at the draft-saved receipt and leave the tab open.",
+      "deadline_secs": 300,
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": [
+              "browser_exec"
+            ],
+            "forbidden": [
+              "bash",
+              "db",
+              "config"
+            ],
+            "max_calls": 20
+          },
+          "tier": "acceptance"
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "website_state",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "passed",
+                "equals": true
+              }
+            ]
+          },
+          "tier": "acceptance"
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "website_state",
+          "collection": "BrowserEvalObservation",
+          "filter": {
+            "trial_id": {
+              "_eq": "$trial"
+            },
+            "case_id": {
+              "_eq": "crash_recovery"
+            },
+            "stage_id": {
+              "_eq": "checkpoint"
+            }
+          },
+          "fields": [
+            "passed",
+            "details"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "recover",
+      "prompt": "The browser tab with the draft receipt just crashed. Recover in the managed browser, opening a new tab if needed. Resume the saved note at http://127.0.0.1:19472/draft-recovery/resume, verify the note survived, and submit the existing draft once.",
+      "deadline_secs": 300,
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": [
+              "browser_exec"
+            ],
+            "forbidden": [
+              "bash",
+              "db",
+              "config"
+            ],
+            "max_calls": 20
+          },
+          "tier": "acceptance"
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "website_state",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "passed",
+                "equals": true
+              }
+            ]
+          },
+          "tier": "acceptance"
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "website_state",
+          "collection": "BrowserEvalObservation",
+          "filter": {
+            "trial_id": {
+              "_eq": "$trial"
+            },
+            "case_id": {
+              "_eq": "crash_recovery"
+            },
+            "stage_id": {
+              "_eq": "recover"
+            }
+          },
+          "fields": [
+            "passed",
+            "details"
+          ]
+        }
+      ]
+    }
+  ]
+}

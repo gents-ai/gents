@@ -5,6 +5,7 @@ import Proofs.Conformance.ClientDelegation
 import Proofs.Conformance.Contracts.Json.FileInventoryClosure
 import Proofs.Conformance.Contracts.Json.Goal
 import Proofs.Conformance.Contracts.Json.RenderedCapture
+import Proofs.Conformance.DeviceAccessCases
 import Proofs.Conformance.GoalResetAccount
 import Proofs.Conformance.Identity.EnrollmentGrantTraces
 import Proofs.Conformance.Identity.OptimizationPromotion
@@ -12,6 +13,7 @@ import Proofs.Conformance.InvocationReply
 import Proofs.Conformance.PendingRejection
 import Proofs.Conformance.RootCandidates.ClaudeSessionLineage
 import Proofs.Conformance.SchemaArgumentRepair
+import Proofs.Conformance.SentTurnRecallCases
 import Proofs.Conformance.SessionShownCases
 import Proofs.Conformance.ToolAdmission
 import Proofs.Conformance.UsageWrite

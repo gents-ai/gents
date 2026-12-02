@@ -17,7 +17,9 @@ class SnapshotTests(unittest.TestCase):
             run = root / "station/eval/runs/run"
             run.mkdir(parents=True)
             report = {"report": {"run": {"run_id": "run", "created_at": "2026-01-01"},
-                "cells": [{"cell_id": "engineer", "slots": [
+                "cells": [{"cell_id": "engineer", "label": "Engineer",
+                    "subject": {"agent_slot": "engineer", "pack_digest": "sha256:pack",
+                                "unrecognized": "fixture-only"}, "slots": [
                     {"case_id": "crew", "trial_index": 0, "class": "abandoned"},
                     {"case_id": "crew", "trial_index": 1, "class": "pass", "latest": {"trial_id": "done"}}]}]},
                 "trials": {"done": {"live": {"input_tokens": 42, "tool_calls": 5}}}}
@@ -29,8 +31,12 @@ class SnapshotTests(unittest.TestCase):
             snapshots = viewer.Snapshots(root)
             index = snapshots.runs()[0]
             self.assertEqual(index["counts"], {"running": 1, "pass": 1})
+            self.assertNotIn("subjects", index)
             detail = snapshots.runs(index["key"])[0]
             self.assertEqual(detail["slots"][0]["state"], "running")
+            self.assertEqual(detail["subjects"], [{"cell_id": "engineer", "label": "Engineer",
+                                                 "subject": {"agent_slot": "engineer",
+                                                             "pack_digest": "sha256:pack"}}])
             self.assertIsNone(detail["slots"][0]["live"]["input_tokens"])
             self.assertEqual(detail["slots"][1]["live"]["input_tokens"], 42)
             (run / "progress.json").write_text("{")

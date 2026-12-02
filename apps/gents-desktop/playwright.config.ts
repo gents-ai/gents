@@ -73,7 +73,7 @@ export default defineConfig({
       /* matched against the whole path: anchored to the file name, so a
          checkout folder named transcript-… does not match every spec */
       testMatch:
-        /(?:^|[\\/])(?:transcript-[^\\/]*|turn-changes|editor-sheet-wheel|sessions-window|ux-sandbox|attachments|composer-chips|composer-history|mobile-interactions|onboarding-layout|mailbox-stack)\.spec\.ts$/,
+        /(?:^|[\\/])(?:transcript-[^\\/]*|turn-changes|editor-sheet-wheel|sessions-window|plugin-window-packs|ux-sandbox|attachments|composer-chips|composer-history|mobile-interactions|onboarding-layout|mailbox-stack)\.spec\.ts$/,
       /* one WebKit page at a time. Playwright's Linux WebKit (WPE) crashes in
          its compositor thread (a segfault in libWPEWebKit, the page closes)
          when two WebKit processes share four cores: turn-changes.spec.ts:180

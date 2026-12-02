@@ -153,12 +153,19 @@ where
                 if args.last().and_then(plist::Value::as_string) != Some(SYSTEM_LOG_FLAG) {
                     args.push(plist::Value::String(SYSTEM_LOG_FLAG.to_owned()));
                 }
-                if replacement.is_some() {
+                if let Some(replacement_env) = replacement {
+                    let desktop_bundle = dict.contains_key("AssociatedBundleIdentifiers");
                     let env = dict
                         .get_mut("EnvironmentVariables")
                         .and_then(plist::Value::as_dictionary_mut)
                         .context("service environment")?;
                     env.retain(|key, _| matches!(key.as_str(), "PATH" | "HOME"));
+                    if desktop_bundle && !replacement_env.contains_key(STORE_MEMORY_ENV) {
+                        env.insert(
+                            STORE_MEMORY_ENV.to_owned(),
+                            plist::Value::String(DESKTOP_STORE_MEMORY.to_owned()),
+                        );
+                    }
                 }
                 let mut out = Vec::new();
                 value.to_writer_xml(&mut out)?;

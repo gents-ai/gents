@@ -33,6 +33,11 @@ pub const SYSTEM_LOG_FLAG: &str = "--system-log";
 /// The `gents server` argument a definition renders when the home records a
 /// pack registry.
 pub const REGISTRY_FLAG: &str = "--registry";
+/// The `gents server` environment variable selecting its store memory preset;
+/// a launchd definition the desktop app installs (one with an associated
+/// bundle) selects [`DESKTOP_STORE_MEMORY`].
+pub const STORE_MEMORY_ENV: &str = "GENTS_STORE_MEMORY";
+pub const DESKTOP_STORE_MEMORY: &str = "desktop";
 /// Exit status of `gents` when it refuses to open a store this build cannot
 /// read (`gents_protocol::operations::install_repair::IncompatibleStore`). Supervisors and the
 /// desktop read it from the exit record to tell that refusal apart from a
@@ -1566,8 +1571,13 @@ fn render_launchd(config: &NativeServiceConfig) -> Result<String> {
     // state (the CLI client key, the remembered home) from it, so it must be
     // the installer's.
     let user_home = xml_path(&config.user_home, "user home")?;
+    let store_memory = if config.associated_bundle_id.is_some() {
+        format!("<key>{STORE_MEMORY_ENV}</key><string>{DESKTOP_STORE_MEMORY}</string>")
+    } else {
+        String::new()
+    };
     let environment = format!(
-        "\n  <key>EnvironmentVariables</key>\n  <dict><key>HOME</key><string>{user_home}</string>{search_path}</dict>"
+        "\n  <key>EnvironmentVariables</key>\n  <dict><key>HOME</key><string>{user_home}</string>{search_path}{store_memory}</dict>"
     );
     let stderr = config
         .stderr_path

@@ -209,7 +209,7 @@ pub(crate) async fn check_copy(
     let node = crate::local::store_key::persistent_builder(
         &copied,
         key,
-        crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        crate::local::storage_backend::StoreMemory::SERVER,
     )?
     .build()
     .await

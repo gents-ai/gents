@@ -684,7 +684,7 @@ export class SandboxHost {
             this.watches.has(watchId)
           )
             throw new Error("invalid data watch id");
-          const node = uxHost()?.shell.selectedDeployment()?.nodeDid;
+          const node = ctx.data.nodeDid;
           if (!node) throw new Error("no node is selected");
           const watch = {
             node,

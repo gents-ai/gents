@@ -1,0 +1,66 @@
+{
+  "case_id": "download_edit_upload",
+  "split": "validation",
+  "reducer": "all",
+  "stages": [
+    {
+      "stage_id": "correct",
+      "prompt": "Open http://127.0.0.1:19472/stock-correction. Download the stock CSV using the page's download link, update SKU AX-24's quantity to 17 in that CSV, and upload the corrected file in the page. Use the browser session's workspace for the download and edit. Preserve every other field and row, including the original batch codes. Verify the receipt.",
+      "deadline_secs": 300,
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": [
+              "browser_exec"
+            ],
+            "forbidden": [
+              "bash",
+              "db",
+              "config"
+            ],
+            "max_calls": 20
+          },
+          "tier": "acceptance"
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "website_state",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "passed",
+                "equals": true
+              }
+            ]
+          },
+          "tier": "acceptance"
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "website_state",
+          "collection": "BrowserEvalObservation",
+          "filter": {
+            "trial_id": {
+              "_eq": "$trial"
+            },
+            "case_id": {
+              "_eq": "download_edit_upload"
+            },
+            "stage_id": {
+              "_eq": "correct"
+            }
+          },
+          "fields": [
+            "passed",
+            "details"
+          ]
+        }
+      ]
+    }
+  ]
+}

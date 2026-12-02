@@ -7,6 +7,13 @@ import {
 } from "@source-inc/gents-desktop-chat";
 
 import { turnKey, type SentTurn } from "./sentTurns";
+import {
+  forgetExpiredTurns,
+  rememberSentTurn,
+  retireObservedTurns,
+  workflowOnSelect,
+  type SentTurnRecall,
+} from "./sentTurnRecall";
 import { loadChatFolders, type ChatFolders } from "./chatFolders";
 import { createSelectors, type WithSelectors } from "./createSelectors";
 import { loadGoalDrafts, type GoalDraft } from "./goalDrafts";
@@ -25,6 +32,8 @@ export type ChatState = {
   optimisticPendingTurn: OptimisticPendingTurn | null;
 
   sentTurns: readonly SentTurn[];
+  /** sent turns no read of their session has shown yet (`sentTurnRecall.ts`) */
+  sentTurnRecall: SentTurnRecall;
   folders: ChatFolders;
   goalDrafts: GoalDraft[];
   goalDraftError: string | null;
@@ -58,6 +67,7 @@ export function createChatStore(initial: Partial<ChatState> = {}) {
       submissionError: null,
       optimisticPendingTurn: null,
       sentTurns: [],
+      sentTurnRecall: [],
       folders: loadChatFolders(),
       ...loadGoalDrafts(),
       goalCommandsInFlight: new Set(),
@@ -100,8 +110,48 @@ export const chat = {
   awaitObservation(
     store: ChatStore,
     request: { nodeDid: string; sessionId: string; requestId: string },
+    now: number = Date.now(),
   ) {
-    store.setState({ localWorkflow: { kind: "awaitingObservation", ...request } });
+    store.setState((state) => ({
+      localWorkflow: { kind: "awaitingObservation", ...request },
+      sentTurnRecall: rememberSentTurn(state.sentTurnRecall, {
+        ...request,
+        rememberedAt: now,
+      }),
+    }));
+  },
+  /** The selection moved to `sessionId`: a workflow for another session is
+      dropped, and the session's own sent turn, if no read has shown it yet, is
+      waited for again (Lean `SentTurnRecall.select`). */
+  selectSession(
+    store: ChatStore,
+    nodeDid: string | null,
+    sessionId: string,
+    now: number = Date.now(),
+  ) {
+    store.setState((state) => {
+      const recall = forgetExpiredTurns(state.sentTurnRecall, now);
+      const localWorkflow = workflowOnSelect(
+        recall,
+        nodeDid,
+        sessionId,
+        state.localWorkflow,
+      );
+      return recall === state.sentTurnRecall && localWorkflow === state.localWorkflow
+        ? state
+        : { sentTurnRecall: recall, localWorkflow };
+    });
+  },
+  /** A read of a session retires the sent turns it shows. */
+  retireSentTurns(
+    store: ChatStore,
+    session: { nodeDid: string | null; sessionId: string },
+    shows: (requestId: string) => boolean,
+  ) {
+    store.setState((state) => {
+      const sentTurnRecall = retireObservedTurns(state.sentTurnRecall, session, shows);
+      return sentTurnRecall === state.sentTurnRecall ? state : { sentTurnRecall };
+    });
   },
   resetWorkflow(store: ChatStore) {
     if (store.getState().localWorkflow !== READY)

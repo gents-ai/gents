@@ -2,14 +2,14 @@
 """Run live Engineer evals against a served model and judge them.
 
   live_engineer_eval.py probe --out DIR
-  live_engineer_eval.py run --out DIR --scope case|suites --image TAG [--container-root DIR]
+  live_engineer_eval.py run --out DIR --scope case|smoke|suites --image TAG [--container-root DIR]
   live_engineer_eval.py run --out DIR --scope ladder --gents BIN [--home DIR]
 
 Both read GENTS_CI_LIVE_MODEL_BASE_URL (OpenAI-compatible vLLM, including
 /v1) and GENTS_CI_LIVE_MODEL_NAME, and write DIR/result.json and
 DIR/summary.md. Exit status: 0 pass (or probe usable), 1 fail or harness
 error, 3 skipped because the endpoint is not configured, unreachable or not
-serving the model.
+serving the model. With --require-model, an unavailable model is an error.
 
 Every run uses the target's own sampling (no temperature or top_p override).
 Graders read stored documents and files, and the reply where the reply is the
@@ -20,8 +20,9 @@ Every scope runs the shipped Engineer: the one `gents init --engineer`
 makes at this revision, every core pack installed. Scopes `case` and
 `suites` run it with the bash and background processes init gives it, each
 trial in its own container (scripts/evals/run-container.sh on this machine,
-image TAG); the endpoint must be a loopback URL. `case` runs engineer-mailbox
-kiln-flag-and-question. `suites` runs the train and validation cases of
+image TAG); the endpoint must be a loopback URL. `case` runs the kiln
+flag-and-question case. `smoke` runs fixed inference, delegating agent, and
+pack-plugin cases with at least three trials each and a per-case majority. `suites` runs the train and validation cases of
 every suite outside the ladder's default list and fails only when a trial
 does not finish with a grade.
 
@@ -61,10 +62,17 @@ import suites
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUITE = "hygiene-smoke"
 CASE = "kiln-flag-and-question"
+SMOKE_CASES = (
+    ("inference-config", "val-minimal-limits"),
+    ("agent-config", "cursor-no-host-tools"),
+    ("native-packs", "native-local-sealed-install-select-call"),
+)
+SMOKE_TRIALS = 3
 SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
 PROVIDER_KIND = "Vllm"
+TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms")
 MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
@@ -74,6 +82,7 @@ RUN_CONTAINER = ROOT / "scripts/evals/run-container.sh"
 POLL_SECS = float(os.environ.get("LIVE_EVAL_POLL_SECS", "15"))
 STOP_WAIT_SECS = 300
 MODES = {
+    "smoke": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "case": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "suites": {"command_execution": "unrestricted", "isolation": "a container per trial"},
     "ladder": {"command_execution": "off", "isolation": "embedded trials on the runner"},
@@ -134,16 +143,16 @@ def redact_tree(out, base_url):
                 path.write_bytes(redacted)
 
 
-def one_case_definition(destination, suite_id=SUITE):
-    """Copies the suite's definition with only CASE, so another case added to the suite does not join the run."""
+def one_case_definition(destination, suite_id=SUITE, case_id=CASE):
+    """Copies exactly the selected case from a suite's native definition."""
     suite = suites.suite(ROOT, suite_id)
     shutil.copytree(ROOT / suites.FIXTURES / suite["path"], destination)
     config = json.loads((destination / "pack_config.json").read_text())
     definition = config["eval_definitions"][0]
     cases = [path for path in definition["cases"]
-             if json.loads((destination / path).read_text())["case_id"] == CASE]
+             if json.loads((destination / path).read_text())["case_id"] == case_id]
     if len(cases) != 1:
-        raise SystemExit(f"{SUITE} has {len(cases)} cases named {CASE}")
+        raise SystemExit(f"{suite_id} has {len(cases)} cases named {case_id}")
     definition["cases"] = cases
     (destination / "pack_config.json").write_text(json.dumps(config, indent=2) + "\n")
     return json.loads((destination / cases[0]).read_text())["split"]
@@ -245,12 +254,20 @@ def trial_row(slot, trials):
         "failed_tool_calls": live.get("failed_tool_calls"),
         "model_turns": live.get("model_turns"),
         "elapsed_secs": live.get("elapsed_secs"),
+        "timings": trial_timings(latest),
         "failed_verdicts": [f"{v['stage_id']}/{v['check']}: {v.get('detail') or v.get('reason_code')}"
                             for v in slot.get("verdicts", []) if v["kind"] != "passed"],
         "unmet": unmet,
         "tools": live.get("tools") or {},
         "last_tool": live.get("last_tool"),
     }
+
+
+def trial_timings(latest):
+    usage = (latest or {}).get("subject_usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    return {field: usage.get(field) for field in TRIAL_TIMING_FIELDS}
 
 
 def trial_tokens(latest, live):
@@ -308,11 +325,15 @@ def case_stats(rows, planned, min_pass_rate):
             "verdict": verdict}
 
 
+def unavailable_outcome(args):
+    return "error" if args.require_model else "skipped"
+
+
 def finish(result, out, base_url, started, args):
     if result["outcome"] not in ("pass", "skipped"):
         lost = probe(base_url, result.get("model"))
         if lost:
-            result.update(outcome="skipped", reason=f"{lost} after the run started; the result is not evidence ({result['reason']})")
+            result.update(outcome=unavailable_outcome(args), reason=f"{lost} after the run started; the result is not evidence ({result['reason']})")
     result["eval_secs"] = round(time.monotonic() - started)
     if args.job_started:
         result["job_secs_at_report"] = round(time.time() - args.job_started)
@@ -355,15 +376,18 @@ def wait_for_orchestrator(args, name, run_dir, deadline, log):
 
 def contained_row(entry, view):
     slot, trials = report_trial(view, entry.get("case_id"))
-    live = (trials.get(((slot or {}).get("latest") or {}).get("trial_id")) or {}).get("live") or {}
+    latest = (slot or {}).get("latest") or {}
+    live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     return {
         "suite": entry.get("suite"), "case_id": entry.get("case_id"), "split": entry.get("split"),
         "trial_index": entry.get("trial_index"), "state": entry.get("state"), "attempts": entry.get("attempts"),
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
+        "timings": trial_timings(latest),
         "tool_calls": live.get("tool_calls"), "model_turns": live.get("model_turns"),
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
+        "failed_tool_calls": live.get("failed_tool_calls"),
     }
 
 
@@ -393,7 +417,7 @@ def keep_run_record(run_dir, out, summary):
     return views
 
 
-def run_contained(args, out, work, result, selected, definition=None, split=None):
+def run_contained(args, out, work, result, selected, definition=None, split=None, deadline=None):
     """Runs SELECTED suites' train and validation cases, each trial in its own container, and
     returns the run's summary, or None when it left none."""
     if urllib.parse.urlparse(work_endpoint(work)).hostname != "127.0.0.1":
@@ -416,7 +440,7 @@ def run_contained(args, out, work, result, selected, definition=None, split=None
         if status != 0:
             result.update(outcome="error", reason=f"run-container.sh start exited {status}; see container.log")
             return None
-        finished = wait_for_orchestrator(args, name, run_dir, started + args.eval_timeout, log)
+        finished = wait_for_orchestrator(args, name, run_dir, min(started + args.eval_timeout, deadline) if deadline else started + args.eval_timeout, log)
     result["stopped_at_deadline"] = not finished
     summary_path = run_dir / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.is_file() else None
@@ -462,6 +486,48 @@ def run_case(args, out, home, work, result):
                          + (f"; {unfinished} of {args.trials} planned trials have no grade" if unfinished else ""))
 
 
+def run_smoke(args, out, home, work, result):
+    deadline = time.monotonic() + args.eval_timeout
+    rows = []
+    runs = []
+    revisions = set()
+    cases = {}
+    for suite_id, case_id in SMOKE_CASES:
+        if time.monotonic() >= deadline:
+            runs.append({"suite": suite_id, "case_id": case_id, "reason": "smoke deadline reached"})
+            continue
+        case_out = out / suite_id
+        case_out.mkdir()
+        definition = work / suite_id
+        split = one_case_definition(definition, suite_id, case_id)
+        case_result = {}
+        summary = run_contained(args, case_out, work, case_result, [suite_id],
+                                definition=definition, split=split, deadline=deadline)
+        runs.append({"suite": suite_id, "case_id": case_id, **case_result})
+        if summary is None:
+            continue
+        members = summary["rows"]
+        rows.extend(members)
+        revisions.add(case_result["gents_revision"])
+        stats = case_stats(members, args.trials, args.min_pass_rate)
+        complete = (len(members) == args.trials and stats["finished"] == args.trials
+                    and {row["trial_index"] for row in members} == set(range(args.trials))
+                    and all((row["suite"], row["case_id"], row["split"], row["state"])
+                            == (suite_id, case_id, split, "done") for row in members))
+        stats["verdict"] = ("incomplete" if not complete else
+                            "pass" if stats["passes"] > args.trials // 2 else "fail")
+        cases[f"{suite_id}/{case_id}"] = dict(suite=suite_id, case_id=case_id, split=split, **stats)
+    complete = len(revisions) == 1 and None not in revisions and all(
+        cases.get(f"{suite_id}/{case_id}", {}).get("verdict") == "pass"
+        for suite_id, case_id in SMOKE_CASES
+    )
+    result.update(cases=cases, trials_detail=rows, smoke_runs=runs, image=args.image,
+                  gents_revision=next(iter(revisions)) if len(revisions) == 1 else None,
+                  outcome="pass" if complete else "fail",
+                  reason=("every smoke case had a passing majority" if complete else
+                          "a smoke case was incomplete, fell below a passing majority, or used a different revision"))
+
+
 def run_suites(args, out, home, work, result):
     selected = container_suites()
     summary = run_contained(args, out, work, result, selected)
@@ -471,16 +537,22 @@ def run_suites(args, out, home, work, result):
     suite_rows = []
     for suite_id in selected:
         members = [row for row in rows if row["suite"] == suite_id]
-        graded = [row for row in members if row["class"] in ("pass", "fail")]
+        graded = [row for row in members if row["state"] == "done" and row["class"] in ("pass", "fail")]
         passes = sum(row["class"] == "pass" for row in graded)
         suite_rows.append({"suite": suite_id, "trials": len(members), "finished": len(graded), "passes": passes,
                            "pass_rate": round(passes / len(graded), 4) if graded else None,
                            "pass_rate_95": wilson(passes, len(graded))})
-    unfinished = [row for row in rows if row["state"] != "done"]
+    unfinished = len(rows) - sum(row["finished"] for row in suite_rows)
+    missing = [row["suite"] for row in suite_rows if not row["trials"]]
+    failures = []
+    if unfinished:
+        failures.append(f"{unfinished} of {len(rows)} trials did not finish with a grade")
+    if missing:
+        failures.append(f"suites reported no trials: {', '.join(missing)}")
     result.update(suites=suite_rows, cases=contained_cases(rows, args), trials_detail=rows,
-                  outcome="fail" if unfinished else "pass",
-                  reason=(f"{len(unfinished)} of {len(rows)} trials did not finish with a grade" if unfinished else
-                          f"every trial finished with a grade; {sum(r['passes'] for r in suite_rows)} of {len(rows)} passed"))
+                  outcome="fail" if failures else "pass",
+                  reason="; ".join(failures) if failures else
+                  f"every trial finished with a grade; {sum(r['passes'] for r in suite_rows)} of {len(rows)} passed")
 
 
 def run_full_ladder(args, out, home, work, result):
@@ -567,8 +639,7 @@ def run(args):
     result = base_result(args, model)
     blocked = probe(base_url, model)
     if blocked:
-        write_result(out, dict(result, outcome="skipped", reason=blocked))
-        return SKIPPED
+        return report_unavailable(args, result, blocked)
     home = args.home or out.parent / "live-eval-home"
     if home.exists():
         reason = f"{home} exists; the eval needs a fresh home"
@@ -579,7 +650,7 @@ def run(args):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     target_file(work / f"{TARGET}.json", base_url, model)
-    {"case": run_case, "suites": run_suites, "ladder": run_full_ladder}[args.scope](args, out, home, work, result)
+    {"case": run_case, "smoke": run_smoke, "suites": run_suites, "ladder": run_full_ladder}[args.scope](args, out, home, work, result)
     return finish(result, out, base_url, started, args)
 
 
@@ -589,7 +660,7 @@ def base_result(args, model):
               **MODES[args.scope]}
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
-    elif args.scope == "suites":
+    elif args.scope in ("smoke", "suites"):
         result.update(subject=SHIPPED_SUBJECT)
     else:
         result.update(rung_floor=args.rung_floor, min_finished=MIN_FINISHED,
@@ -606,13 +677,19 @@ def revision():
 
 def render_summary(result):
     scope = result.get("scope", "case")
-    title = {"case": "Live Engineer eval", "suites": "Live Engineer suites"}.get(scope, "Live Engineer ladder")
+    title = {"case": "Live Engineer eval", "smoke": "Live Engineer smoke", "suites": "Live Engineer suites"}.get(scope, "Live Engineer ladder")
     lines = [f"## {title}: {result['outcome'].upper()}", ""]
     if result.get("divergences") is not None:
         lines += ["```", suites.banner(result["divergences"]), "```", ""]
     if scope == "case":
         lines += [f"- Case: `{result['suite']}` / `{result['case_id']}` on the shipped Engineer (`{result['subject']}`, every core pack)",
                   f"- Rule: pass when at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader"]
+    elif scope == "smoke":
+        lines += [f"- Scope: {len(SMOKE_CASES)} fixed cases with {result['trials']} trials each",
+                  "- Rule: requires a passing majority of completed grades in each case"]
+        for run in result.get("smoke_runs", []):
+            if run.get("reason"):
+                lines.append(f"- {run['suite']} / {run['case_id']}: {run['reason']}")
     elif scope == "suites":
         lines += [f"- Scope: train and validation cases of every suite outside the ladder on the shipped Engineer (`{result['subject']}`), "
                   f"{result['trials']} trial(s) each",
@@ -662,15 +739,38 @@ def render_summary(result):
                          f"{case['input_tokens_per_pass']} / {case['output_tokens_per_pass']} | {case['tool_calls_per_pass']} |")
     contained = result.get("trials_detail") or []
     if contained:
-        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out |", "|---|---|---|---|---|"]
+        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out | Failed tool calls |",
+                  "|---|---|---|---|---|---|"]
         for row in contained:
+            failed_calls = row.get("failed_tool_calls")
             lines.append(f"| {row['suite']} / {row['case_id']} | {row['trial_index']} | {row['state']} ({row['attempts']} attempt(s)) | "
-                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} |")
+                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} | "
+                         f"{failed_calls if failed_calls is not None else '-'} |")
         for row in contained:
             if row["failed_verdicts"]:
                 lines += ["", f"{row['suite']} / {row['case_id']} trial {row['trial_index']} missed:"] + \
                          [f"- {item}" for item in row["failed_verdicts"][:20]]
+    labeled_trials = [(f"{row['suite']} / {row['case_id']}", row) for row in contained]
+    for key, case in (result.get("cases") or {}).items():
+        labeled_trials.extend((key, row) for row in case.get("trials", []))
+    measured = []
+    for name, row in labeled_trials:
+        timings = row.get("timings")
+        if isinstance(timings, dict):
+            values = [timings.get(field) for field in TRIAL_TIMING_FIELDS]
+            cells = " | ".join(str(value) if value is not None else "-" for value in values)
+            measured.append(f"| {name} | {row['trial_index']} | {cells} |")
+    if measured:
+        lines += ["", "| Suite / case | Trial | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
+                  "|---|---|---|---|---|", *measured]
     return "\n".join(lines) + "\n"
+
+
+def report_unavailable(args, result, reason):
+    outcome = unavailable_outcome(args)
+    write_result(args.out, dict(result, outcome=outcome, reason=reason))
+    print(f"{outcome}: {reason}")
+    return SKIPPED if outcome == "skipped" else 1
 
 
 def main():
@@ -693,20 +793,23 @@ def main():
     parser.add_argument("--shards", type=int, default=4)
     parser.add_argument("--stagger", type=float, default=10.0, help="seconds between ladder launcher starts")
     parser.add_argument("--rung-floor", type=float, default=0.5)
-    parser.add_argument("--eval-timeout", type=int, help="deadline in seconds (case 1800, suites 14400, ladder 6000)")
+    parser.add_argument("--eval-timeout", type=int, help="deadline in seconds (case/smoke 1800, suites 14400, ladder 6000)")
     parser.add_argument("--job-started", type=float)
+    parser.add_argument("--require-model", action="store_true",
+                        help="fail when the configured model cannot be reached or is not served")
     args = parser.parse_args()
     if args.trials < 1 or args.concurrency < 1 or not 0 < args.min_pass_rate <= 1:
         parser.error("--trials and --concurrency must be positive and --min-pass-rate in (0, 1]")
+    if args.scope == "smoke":
+        args.trials = max(args.trials, SMOKE_TRIALS)
+        args.min_pass_rate = (args.trials // 2 + 1) / args.trials
     if args.eval_timeout is None:
-        args.eval_timeout = {"case": 1800, "suites": 14400, "ladder": 6000}[args.scope]
+        args.eval_timeout = {"case": 1800, "smoke": 1800, "suites": 14400, "ladder": 6000}[args.scope]
     if args.command == "probe":
         base_url, model = endpoint()
         blocked = probe(base_url, model)
         if blocked:
-            write_result(args.out, dict(base_result(args, model), outcome="skipped", reason=blocked))
-            print(f"skipped: {blocked}")
-            return SKIPPED
+            return report_unavailable(args, base_result(args, model), blocked)
         print(f"{model} is served")
         return 0
     if args.scope == "ladder" and not args.gents:

@@ -435,7 +435,7 @@ mod tests {
         let node = gents::defra_node::Node::builder()
             .data_path(&path)
             .with_regolith_options(gents_store::local::storage_backend::regolith_options(
-                gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                gents_store::local::storage_backend::StoreMemory::SERVER,
             ))
             .with_node_identity_did(identity.did())
             .build()

@@ -339,6 +339,7 @@ inductive SessionWrapper where
   | redriveErrorStore
   | hookErrorStore
   | userMessageInputErrorRead
+  | backgroundWakeRetryReadErrorRead
   | watcherScanErrorQuery
   | positionErrorAccess
   | renewalErrorAccess

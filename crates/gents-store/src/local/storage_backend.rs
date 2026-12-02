@@ -51,21 +51,47 @@ type Result<T, E = StorageBackendError> = std::result::Result<T, E>;
 /// durability; the upstream embedded profile restricts document sizes and
 /// disables background compaction. These are per-store working-set targets,
 /// not a process RSS limit.
-pub fn regolith_options(block_cache_bytes: usize) -> storage::RegolithStoreOptions {
+pub fn regolith_options(memory: StoreMemory) -> storage::RegolithStoreOptions {
     let mut options = storage::RegolithStoreOptions::default();
     options.engine = options
         .engine
-        .write_buffer_size(32 * 1024 * 1024)
-        .max_write_buffer_number(2)
-        .block_cache_size(block_cache_bytes);
+        .write_buffer_size(memory.write_buffer_bytes)
+        .max_write_buffer_number(memory.write_buffers)
+        .block_cache_size(memory.block_cache_bytes);
     options
 }
 
-/// Default Regolith block cache per store. Live stores hold single blocks of
-/// tens of megabytes, which a 64 MiB cache cannot keep resident: a busy node
-/// spent most of its worker time re-reading, decrypting and decompressing
-/// evicted blocks.
-pub const DEFAULT_BLOCK_CACHE_BYTES: usize = 512 * 1024 * 1024;
+/// The resident memory a store's engine may hold: its block cache and its
+/// memtables (`write_buffers` of `write_buffer_bytes` each).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreMemory {
+    pub block_cache_bytes: usize,
+    pub write_buffer_bytes: usize,
+    pub write_buffers: usize,
+}
+
+impl StoreMemory {
+    /// Live server stores hold single blocks of tens of megabytes, which a
+    /// 64 MiB cache cannot keep resident: a busy node spent most of its worker
+    /// time re-reading, decrypting and decompressing evicted blocks.
+    pub const SERVER: Self = Self {
+        block_cache_bytes: 512 * MIB,
+        write_buffer_bytes: 32 * MIB,
+        write_buffers: 2,
+    };
+
+    /// A store opened beside a person's other applications: the desktop
+    /// client's own store and the runtime the desktop app installs. Writing
+    /// then reading back 40 000 3 KiB documents peaked at 128 MB against the
+    /// server preset's 211 MB, at the same write rate.
+    pub const DESKTOP: Self = Self {
+        block_cache_bytes: 64 * MIB,
+        write_buffer_bytes: 16 * MIB,
+        write_buffers: 2,
+    };
+}
+
+const MIB: usize = 1024 * 1024;
 
 /// Inspect the exact on-disk markers owned by the storage backend without
 /// opening or mutating the store.
@@ -130,7 +156,7 @@ pub async fn refuse_other_version_schema(
     let builder = defra_node::Node::builder()
         .data_path(data_path)
         .with_storage_backend(defra_node::StorageBackend::Regolith)
-        .with_regolith_options(regolith_options(DEFAULT_BLOCK_CACHE_BYTES));
+        .with_regolith_options(regolith_options(StoreMemory::SERVER));
     let builder = match key {
         Some(key) => key.encrypt(builder),
         None => builder,
@@ -330,7 +356,7 @@ mod tests {
     #[test]
     fn unavailable_store_keys_classify_through_their_owner() {
         use crate::local::store_key::{store_key_unavailable, StoreKeyError, StoreKeyUnavailable};
-        let unavailable = || StoreKeyUnavailable {
+        let unavailable = || StoreKeyUnavailable::Refused {
             data_path: "/data".into(),
             code: -25293,
         };
@@ -339,10 +365,7 @@ mod tests {
             StoreKeyError::from(unavailable()).into(),
         ] {
             let error = error.context("opening");
-            assert_eq!(
-                store_key_unavailable(error.as_ref()).map(|key| key.code),
-                Some(-25293)
-            );
+            assert_eq!(store_key_unavailable(error.as_ref()), Some(&unavailable()));
         }
         let other: anyhow::Error = StoreKeyError::KeychainUnsupported.into();
         assert!(store_key_unavailable(other.as_ref()).is_none());
@@ -351,10 +374,14 @@ mod tests {
     #[test]
     fn in_process_budget_preserves_server_acceptance_and_commit_settings() {
         let server = storage::RegolithStoreOptions::default();
-        let local = regolith_options(128 * 1024 * 1024);
-        assert_eq!(local.engine.get_write_buffer_size(), 32 * 1024 * 1024);
-        assert_eq!(local.engine.get_max_write_buffer_number(), 2);
-        assert_eq!(local.engine.get_block_cache_size(), 128 * 1024 * 1024);
+        let local = regolith_options(StoreMemory {
+            block_cache_bytes: 128 * MIB,
+            write_buffer_bytes: 8 * MIB,
+            write_buffers: 3,
+        });
+        assert_eq!(local.engine.get_write_buffer_size(), 8 * MIB);
+        assert_eq!(local.engine.get_max_write_buffer_number(), 3);
+        assert_eq!(local.engine.get_block_cache_size(), 128 * MIB);
         assert_eq!(
             local.engine.get_max_key_size(),
             server.engine.get_max_key_size()
@@ -563,7 +590,7 @@ mod tests {
         crate::test_support::node_builder()
             .data_path(data)
             .with_storage_backend(defra_node::StorageBackend::Regolith)
-            .with_regolith_options(regolith_options(DEFAULT_BLOCK_CACHE_BYTES))
+            .with_regolith_options(regolith_options(StoreMemory::SERVER))
             .build()
             .await
             .unwrap()
