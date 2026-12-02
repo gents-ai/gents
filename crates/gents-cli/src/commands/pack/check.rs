@@ -15,6 +15,8 @@ pub(crate) struct CheckReport {
     pub(crate) digest: Option<String>,
     pub(crate) problems: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) undeclared: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) warnings: Vec<String>,
 }
 
@@ -48,6 +50,7 @@ pub(crate) async fn check_dir(dir: &Path) -> CheckReport {
         pack: shared.pack,
         digest: shared.digest,
         problems: shared.problems,
+        undeclared: shared.undeclared,
         warnings: Vec::new(),
     };
     if !report.problems.is_empty() || report.digest.is_none() {
@@ -202,9 +205,15 @@ mod tests {
             report.problems
         );
         assert!(
-            report
+            report.undeclared.contains(&"notes.md".to_owned()),
+            "{:#?}",
+            report.undeclared
+        );
+        assert!(
+            !report
                 .problems
-                .contains(&"notes.md is present but not declared in assets".to_owned()),
+                .iter()
+                .any(|problem| problem.contains("notes.md")),
             "{:#?}",
             report.problems
         );
@@ -212,9 +221,11 @@ mod tests {
             !report
                 .problems
                 .iter()
-                .any(|problem| problem.contains("runs/")),
-            "{:#?}",
-            report.problems
+                .any(|problem| problem.contains("runs/"))
+                && !report.undeclared.iter().any(|path| path.contains("runs/")),
+            "problems={:#?}, undeclared={:#?}",
+            report.problems,
+            report.undeclared
         );
     }
 

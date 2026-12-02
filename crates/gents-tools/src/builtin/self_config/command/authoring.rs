@@ -471,6 +471,10 @@ impl ConfigCommandTool {
             "dir": relative,
             "digest": report.digest,
             "problems": report.problems,
+            "undeclared": (!report.undeclared.is_empty()).then_some(&report.undeclared),
+            "undeclared_note": (!report.undeclared.is_empty()).then_some(
+                "present in directory but not declared in manifest.json assets; pack build ignores them unless you add them to assets"
+            ),
             "unverified": report.unverified,
             "validated": validated,
             "next_call": (!report.unbuilt.is_empty()).then(|| json!({"argv":["pack","build",relative]})),
@@ -873,6 +877,7 @@ mod tests {
             pack: Some("review_toolkit".into()),
             digest: Some("sha256:x".into()),
             problems,
+            undeclared: Vec::new(),
             unverified,
             unbuilt: Vec::new(),
         };

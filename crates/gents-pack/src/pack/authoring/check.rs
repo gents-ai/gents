@@ -15,6 +15,10 @@ pub struct CheckReport {
     pub pack: Option<String>,
     pub digest: Option<String>,
     pub problems: Vec<String>,
+    /// Files present in the pack directory that are not declared in manifest.json assets;
+    /// `pack build` ignores them unless added to assets.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub undeclared: Vec<String>,
     pub unverified: Vec<&'static str>,
     /// Plugins whose source has no built artifact yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -27,6 +31,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         pack: None,
         digest: None,
         problems: Vec::new(),
+        undeclared: Vec::new(),
         unverified: Vec::new(),
         unbuilt: Vec::new(),
     };
@@ -50,7 +55,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
         }
     };
     report.pack = Some(manifest.name.clone());
-    let unbuilt = check_files(dir, &manifest, &mut report.problems);
+    let unbuilt = check_files(dir, &manifest, &mut report.problems, &mut report.undeclared);
     if !report.problems.is_empty() {
         return report;
     }
@@ -122,6 +127,7 @@ pub fn check_files(
     dir: &RootDir,
     manifest: &PackManifest,
     problems: &mut Vec<String>,
+    undeclared: &mut Vec<String>,
 ) -> Vec<String> {
     let declared = declared_paths(manifest);
     let mut unbuilt = Vec::new();
@@ -156,9 +162,10 @@ pub fn check_files(
                 .iter()
                 .any(|source| path.starts_with(source.as_str()))
         {
-            problems.push(format!("{path} is present but not declared in assets"));
+            undeclared.push(path);
         }
     }
+    undeclared.sort();
     unbuilt
 }
 
@@ -432,9 +439,15 @@ mod tests {
             report.problems
         );
         assert!(
-            report
+            report.undeclared.contains(&"notes.md".to_owned()),
+            "{:#?}",
+            report.undeclared
+        );
+        assert!(
+            !report
                 .problems
-                .contains(&"notes.md is present but not declared in assets".to_owned()),
+                .iter()
+                .any(|problem| problem.contains("notes.md")),
             "{:#?}",
             report.problems
         );
@@ -442,7 +455,35 @@ mod tests {
             !report
                 .problems
                 .iter()
-                .any(|problem| problem.contains("runs/")),
+                .any(|problem| problem.contains("runs/"))
+                && !report.undeclared.iter().any(|path| path.contains("runs/")),
+            "problems={:#?}, undeclared={:#?}",
+            report.problems,
+            report.undeclared
+        );
+    }
+
+    #[tokio::test]
+    async fn undeclared_files_do_not_block_check_and_still_validate_readme_and_config() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_minimal(&dir, "review_toolkit");
+        std::fs::create_dir_all(dir.join("exports")).unwrap();
+        std::fs::write(dir.join("exports/hirers-2026.csv"), "name,phone\n").unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(report.undeclared, vec!["exports/hirers-2026.csv"]);
+        assert!(report.digest.is_some());
+
+        std::fs::write(dir.join("README.md"), "No sections here.\n").unwrap();
+        let report = check_dir(&dir).await;
+        assert_eq!(report.undeclared, vec!["exports/hirers-2026.csv"]);
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("README.md")),
             "{:#?}",
             report.problems
         );
