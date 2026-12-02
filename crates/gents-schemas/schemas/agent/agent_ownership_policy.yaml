@@ -419,7 +419,7 @@ resources:
         types: [actor]
     permissions:
       - name: read
-        expr: runtime_writer + parent->read
+        expr: runtime_writer + parent->update
       - name: update
         expr: runtime_writer
       - name: delete

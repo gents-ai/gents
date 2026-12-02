@@ -77,7 +77,7 @@ async fn submitted_task_run_result(
     submitted: gents::client_operations::SubmittedRequest,
     label: &str,
 ) -> Result<TaskRunResult> {
-    if submitted.agent_did.is_none() {
+    if submitted.command_run {
         let access = core.operator_access(&submitted.node_did)?;
         let record = gents_automation::operations::task::load_command_run(
             &access,
@@ -92,7 +92,7 @@ async fn submitted_task_run_result(
             session_id: String::new(),
             node_did: record.node_did,
             agent_did: String::new(),
-            lifecycle_state: record.state,
+            lifecycle_state: None,
         });
     }
     let row =

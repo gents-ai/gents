@@ -97,6 +97,7 @@ pub async fn prepare_request_submission(
             session_id: session_id.to_string(),
             node_did: node_did.to_string(),
             agent_did: binding.agent_did,
+            command_run: false,
         },
         create,
     ))

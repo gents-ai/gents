@@ -62,6 +62,14 @@ impl ConfigCommandTool {
             .tasks
             .read_runnable_task(&access, &self.node_did, task_id)
             .await?;
+        if task.task.command.is_some() {
+            return Err(
+                gents_protocol::operations::task::TaskOperationError::CommandTaskRequiresOperator(
+                    task.task.task_id,
+                )
+                .into(),
+            );
+        }
         self.execution.enter_mutation();
         let output = self
             .tasks
@@ -77,11 +85,6 @@ impl ConfigCommandTool {
                 },
             )
             .await?;
-        let next = if output.command_run {
-            "The command Task run is queued on the node."
-        } else {
-            "The request is queued, not finished. Inspect its session with the sessions tool."
-        };
         ordered! {
             "task_id": output.task_id,
             "agent_did": output.agent_did,
@@ -89,7 +92,7 @@ impl ConfigCommandTool {
             "session_id": output.session_id,
             "status": output.status,
             "duplicate": output.duplicate,
-            "next": next,
+            "next": "The request is queued, not finished. Inspect its session with the sessions tool.",
         }
         .pretty()
     }

@@ -29,7 +29,8 @@ deriving instance Lean.ToJson for Presence, RunDecision, Matches, ScheduleDecisi
 end Triggers.ManualRun
 
 namespace Triggers.CommandRun
-deriving instance Lean.ToJson for Admission, ManualRunState, ManualTaskState, ManualClaimDecision
+deriving instance Lean.ToJson for Admission, ManualRunState, ManualTaskState, ManualClaimDecision,
+  BootRecoveryDecision
 end Triggers.CommandRun
 
 namespace RuntimeState
@@ -74,6 +75,7 @@ attribute [conformance_function]
   Triggers.CommandRun.admit
   Triggers.CommandRun.deliveryAllowed
   Triggers.CommandRun.manualClaimDecision
+  Triggers.CommandRun.bootRecoveryDecision
   GoalAutomation.ReadinessGate.publishes
   GoalAutomation.Operations.startDecision
   GoalAutomation.Operations.setDecision

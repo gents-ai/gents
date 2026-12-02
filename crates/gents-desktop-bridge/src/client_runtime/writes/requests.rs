@@ -91,6 +91,7 @@ impl ClientRuntime {
                         session_id: receipt.session_id,
                         node_did: receipt.node_did,
                         agent_did: receipt.agent_did,
+                        command_run: false,
                     });
                 }
             }
@@ -119,6 +120,7 @@ impl ClientRuntime {
                     .context("the retained submission has no session")?
                     .to_owned(),
                 agent_did: input.agent_did,
+                command_run: false,
             });
         }
         self.require_reachable(&record)?;
@@ -201,6 +203,7 @@ impl ClientRuntime {
                         session_id: receipt.session_id,
                         node_did: receipt.node_did,
                         agent_did: receipt.agent_did,
+                        command_run: false,
                     },
                     self.refresh_node(&node_did),
                 )

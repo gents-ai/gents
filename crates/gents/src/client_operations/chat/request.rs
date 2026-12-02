@@ -10,6 +10,8 @@ pub struct SubmittedRequest {
     pub session_id: String,
     pub node_did: String,
     pub agent_did: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_run: bool,
 }
 
 #[derive(Debug, Clone, Default)]

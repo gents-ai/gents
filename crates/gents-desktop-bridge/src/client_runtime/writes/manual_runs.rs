@@ -39,15 +39,15 @@ impl ClientRuntime {
         let output = fired
             .await
             .map_err(|error| self.record_mutation_error("fire task", failure(error)))?;
-        let command_run = output.command_run;
         let submitted = SubmittedRequest {
             request_id: output.request_id,
             session_id: output.session_id,
             node_did: output.node_did,
             agent_did: (!output.agent_did.is_empty()).then_some(output.agent_did),
+            command_run: output.command_run,
         };
         let node = submitted.node_did.clone();
-        let submitted = if command_run {
+        let submitted = if submitted.command_run {
             submitted
         } else {
             observe_submitted_request(

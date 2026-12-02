@@ -119,9 +119,10 @@ pub async fn enqueue_task_run(
     runnable: RunnableTask,
     options: &TaskRunOptions,
 ) -> Result<TaskRunOutput> {
-    if runnable.task.command.is_some() {
-        return enqueue_command_task_run(access, node_did, runnable).await;
-    }
+    anyhow::ensure!(
+        runnable.task.command.is_none(),
+        "command Tasks run through enqueue_command_task_run"
+    );
     anyhow::ensure!(
         options.args.is_object(),
         "task args must be a JSON object (got: {})",

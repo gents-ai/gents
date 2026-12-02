@@ -123,4 +123,31 @@ theorem unavailable_local_pending_fails_cleanly (task : ManualTaskState)
     manualClaimDecision .pending true task = .fail := by
   cases task <;> simp_all [manualClaimDecision]
 
+/-- What the Node runtime does at startup for an existing `CommandTaskRun` row:
+host processes live only as long as the runtime that launched them, so any
+`running` row bound to this Node's physical `Node` document belonged to a prior
+runtime incarnation and transitions to `interrupted`; `pending`, terminal, and
+foreign-Node rows are untouched. -/
+inductive BootRecoveryDecision where
+  | ignore
+  | markInterrupted
+  deriving DecidableEq, Repr
+
+def bootRecoveryDecision (state : ManualRunState) (matchesLocalNode : Bool) :
+    BootRecoveryDecision :=
+  match state, matchesLocalNode with
+  | .running, true => .markInterrupted
+  | _, _ => .ignore
+
+theorem only_local_running_is_interrupted_on_boot (state : ManualRunState)
+    (matchesLocalNode : Bool)
+    (h : bootRecoveryDecision state matchesLocalNode = .markInterrupted) :
+    state = .running ∧ matchesLocalNode = true := by
+  cases state <;> cases matchesLocalNode <;> simp_all [bootRecoveryDecision]
+
+theorem pending_and_terminal_survive_boot (state : ManualRunState) (matchesLocalNode : Bool)
+    (h : state ≠ .running) :
+    bootRecoveryDecision state matchesLocalNode = .ignore := by
+  cases state <;> cases matchesLocalNode <;> simp_all [bootRecoveryDecision]
+
 end Triggers.CommandRun

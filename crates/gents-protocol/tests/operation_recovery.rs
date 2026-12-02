@@ -844,6 +844,12 @@ lean_map!(LeanTaskError => TaskOperationError {
     },
     AgentDisabled => TaskOperationError::AgentDisabled("did:key:a".into()),
     CommandTaskOptions => TaskOperationError::CommandTaskOptions("t-1".into()),
+    CommandTaskRequiresOperator => TaskOperationError::CommandTaskRequiresOperator("t-1".into()),
+    CommandRunTimedOut => TaskOperationError::CommandRunTimedOut {
+        run_id: "run-1".into(),
+        timeout_secs: 30,
+        last_state: "running".into(),
+    },
     ArgsNotObject => TaskOperationError::ArgsNotObject(serde_json::json!(42)),
     StableKeyRequired => TaskOperationError::StableKeyRequired("t-1".into()),
     SessionLabelAndContinue => TaskOperationError::SessionLabelAndContinue,

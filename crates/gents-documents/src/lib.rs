@@ -181,12 +181,16 @@ pub use plugin_source::{
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
 
+mod command_task_run;
+pub use command_task_run::{
+    ensure_single_updated_command_task_run, fail_manual_command_run, record_manual_command_run,
+};
+
 #[cfg(test)]
 pub use event_trigger::count_trigger_cursor_batch_queries;
 pub use event_trigger::{
-    fail_manual_command_run, load_trigger_next_run_at_batch, record_manual_command_run,
-    record_trigger_command_run, stop_trigger_for_budget, update_trigger_runtime_fields,
-    TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE,
+    load_trigger_next_run_at_batch, record_trigger_command_run, stop_trigger_for_budget,
+    update_trigger_runtime_fields, TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};

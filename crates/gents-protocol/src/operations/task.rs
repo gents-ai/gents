@@ -48,6 +48,7 @@ pub enum TaskRunDecision {
 /// One manual command-Task run document (`CommandTaskRun`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandTaskRunRecord {
+    #[serde(alias = "_docID")]
     pub doc_id: String,
     pub run_id: String,
     pub node_did: String,
@@ -128,6 +129,14 @@ pub enum TaskOperationError {
     AgentDisabled(String),
     #[error("Task {0} runs a command with no Agent, session or prompt template; omit --session-id, --continue-session and --args")]
     CommandTaskOptions(String),
+    #[error("Task {0} runs a host command on the node and requires an operator (Node owner or administrator) to start it via `gents automation task run` or the desktop app")]
+    CommandTaskRequiresOperator(String),
+    #[error("timed out after {timeout_secs}s waiting for command Task run {run_id} (last state: {last_state})")]
+    CommandRunTimedOut {
+        run_id: String,
+        timeout_secs: u64,
+        last_state: String,
+    },
     #[error("task args must be a JSON object (got: {0})")]
     ArgsNotObject(serde_json::Value),
     #[error("Task {0} declares a durable goal; pass --session-id with a stable invocation identity so retries converge")]
@@ -166,6 +175,8 @@ impl TaskOperationError {
                 NextCall::Inspect { resource: "agent" }
             }
             Self::CommandTaskOptions(_)
+            | Self::CommandTaskRequiresOperator(_)
+            | Self::CommandRunTimedOut { .. }
             | Self::ArgsNotObject(_)
             | Self::StableKeyRequired(_)
             | Self::SessionLabelAndContinue

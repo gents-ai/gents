@@ -194,6 +194,18 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "workspace binding recovery sweep failed"),
         }
+        match gents_automation::triggers::engine::manual_command_source::recover_orphaned_command_task_runs(
+            &trigger_engine_node,
+            &trigger_engine_node_did,
+        )
+        .await
+        {
+            Ok(recovered) if recovered > 0 => {
+                tracing::info!(recovered, "interrupted orphaned CommandTaskRun rows on boot")
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "CommandTaskRun boot recovery sweep failed"),
+        }
         let schedule_source: Box<dyn gents_automation::triggers::engine::TriggerSource> = Box::new(
             gents_automation::triggers::engine::schedule_source::ScheduleSource::new(
                 trigger_engine_schedule_snapshot_rx,

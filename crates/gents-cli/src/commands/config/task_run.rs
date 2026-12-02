@@ -28,9 +28,10 @@ pub(crate) async fn config_task_run(args: ConfigTaskRunArgs) -> Result<()> {
     let output = enqueue_task_run(&args).await?;
     let mut value = serde_json::to_value(&output)?;
     if args.wait {
+        let graphql =
+            resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+        let access = gents_store::config_client::ConfigAccess::Graphql(graphql);
         let response = if output.command_run {
-            let (access, _) =
-                resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
             let record = gents_automation::operations::task::wait_command_run(
                 &access,
                 &output.node_did,
@@ -42,10 +43,8 @@ pub(crate) async fn config_task_run(args: ConfigTaskRunArgs) -> Result<()> {
             .map_err(failure)?;
             serde_json::to_value(record)?
         } else {
-            let graphql =
-                resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
             let response = wait_for_request(
-                &gents_store::config_client::ConfigAccess::Graphql(graphql),
+                &access,
                 request_ref(&output.node_did, &output.request_id),
                 args.timeout_secs,
                 args.poll_secs,

@@ -87,10 +87,14 @@ requester grants `runtime_writer` to the hosting Node's DID so the runtime can
 update execution state and outcome (`running`, `succeeded`, `failed`,
 `timed_out`, `interrupted`, `exit_code`, `output_tail`, `started_at`,
 `finished_at`) even without `bypass-dac`. Read flows from `runtime_writer` and
-`parent->read`; update is limited to the native owner and `runtime_writer`;
-delete flows from `parent->delete`. No other resource names `command_task_runs`
-as a parent or relation type, so holding any permission on it reaches nothing
-else (`command_task_runs_reach_nothing`).
+`parent->update` (Node owner and administrators, not `runtime_reader`), so
+read-only clients cannot inspect host command output; update is limited to
+`runtime_writer` plus the requester's native DefraDB creator ownership (same
+native-owner premise as `delivered_requests`; non-creator administrators,
+`runtime_reader`, ordinary Agents and strangers cannot update); delete flows
+from `parent->delete`. No other resource names `command_task_runs` as a parent
+or relation type, so holding any permission on it reaches nothing else
+(`command_task_runs_reach_nothing`).
 
 `default_agent_selections` holds a Node's default Agent selection, one document
 per Node (`SelfConfig.initDefaultSelection`). Its update is its parent Node's
@@ -325,7 +329,7 @@ def policy : List ResourceDefinition :=
         permission "delete" [] [("parent", "delete")]] }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
-      permissions := [permission "read" ["runtime_writer"] [("parent", "read")],
+      permissions := [permission "read" ["runtime_writer"] [("parent", "update")],
         permission "update" ["runtime_writer"] [],
         permission "delete" [] [("parent", "delete")]]
       create := some ("parent", "update") } ]
@@ -707,18 +711,25 @@ theorem only_node_administration_creates_and_runtime_updates_command_task_run :
      gatedCreateAllowed policy commandTaskRunFixture "readonly_client" "command_task_runs" "nodes" "node",
      gatedCreateAllowed policy commandTaskRunFixture "stranger" "command_task_runs" "nodes" "node",
      allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "user" "command_task_runs" "run" "delete",
      allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "read",
      allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "update",
      allowed 5 commandTaskRunFixture "admin" "command_task_runs" "run" "delete",
      allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "read",
      allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "update",
      allowed 5 commandTaskRunFixture "runtime" "command_task_runs" "run" "delete",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "read",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "update",
+     allowed 5 commandTaskRunFixture "readonly_client" "command_task_runs" "run" "delete",
      allowed 5 commandTaskRunFixture "worker" "command_task_runs" "run" "read",
      allowed 5 commandTaskRunFixture "worker" "command_task_runs" "run" "update",
      allowed 5 commandTaskRunFixture "stranger" "command_task_runs" "run" "read"] =
     [true, true, false, false, false,
-     true, true, false, true,
+     true, true, true,
+     true, false, true,
      true, true, false,
+     false, false, false,
      false, false, false] := by native_decide
 
 theorem command_task_runs_reach_nothing :

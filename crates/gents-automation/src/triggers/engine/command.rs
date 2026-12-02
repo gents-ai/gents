@@ -59,16 +59,28 @@ pub enum ManualRunState {
 }
 
 impl ManualRunState {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "pending" => Some(Self::Pending),
-            "running" => Some(Self::Running),
-            "succeeded" => Some(Self::Succeeded),
-            "failed" => Some(Self::Failed),
-            "timed_out" => Some(Self::TimedOut),
-            "interrupted" => Some(Self::Interrupted),
-            _ => None,
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Running => CommandRunState::Running.as_str(),
+            Self::Succeeded => CommandRunState::Succeeded.as_str(),
+            Self::Failed => CommandRunState::Failed.as_str(),
+            Self::TimedOut => CommandRunState::TimedOut.as_str(),
+            Self::Interrupted => CommandRunState::Interrupted.as_str(),
         }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        if raw == "pending" {
+            return Some(Self::Pending);
+        }
+        CommandRunState::parse(raw).map(|state| match state {
+            CommandRunState::Running => Self::Running,
+            CommandRunState::Succeeded => Self::Succeeded,
+            CommandRunState::Failed => Self::Failed,
+            CommandRunState::TimedOut => Self::TimedOut,
+            CommandRunState::Interrupted => Self::Interrupted,
+        })
     }
 }
 
@@ -106,6 +118,25 @@ pub fn manual_claim_decision(
     }
 }
 
+/// Lean `Triggers.CommandRun.BootRecoveryDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BootRecoveryDecision {
+    Ignore,
+    MarkInterrupted,
+}
+
+/// Lean `Triggers.CommandRun.bootRecoveryDecision`.
+pub fn boot_recovery_decision(
+    state: ManualRunState,
+    matches_local_node: bool,
+) -> BootRecoveryDecision {
+    match (state, matches_local_node) {
+        (ManualRunState::Running, true) => BootRecoveryDecision::MarkInterrupted,
+        _ => BootRecoveryDecision::Ignore,
+    }
+}
+
 /// Target `CommandTaskRun` document for a manual command-Task fire.
 #[derive(Debug, Clone)]
 pub struct ManualCommandRunTarget {
@@ -132,10 +163,7 @@ pub trait CommandHost: Send + Sync {
         node_did: &'a str,
         run_doc_id: &'a str,
         run: &'a CommandRun,
-    ) -> BoxFuture<'a, anyhow::Result<()>> {
-        let _ = (node_did, run_doc_id, run);
-        Box::pin(async { Ok(()) })
-    }
+    ) -> BoxFuture<'a, anyhow::Result<()>>;
 
     fn stop_for_budget<'a>(
         &'a self,

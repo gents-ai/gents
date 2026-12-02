@@ -190,21 +190,8 @@ pub async fn load_command_run(
     let Some(row) = matched.first() else {
         return Ok(None);
     };
-    Ok(Some(CommandTaskRunRecord {
-        doc_id: row["_docID"].as_str().unwrap_or_default().to_owned(),
-        run_id: row["run_id"].as_str().unwrap_or_default().to_owned(),
-        node_did: row["node_did"].as_str().unwrap_or_default().to_owned(),
-        task_id: row["task_id"].as_str().unwrap_or_default().to_owned(),
-        task_doc_id: row["task_doc_id"].as_str().unwrap_or_default().to_owned(),
-        requester_did: row["requester_did"].as_str().unwrap_or_default().to_owned(),
-        state: row["state"].as_str().unwrap_or_default().to_owned(),
-        exit_code: row["exit_code"].as_i64(),
-        output_tail: row["output_tail"].as_str().map(ToOwned::to_owned),
-        error: row["error"].as_str().map(ToOwned::to_owned),
-        created_at: row["created_at"].as_str().unwrap_or_default().to_owned(),
-        started_at: row["started_at"].as_str().map(ToOwned::to_owned),
-        finished_at: row["finished_at"].as_str().map(ToOwned::to_owned),
-    }))
+    let record: CommandTaskRunRecord = serde_json::from_value(row.clone()).map_err(passthrough)?;
+    Ok(Some(record))
 }
 
 /// Waits for a manual `CommandTaskRun` to reach a terminal state.
@@ -216,22 +203,40 @@ pub async fn wait_command_run(
     poll_secs: u64,
 ) -> Result<CommandTaskRunRecord> {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
-    let mut poll = tokio::time::interval(std::time::Duration::from_secs(poll_secs.max(1)));
+    let period = std::time::Duration::from_secs(poll_secs.max(1));
+    let mut poll = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_state = String::from("missing");
     loop {
-        if let Some(record) = load_command_run(access, node_did, run_id).await? {
+        let loaded =
+            match tokio::time::timeout_at(deadline, load_command_run(access, node_did, run_id))
+                .await
+            {
+                Ok(result) => result?,
+                Err(_) => {
+                    return Err(TaskOperationError::CommandRunTimedOut {
+                        run_id: run_id.to_owned(),
+                        timeout_secs,
+                        last_state,
+                    });
+                }
+            };
+        if let Some(record) = loaded {
             if record.is_terminal() {
                 return Ok(record);
             }
             last_state = record.state;
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(passthrough(anyhow::anyhow!(
-                "timed out after {timeout_secs}s waiting for command Task run {run_id} (last state: {last_state})"
-            )));
+        if tokio::time::timeout_at(deadline, poll.tick())
+            .await
+            .is_err()
+        {
+            return Err(TaskOperationError::CommandRunTimedOut {
+                run_id: run_id.to_owned(),
+                timeout_secs,
+                last_state,
+            });
         }
-        poll.tick().await;
     }
 }
 
