@@ -35,13 +35,13 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: case (one case on the shipped Engineer), suites (every shipped-Engineer suite) or ladder (the ladder's rungs)
+        description: case (mailbox), smoke (three fixed cases), suites (all shipped-Engineer suites), or ladder
         required: true
         type: choice
         default: case
-        options: [case, suites, ladder]
+        options: [case, smoke, suites, ladder]
       trials:
-        description: Trials per case
+        description: Trials per case (smoke requires at least three)
         required: true
         default: "1"
       concurrency:
