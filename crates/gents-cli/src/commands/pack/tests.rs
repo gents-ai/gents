@@ -108,7 +108,7 @@ async fn plugin_slot_bindings_need_a_declared_slot_and_open_no_store_without_one
     );
 }
 
-fn plugin_manifest(
+pub(super) fn plugin_manifest(
     namespace: &str,
     pack_name: &str,
     plugin_name: &str,
@@ -247,7 +247,7 @@ fn dependency_preview_reads_installed_literals_instead_of_the_current_environmen
     );
 }
 
-async fn initialized_home() -> tempfile::TempDir {
+pub(super) async fn initialized_home() -> tempfile::TempDir {
     use clap::Parser;
     let home = tempfile::tempdir().unwrap();
     let cli = crate::cli::Cli::try_parse_from([
@@ -317,6 +317,7 @@ fn document_install_args(
         wire: Vec::new(),
         expect_digest: None,
         root_agents: None,
+        move_pin_tools: Vec::new(),
         explicit: true,
     }
 }

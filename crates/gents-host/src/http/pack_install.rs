@@ -89,6 +89,8 @@ struct InstallRequest {
     grant_authority: bool,
     explicit: bool,
     wire: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    move_pin_tools: Vec<String>,
 }
 
 /// Repacks a verified archive from its declared files and confirms the
@@ -161,6 +163,7 @@ pub async fn encode_install_request(
     let dependency_variables = args.dependency_variables.clone();
     let bind_agents = args.bind_agents.clone();
     let wire = args.wire.clone();
+    let move_pin_tools = args.move_pin_tools.clone();
     let (overwrite, keep, preview, force_rebind, grant_authority) = (
         args.edited == gents_protocol::operations::pack::EditedDocuments::Overwrite,
         args.edited == gents_protocol::operations::pack::EditedDocuments::Keep,
@@ -186,6 +189,7 @@ pub async fn encode_install_request(
             grant_authority,
             explicit,
             wire,
+            move_pin_tools,
         })?;
         Ok::<_, anyhow::Error>(serde_json::from_slice(&body)?)
     })
@@ -396,6 +400,7 @@ async fn install_owned(
         ),
         grant_authority: request.grant_authority,
         wire: request.wire,
+        move_pin_tools: request.move_pin_tools,
     };
     gents_pack::pack::install_flow::install_documents_pack_resolved(
         &access,

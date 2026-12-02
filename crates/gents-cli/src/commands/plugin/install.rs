@@ -60,6 +60,7 @@ pub(crate) async fn install(args: PluginInstallArgs) -> Result<()> {
             force_rebind_concrete_did: false,
             edited: Default::default(),
             grant_authority: args.grant_authority,
+            move_pin_tools: Vec::new(),
             wire: Vec::new(),
             environment: Default::default(),
         };
@@ -95,10 +96,13 @@ pub(crate) async fn install(args: PluginInstallArgs) -> Result<()> {
                 gents_pack::pack::record_staged_plugin_store_change(
                     &access,
                     &owner,
-                    &notify_home,
-                    &identity.coordinate,
+                    gents_pack::pack::PluginStoreLocation {
+                        home: &notify_home,
+                        coordinate: &identity.coordinate,
+                    },
                     Some(&identity),
                     &changes,
+                    &[],
                     &gents_inference::resolved::ProviderProfilePolicy,
                 )
                 .await
