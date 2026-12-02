@@ -17,8 +17,8 @@ name: Live Engineer eval
 # - Dispatch, scope `ladder`: the ladder's rungs on the configuration-only
 #   Engineer, command execution off, embedded trials.
 #
-# Not a pull request gate. When the endpoint is unreachable or not serving the
-# model, the job says so in its summary and ends green with a warning. The
+# Scheduled runs require the configured model. Manual runs can skip when it
+# is unavailable. The workflow does not run on pull requests. The
 # endpoint is the repository secret GENTS_CI_LIVE_MODEL_BASE_URL (a loopback
 # URL on the inference host) and the model the variable GENTS_CI_LIVE_MODEL_NAME.
 #
@@ -79,6 +79,7 @@ jobs:
       RUST_MIN_STACK: "16777216"
       GENTS_CI_LIVE_MODEL_BASE_URL: ${{ secrets.GENTS_CI_LIVE_MODEL_BASE_URL }}
       GENTS_CI_LIVE_MODEL_NAME: ${{ vars.GENTS_CI_LIVE_MODEL_NAME || 'inkling-2-mini' }}
+      LIVE_EVAL_MODEL_FLAG: ${{ github.event_name == 'schedule' && '--require-model' || '' }}
       LIVE_EVAL_SCOPE: ${{ inputs.scope || 'suites' }}
       LIVE_EVAL_TRIALS: ${{ inputs.trials || '2' }}
       LIVE_EVAL_CONCURRENCY: ${{ inputs.concurrency || '8' }}
@@ -108,7 +109,7 @@ jobs:
         id: probe
         run: |
           set +e
-          python3 scripts/evals/live_engineer_eval.py probe --out "${LIVE_EVAL_OUT}" --scope "${LIVE_EVAL_SCOPE}" \
+          python3 scripts/evals/live_engineer_eval.py probe ${LIVE_EVAL_MODEL_FLAG:+"$LIVE_EVAL_MODEL_FLAG"} --out "${LIVE_EVAL_OUT}" --scope "${LIVE_EVAL_SCOPE}" \
             --trials "${LIVE_EVAL_TRIALS}" --concurrency "${LIVE_EVAL_CONCURRENCY}" --min-pass-rate "${LIVE_EVAL_MIN_PASS_RATE}"
           status=$?
           set -e
@@ -119,6 +120,8 @@ jobs:
             reason="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["reason"])' "${LIVE_EVAL_OUT}/result.json")"
             echo "::warning title=Live Engineer eval skipped::${reason}"
           else
+            reason="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["reason"])' "${LIVE_EVAL_OUT}/result.json" 2>/dev/null || echo "no result.json; see the step log")"
+            echo "::error title=Live Engineer model probe failed::${reason}"
             exit "${status}"
           fi
 
@@ -163,7 +166,7 @@ jobs:
           env HOME="${isolated}" XDG_CONFIG_HOME="${isolated}/config" XDG_DATA_HOME="${isolated}/data" \
             XDG_STATE_HOME="${isolated}/state" XDG_CACHE_HOME="${isolated}/cache" XDG_RUNTIME_DIR="${isolated}/run" \
             DBUS_SESSION_BUS_ADDRESS= \
-            python3 scripts/evals/live_engineer_eval.py run --scope "${LIVE_EVAL_SCOPE}" --out "${LIVE_EVAL_OUT}" \
+            python3 scripts/evals/live_engineer_eval.py run ${LIVE_EVAL_MODEL_FLAG:+"$LIVE_EVAL_MODEL_FLAG"} --scope "${LIVE_EVAL_SCOPE}" --out "${LIVE_EVAL_OUT}" \
               --gents "${CARGO_TARGET_DIR}/fast-dev/gents" --image "${LIVE_EVAL_IMAGE:-}" \
               --container-root "${LIVE_EVAL_CONTAINER_ROOT}" --home "${LIVE_EVAL_DIR}/home" \
               --trials "${LIVE_EVAL_TRIALS}" --concurrency "${LIVE_EVAL_CONCURRENCY}" \
