@@ -1,0 +1,56 @@
+from decimal import Decimal
+import unittest
+
+from release_evidence import check, required_cases, ROOT
+
+
+class ReleaseEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.configuration = {"model": "candidate", "gents_revision": "candidate-sha",
+                              "command_execution": "unrestricted"}
+        self.expected = {"first": {("first", "case-a", "train"), ("first", "case-b", "validation")},
+                         "second": {("second", "case-c", "validation")}}
+
+    def report(self, *rows, **overrides):
+        return {**self.configuration, "outcome": "pass", **overrides, "cases": {
+            f"{suite}/{case}": {"suite": suite, "case_id": case, "split": split,
+                              "planned": 3, "finished": finished, "passes": passes}
+            for suite, case, split, finished, passes in rows
+        }}
+
+    def test_complete_reports_pass_each_suite_only_at_its_explicit_bar(self):
+        reports = [self.report(("first", "case-a", "train", 3, 3),
+                               ("first", "case-b", "validation", 3, 2)),
+                   self.report(("second", "case-c", "validation", 3, 2))]
+        result = check(self.expected, reports, self.configuration, 3, Decimal("0.7"))
+        self.assertEqual(result["suites"]["first"]["status"], "passes")
+        self.assertEqual(result["suites"]["second"]["status"], "below_bar")
+        self.assertFalse(result["passed"])
+        self.assertTrue(check(self.expected, reports, self.configuration, 3, Decimal("0.65"))["passed"])
+
+    def test_absent_or_ungraded_case_blocks_even_when_report_succeeded(self):
+        report = self.report(("first", "case-a", "train", 2, 2),
+                             ("second", "case-c", "validation", 3, 3))
+        result = check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["suites"]["first"]["status"], "insufficient_evidence")
+        self.assertEqual(result["suites"]["first"]["missing_cases"], [("case-b", "validation")])
+        self.assertEqual(result["suites"]["first"]["incomplete_cases"], [("case-a", "train")])
+
+    def test_duplicate_incomparable_and_unusable_reports_are_refused(self):
+        row = ("first", "case-a", "train", 3, 3)
+        for reports, message in (([self.report(row), self.report(row)], "multiple results"),
+                                 ([self.report(row, model="other")], "model does not match"),
+                                 ([self.report(row, outcome="skipped")], "completed eval outcome")):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                check(self.expected, reports, self.configuration, 3, Decimal("0.5"))
+
+    def test_case_inventory_comes_from_existing_suite_registry(self):
+        selected = required_cases(ROOT, ["hygiene-smoke"], ["train", "validation"])
+        self.assertIn(("hygiene-smoke", "kiln-flag-and-question", "train"), selected["hygiene-smoke"])
+        with self.assertRaisesRegex(ValueError, "unknown suite"):
+            required_cases(ROOT, ["nonexistent"], ["train"])
+
+
+if __name__ == "__main__":
+    unittest.main()
