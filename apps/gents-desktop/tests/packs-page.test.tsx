@@ -41,6 +41,7 @@ import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
 import { bareOriginCount, packSettings } from "../src/ui/screens/agent/packContents";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
+import { deferred } from "./deferred";
 
 const windows = vi.hoisted(() => ({ can: false, opened: [] as string[] }));
 vi.mock("../src/ui/screens/PluginPageScreen", async (original) => ({
@@ -626,26 +627,82 @@ describe("the Packs page", () => {
     expect(uxDecisions()["demo.board"]).toBe(false);
   });
 
-  it("only browses on a node whose packs are installed on that machine", async () => {
-    const listInstalledPacks = vi.fn(async () => ({ packs: [research] }));
+  it("browses the selected runtime's installed document packs and the registry", async () => {
+    const remoteDid = "did:key:remote";
+    const listInstalledPacks = vi.fn(async (nodeDid?: string) => ({
+      packs: nodeDid === remoteDid ? [research] : [],
+    }));
+    rememberPacksView("installed");
+    rememberPacksQuery("");
+    rememberPacksAuthor(null);
+    plugins();
     const app = testApp({
       api: {
         listInstalledPacks,
+        packInfo: async () => ({ versions: [{ version: research.installed }] }),
         searchPacks: async () => ({
           packs: [{ namespace: "acme", name: "docs", latest: "1.0.0" }],
           has_more: false,
         }),
       },
-      deployments: [{ ...node, nodeDid: "did:key:remote", local: false }],
+      deployments: [{ ...node, nodeDid: remoteDid, local: false }],
+    });
+    const page = renderIn(app, <PacksScreen />);
+    const installed = await screen.findByRole("list", { name: "Installed packs" });
+    expect(listInstalledPacks).toHaveBeenCalledWith(remoteDid);
+    expect(
+      within(installed).getByRole("link", { name: "research" }),
+    ).toBeInTheDocument();
+    expect(within(installed).getByText(/2 agents/)).toBeInTheDocument();
+    expect(within(installed).queryByText(/1 page/)).toBeNull();
+    expect(within(installed).queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Local plugins" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Registry" }));
+    const registry = await screen.findByRole("list", { name: "Registry packs" });
+    expect(within(registry).getByRole("button", { name: "Install" })).toBeDisabled();
+
+    page.unmount();
+    renderIn(app, <PacksScreen item={RESEARCH} />);
+    const versions = await screen.findByRole("region", { name: "Versions" });
+    expect(within(versions).getByText(/Installed/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "What it adds" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Interface plugins" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  it("keeps replies for different runtimes separate when the selected runtime changes", async () => {
+    const first = "did:key:remote-first";
+    const second = "did:key:remote-second";
+    const pending = deferred<{ packs: InstalledPack[] }>();
+    const listInstalledPacks = vi.fn(async () => ({
+      packs: [{ ...research, pack: "demo/revisited" }],
+    }));
+    listInstalledPacks
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce({ packs: [{ ...research, pack: "demo/second" }] });
+    rememberPacksView("installed");
+    const app = testApp({
+      api: { listInstalledPacks, searchPacks: async () => ({ packs: [] }) },
+      deployments: [
+        { ...node, nodeDid: first, local: false },
+        { ...node, nodeDid: second, local: false },
+      ],
     });
     renderIn(app, <PacksScreen />);
-    expect(screen.getByText(/installed on that machine/)).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Installed packs" })).toBeNull();
-    expect(listInstalledPacks).not.toHaveBeenCalled();
-    const registry = await screen.findByRole("list", { name: "Registry packs" });
     expect(
-      await within(registry).findByRole("button", { name: "Install" }),
-    ).toBeDisabled();
+      screen.getByRole("list", { name: "Loading installed packs" }),
+    ).toBeInTheDocument();
+    act(() => app.actions.selectNode(second));
+    const installed = await screen.findByRole("list", { name: "Installed packs" });
+    expect(within(installed).getByRole("link", { name: "second" })).toBeInTheDocument();
+    act(() => app.actions.selectNode(first));
+    const revisited = await screen.findByRole("list", { name: "Installed packs" });
+    expect(
+      within(revisited).getByRole("link", { name: "revisited" }),
+    ).toBeInTheDocument();
+    await act(async () => pending.resolve({ packs: [research] }));
+    expect(within(revisited).queryByRole("link", { name: "research" })).toBeNull();
   });
 
   it("lists a pack's versions without Install on a node it can't install on", async () => {
