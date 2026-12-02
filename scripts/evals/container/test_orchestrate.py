@@ -2,16 +2,19 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import orchestrate  # noqa: E402
 
 TARGET = {"inference_backends": [{"endpoint": "http://127.0.0.1:18781/v1"}],
           "inference_profiles": [{"model_name": "inkling-2-mini"}]}
+IMAGE_ID = "sha256:" + "1" * 64
 
 
 def write(path, value):
@@ -96,7 +99,7 @@ class HostileFiles(unittest.TestCase):
 
 class HostileRun(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
+        directory = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(directory.cleanup)
         self.run_dir = pathlib.Path(directory.name) / "run"
         write(self.run_dir / "targets" / "replica-a.json", TARGET)
@@ -108,10 +111,11 @@ class HostileRun(unittest.TestCase):
             write(fixtures / f"ladder/{suite}/pack_config.json",
                   {"eval_definitions": [{"definition_id": f"{suite}-definition", "cases": ["./cases/a.json"]}]})
             write(fixtures / f"ladder/{suite}/cases/a.json", {"case_id": f"{suite}-case", "split": "train"})
-        self.config = {"name": "hostile", "image": "gents-eval:abc", "suites": ["s1"], "cases": [], "splits": ["train"],
+        self.config = {"name": "hostile", "image": "gents-eval:abc", "image_id": IMAGE_ID,
+                       "suites": ["s1"], "cases": [], "splits": ["train"],
                        "trials": 1, "per_replica": 1, "per_trial": 1, "cpuset_pool": "off", "seed_base": 1000,
                        "command_execution": "unrestricted", "replicas": ["replica-a"],
-                       "limits": {"cpus": "4", "disk": "1m", "trial_secs": 60}}
+                       "limits": {"cpus": "4", "memory": "8g", "pids": 4096, "disk": "1m", "trial_secs": 60}}
         write(self.run_dir / "run.json", self.config)
 
     def test_a_case_id_that_is_not_a_plain_name_is_refused_before_any_mount(self):
@@ -124,6 +128,7 @@ class HostileRun(unittest.TestCase):
 
     def test_names_that_reach_docker_must_be_plain(self):
         for key, value in (("name", "a,b"), ("image", "gents eval"), ("suites", ["s1,dst=/"]),
+                           ("image_id", "gents-eval:abc"), ("image_id", IMAGE_ID + "a"),
                            ("limits", {"disk": "1g,uid=0", "trial_secs": 60}), ("command_execution", "yes"),
                            ("cpuset_pool", "4-7 --privileged"), ("cpuset_pool", "7-4"), ("per_trial", 0),
                            ("per_trial", "2")):
@@ -132,6 +137,27 @@ class HostileRun(unittest.TestCase):
                 orchestrate.Run(self.run_dir)
         with self.assertRaises(ValueError):
             orchestrate.mount_path("/data/runs/a,dst=/etc")
+
+    def test_a_missing_image_pin_is_refused(self):
+        config = self.config.copy()
+        config.pop("image_id")
+        write(self.run_dir / "run.json", config)
+        with self.assertRaisesRegex(ValueError, "has no pinned image ID"):
+            orchestrate.Run(self.run_dir)
+
+    def test_an_attempt_uses_the_recorded_local_image_even_if_the_tag_changes(self):
+        write(self.run_dir / "run.json", {**self.config, "image": "gents-eval:retagged"})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        absent = subprocess.CalledProcessError(125, "docker run")
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [absent, None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slots[0], run.replicas[0], Mock(), suites["s1"], None)
+        start = docker.call_args_list[0].args[0]
+        self.assertEqual(start[:2], ["docker", "run"])
+        self.assertEqual(start[-3:-1], [IMAGE_ID, "sleep"])
+        self.assertIn("--pull=never", start)
 
     def test_each_running_attempt_has_its_own_cpu_slice_from_the_pool(self):
         write(self.run_dir / "run.json", {**self.config, "cpuset_pool": "4-13"})
@@ -192,6 +218,7 @@ class HostileRun(unittest.TestCase):
                                              "slots": [{"case_id": "s1-case", "class": "pass", "score_bp": 10000,
                                                         "verdicts": [{"check": "x" * 500}]}]}]}})
         summary = orchestrate.summarize(run, slots)
+        self.assertEqual(summary["image_id"], IMAGE_ID)
         entry = summary["slots"][0]
         self.assertEqual((entry["state"], entry["class"], entry["input_tokens"]), ("done", "pass", 5))
         self.assertLessEqual(len(entry["verdicts"][0]["check"]), 130)
