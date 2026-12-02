@@ -305,7 +305,7 @@ pub(crate) const TEST_FIXTURES: &str = "test-fixtures";
 
 /// The feature end-to-end launchers pass on the command line to build the
 /// desktop, bridge and CLI with their native test harness hooks; release
-/// builds never pass it (`scripts/check-native-e2e-capabilities.sh` keeps its
+/// builds never pass it (`scripts/check-desktop-capabilities.sh` keeps its
 /// capability out of the shipped app).
 pub(crate) const NATIVE_E2E: &str = "native-e2e";
 

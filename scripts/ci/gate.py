@@ -208,7 +208,7 @@ GLOBAL_PATHS = (
     ".github/scripts/show-sccache-stats.sh", ".github/scripts/check-isolated-runtime-runner.py",
     ".github/scripts/host-runtime-service.sh",
     "scripts/macos-clang-lld.sh", "scripts/linux-lld.sh", "scripts/measure-gents-binary.sh",
-    "scripts/check-native-e2e-capabilities.sh", "third_party/", "examples/",
+    "scripts/check-desktop-capabilities.sh", "third_party/", "examples/",
 )
 CONTRACT_PATHS = (
     "contracts/", ".github/scripts/check-lean-", ".github/scripts/test-lean-",
@@ -1175,7 +1175,7 @@ def run_lint_variants(selection):
         sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
            env={**os.environ, **side_tree_env("wasm32-wasip1")})
     if "gents-desktop-tauri" in built:
-        sh(["./scripts/check-native-e2e-capabilities.sh"])
+        sh(["./scripts/check-desktop-capabilities.sh"])
 
 
 def run_notary_control():

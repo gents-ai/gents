@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "product-telemetry",
+  "description": "The main view reports the app opening, the one event product telemetry sends.",
+  "windows": ["main"],
+  "permissions": ["product-telemetry-app-opened"]
+}

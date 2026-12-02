@@ -8,6 +8,7 @@
         "desktop-runtime-admin",
         "native-windows",
         "open-links",
+        "product-telemetry",
         "native-e2e"
       ]
     }

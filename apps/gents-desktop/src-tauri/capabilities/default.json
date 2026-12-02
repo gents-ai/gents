@@ -22,6 +22,7 @@
     "open-plugin-window",
     "plugin-prompt-to-main",
     "native-browser",
+    "product-telemetry",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

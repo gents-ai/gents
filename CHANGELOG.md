@@ -36,6 +36,12 @@ source consistency checks, not a separate runtime compatibility version.
   substitution reads `"123"` stays the string `"123"`. Substituted text that is
   not the field's scalar is refused, naming the field's path and the variable.
   Breaking only for a pack that relied on such a substitution being rejected.
+- The desktop app reads and saves the usage telemetry preference again. Its
+  three commands were registered with no capability granting them, so Tauri's
+  ACL refused every call: the setting reported that it could not be read and a
+  consented app-open was never sent. The app's views now hold
+  `product-telemetry` and the main view `product-telemetry-app-opened`, and the
+  gate refuses a registered app command no capability grants (#4446).
 
 ## 1.0.0-rc3 - 2026-11-30
 
