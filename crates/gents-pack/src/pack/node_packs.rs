@@ -827,10 +827,7 @@ impl<'a> NodePacks<'a> {
             let (manifest, error) = match &archive {
                 Ok(Some(archive)) => (Some(archive.manifest()), None),
                 Ok(None) => (None, None),
-                Err(error) => (
-                    None,
-                    Some(format!("the stored archive could not be opened: {error:#}")),
-                ),
+                Err(error) => (None, Some(stored_archive_open_error(error))),
             };
             let kind = current
                 .map(|entry| &entry.kind)
@@ -973,6 +970,12 @@ impl<'a> NodePacks<'a> {
     }
 }
 
+fn stored_archive_open_error(error: &anyhow::Error) -> String {
+    format!(
+        "the stored archive could not be opened: {error:#}; pass a local ./dir or built .pack path, or build the archive with `pack build` first"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -993,5 +996,18 @@ mod tests {
         );
         assert_eq!(local_path(&PackChangeInput::of("acme/demo")), None);
         assert_eq!(local_path(&PackChangeInput::of("sha256:00")), None);
+    }
+
+    #[test]
+    fn stored_archive_open_error_gives_actionable_next_step() {
+        let error = anyhow::anyhow!("pack sha256:00 is not in the store: os error 2");
+        let message = stored_archive_open_error(&error);
+        assert!(
+            message.contains("the stored archive could not be opened")
+                && message.contains("./dir")
+                && message.contains(".pack")
+                && message.contains("pack build"),
+            "{message}"
+        );
     }
 }

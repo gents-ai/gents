@@ -27,6 +27,9 @@ pub(crate) fn is_distributable_asset(path: &str) -> bool {
 
 pub(crate) use gents_documents::is_snake_case_name;
 
+pub(crate) const CANONICAL_ASSET_SPELLING_RULE: &str =
+    "use lowercase snake_case path segments (except README.md, CHANGELOG.md, SKILL.md, TOOL.md, Cargo.toml, Cargo.lock)";
+
 pub(crate) fn has_canonical_asset_spelling(path: &str) -> bool {
     let mut parts = path.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -36,7 +39,7 @@ pub(crate) fn has_canonical_asset_spelling(path: &str) -> bool {
             }
         } else if !matches!(
             part,
-            "README.md" | "SKILL.md" | "TOOL.md" | "Cargo.toml" | "Cargo.lock"
+            "README.md" | "CHANGELOG.md" | "SKILL.md" | "TOOL.md" | "Cargo.toml" | "Cargo.lock"
         ) && (!part.split('.').all(|segment| {
             !segment.is_empty()
                 && segment
@@ -87,6 +90,7 @@ mod tests {
         }
         for path in [
             "README.md",
+            "CHANGELOG.md",
             "schemas/review_job.graphql",
             "tasks/review_scan_task/object.json",
             "skills/triage/SKILL.md",

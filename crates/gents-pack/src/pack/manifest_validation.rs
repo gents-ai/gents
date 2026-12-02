@@ -57,7 +57,8 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         );
         anyhow::ensure!(
             asset_path::has_canonical_asset_spelling(path),
-            "non-canonical pack asset spelling: {path}"
+            "non-canonical pack asset spelling: {path}; {}",
+            asset_path::CANONICAL_ASSET_SPELLING_RULE
         );
         anyhow::ensure!(unique.insert(path), "duplicate asset {path}");
     }
@@ -234,4 +235,40 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         anyhow::ensure!(policies.insert(policy), "duplicate policy asset: {policy}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn manifest_with_assets(assets: &[&str]) -> PackManifest {
+        serde_json::from_value(json!({
+            "manifest_version": 1,
+            "name": "demo_pack",
+            "namespace": "acme",
+            "version": "1.1.0",
+            "description": "Demo pack",
+            "authors": ["acme contributors"],
+            "kind": "documents",
+            "config": "pack_config.json",
+            "assets": assets,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn manifest_validation_accepts_changelog_and_explains_canonical_spelling_rule() {
+        let valid = manifest_with_assets(&["README.md", "CHANGELOG.md", "pack_config.json"]);
+        validate_pack_manifest(&valid).expect("CHANGELOG.md should be accepted");
+
+        let invalid = manifest_with_assets(&["README.md", "Notes.md", "pack_config.json"]);
+        let error = validate_pack_manifest(&invalid).unwrap_err().to_string();
+        assert!(
+            error.contains("non-canonical pack asset spelling: Notes.md")
+                && error.contains("lowercase snake_case")
+                && error.contains("CHANGELOG.md"),
+            "{error}"
+        );
+    }
 }
