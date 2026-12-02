@@ -9,7 +9,7 @@ Both read GENTS_CI_LIVE_MODEL_BASE_URL (OpenAI-compatible vLLM, including
 /v1) and GENTS_CI_LIVE_MODEL_NAME, and write DIR/result.json and
 DIR/summary.md. Exit status: 0 pass (or probe usable), 1 fail or harness
 error, 3 skipped because the endpoint is not configured, unreachable or not
-serving the model.
+serving the model. With --require-model, an unavailable model is an error.
 
 Every run uses the target's own sampling (no temperature or top_p override).
 Graders read stored documents and files, and the reply where the reply is the
@@ -308,11 +308,15 @@ def case_stats(rows, planned, min_pass_rate):
             "verdict": verdict}
 
 
+def unavailable_outcome(args):
+    return "error" if args.require_model else "skipped"
+
+
 def finish(result, out, base_url, started, args):
     if result["outcome"] not in ("pass", "skipped"):
         lost = probe(base_url, result.get("model"))
         if lost:
-            result.update(outcome="skipped", reason=f"{lost} after the run started; the result is not evidence ({result['reason']})")
+            result.update(outcome=unavailable_outcome(args), reason=f"{lost} after the run started; the result is not evidence ({result['reason']})")
     result["eval_secs"] = round(time.monotonic() - started)
     if args.job_started:
         result["job_secs_at_report"] = round(time.time() - args.job_started)
@@ -567,8 +571,7 @@ def run(args):
     result = base_result(args, model)
     blocked = probe(base_url, model)
     if blocked:
-        write_result(out, dict(result, outcome="skipped", reason=blocked))
-        return SKIPPED
+        return report_unavailable(args, result, blocked)
     home = args.home or out.parent / "live-eval-home"
     if home.exists():
         reason = f"{home} exists; the eval needs a fresh home"
@@ -673,6 +676,13 @@ def render_summary(result):
     return "\n".join(lines) + "\n"
 
 
+def report_unavailable(args, result, reason):
+    outcome = unavailable_outcome(args)
+    write_result(args.out, dict(result, outcome=outcome, reason=reason))
+    print(f"{outcome}: {reason}")
+    return SKIPPED if outcome == "skipped" else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["probe", "run"])
@@ -695,6 +705,8 @@ def main():
     parser.add_argument("--rung-floor", type=float, default=0.5)
     parser.add_argument("--eval-timeout", type=int, help="deadline in seconds (case 1800, suites 14400, ladder 6000)")
     parser.add_argument("--job-started", type=float)
+    parser.add_argument("--require-model", action="store_true",
+                        help="fail when the configured model cannot be reached or is not served")
     args = parser.parse_args()
     if args.trials < 1 or args.concurrency < 1 or not 0 < args.min_pass_rate <= 1:
         parser.error("--trials and --concurrency must be positive and --min-pass-rate in (0, 1]")
@@ -704,9 +716,7 @@ def main():
         base_url, model = endpoint()
         blocked = probe(base_url, model)
         if blocked:
-            write_result(args.out, dict(base_result(args, model), outcome="skipped", reason=blocked))
-            print(f"skipped: {blocked}")
-            return SKIPPED
+            return report_unavailable(args, base_result(args, model), blocked)
         print(f"{model} is served")
         return 0
     if args.scope == "ladder" and not args.gents:

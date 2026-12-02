@@ -225,6 +225,13 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.result()["outcome"], "skipped")
         self.assertIn("GENTS_CI_LIVE_MODEL_BASE_URL is not set", self.result()["reason"])
 
+    def test_required_probe_fails_without_a_configured_endpoint(self):
+        result = self.drive("probe", "--out", str(self.out), "--require-model",
+                            GENTS_CI_LIVE_MODEL_BASE_URL="")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["outcome"], "error")
+        self.assertIn("GENTS_CI_LIVE_MODEL_BASE_URL is not set", self.result()["reason"])
+
     def test_probe_skips_an_unreachable_endpoint_and_redacts_it(self):
         self.stop.write_text("stop")
         result = self.drive("probe", "--out", str(self.out))
@@ -321,6 +328,12 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = self.run_eval("fail,fail,fail", STOP_ENDPOINT=str(self.stop))
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(self.result()["outcome"], "skipped")
+        self.assertIn("after the run started", self.result()["reason"])
+
+    def test_required_run_fails_if_the_endpoint_is_lost(self):
+        result = self.run_eval("fail,fail,fail", "--require-model", STOP_ENDPOINT=str(self.stop))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["outcome"], "error")
         self.assertIn("after the run started", self.result()["reason"])
 
     def test_artifacts_never_carry_the_endpoint(self):
