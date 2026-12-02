@@ -22,6 +22,7 @@ export interface ActivateOptions {
   pack?: string;
   /** the runtime listing id, for a pack-shipped plugin: what ctx.plugin calls under */
   listing?: string;
+  dataNodeDid?: string | null;
   declared?: UxDeclaredContributions;
   /** a root-level cap: false ships the plugin opt-in whatever it says */
   defaultEnabled?: boolean;
@@ -112,6 +113,7 @@ export function activateUxPlugin(
           },
           declared: options.declared,
           listing: options.listing,
+          dataNodeDid: options.dataNodeDid,
           name: record.name,
           notifier: notifierKey(record),
           notifications: plugin.notifications,

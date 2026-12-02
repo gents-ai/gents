@@ -164,8 +164,9 @@ export interface UxContext {
   shell: UxShell;
   storage: UxStorage;
   os: UxOs;
-  /** the data door, scoped to this plugin's listing and the selected node */
+  /** the data door, scoped to this plugin's listing and data node */
   data: {
+    readonly nodeDid: string | null;
     readonly supportsExpectedNode: boolean;
     call: (
       surface: string,
@@ -360,6 +361,7 @@ export interface CreateContextOptions {
       plugin: the key ctx.plugin calls under, which the bridge resolves to
       the pack; absent for a plugin outside a pack */
   listing?: string;
+  dataNodeDid?: string | null;
   /** the display name the send confirmation shows; the id when absent */
   name?: string;
   /** what the person's notification switches for it are kept under */
@@ -401,6 +403,10 @@ export function createUxContext(
   };
   const { scoped: trackLifetime, ...lifetime } = createLifetime(track);
   const host = () => hostOrThrow();
+  const dataNodeDid = (h: UxHost) =>
+    options.dataNodeDid === undefined
+      ? (h.shell.selectedDeployment()?.nodeDid ?? null)
+      : options.dataNodeDid;
   const caller: UxCaller = { id: pluginId, name: options.name ?? pluginId };
   const send = (content: string) => host().shell.send(content, caller);
   const notify = (request: UxNotifyRequest) => {
@@ -444,14 +450,17 @@ export function createUxContext(
       return host().os;
     },
     data: {
+      get nodeDid() {
+        return dataNodeDid(host());
+      },
       watch: async (surface, tool, args, listener) => {
         const h = host();
-        const node = h.shell.selectedDeployment();
-        if (!options.listing || !h.data?.watch || !node)
+        const nodeDid = dataNodeDid(h);
+        if (!options.listing || !h.data?.watch || !nodeDid)
           throw new Error(`${pluginId}: live data is unavailable`);
         const stop = await h.data.watch(
           options.listing,
-          node.nodeDid,
+          nodeDid,
           surface,
           tool,
           args,
@@ -463,27 +472,29 @@ export function createUxContext(
       supportsExpectedNode: true,
       call: (surface, tool, args, expectedNodeDid) => {
         const h = host();
-        const node = h.shell.selectedDeployment();
+        const nodeDid = dataNodeDid(h);
         if (!options.listing || !h.data) {
           return Promise.reject(
             new Error(`${pluginId}: ctx.data needs a pack; this plugin ships in none`),
           );
         }
-        if (!node) return Promise.reject(new Error(`${pluginId}: no node is selected`));
-        if (expectedNodeDid !== undefined && node.nodeDid !== expectedNodeDid)
+        if (!nodeDid)
+          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+        if (expectedNodeDid !== undefined && nodeDid !== expectedNodeDid)
           return Promise.reject(new Error(`${pluginId}: the selected runtime changed`));
-        return h.data.call(options.listing, node.nodeDid, surface, tool, args ?? {});
+        return h.data.call(options.listing, nodeDid, surface, tool, args ?? {});
       },
       surfaces: () => {
         const h = host();
-        const node = h.shell.selectedDeployment();
+        const nodeDid = dataNodeDid(h);
         if (!options.listing || !h.data) {
           return Promise.reject(
             new Error(`${pluginId}: ctx.data needs a pack; this plugin ships in none`),
           );
         }
-        if (!node) return Promise.reject(new Error(`${pluginId}: no node is selected`));
-        return h.data.surfaces(options.listing, node.nodeDid);
+        if (!nodeDid)
+          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+        return h.data.surfaces(options.listing, nodeDid);
       },
     },
   };

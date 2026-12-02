@@ -87,8 +87,8 @@ export interface UxDataSurfaceDecl {
   tools: UxDataToolDecl[];
 }
 
-/** the data door: the surfaces the plugin's manifest names, on the
-    selected node, as the node's own query/create declarations bound them.
+/** the data door: the surfaces the plugin declares, on its data node,
+    as the node's own query/create declarations bound them.
     The shell fills the plugin and the node; the plugin names a surface, a
     tool and the tool's arguments. */
 export interface UxData {
