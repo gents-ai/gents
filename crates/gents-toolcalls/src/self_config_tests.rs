@@ -231,7 +231,7 @@ async fn pack_list_reports_a_damaged_archive_as_an_error_row() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(installed["committed"], true, "{installed}");
+    assert_eq!(installed["effective"]["digest"], digest, "{installed}");
 
     let repaired: Value =
         serde_json::from_str(&config_call(&tools, &["pack", "list"]).await.unwrap()).unwrap();
