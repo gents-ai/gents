@@ -6,6 +6,7 @@ import App from "../../src/App";
 import { setTimingForTests } from "../../src/hooks/timing";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";
+import { configurePluginWindowPacks } from "./pluginWindowPacks";
 
 declare global {
   interface Window {
@@ -31,6 +32,10 @@ const harness =
           ? Number(params.get("sessions"))
           : undefined,
       });
+
+if (backend === "deterministic" && params.has("pluginWindowPacks")) {
+  configurePluginWindowPacks(harness.adapter);
+}
 
 if (backend === "deterministic" && params.get("configApplyFailure") === "once") {
   const apply = harness.adapter.applyConfigComponents;
