@@ -247,6 +247,43 @@ class HostileRun(unittest.TestCase):
         run.settle(slots[0], 2, orchestrate.NOTHING_RAN, "exited", None)
         self.assertEqual(run.state(slots[0])["state"], "exit 3")
 
+    def test_resume_checks_pinned_image_and_launch_fails_on_orchestrator_error(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        bin_dir = self.run_dir.parent / "bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text("#!/usr/bin/env bash\n[ \"${FAKE_DOCKER_MISSING:-0}\" = 1 ] && exit 1\nexit 0\n")
+        docker.chmod(0o755)
+        setsid = bin_dir / "setsid"
+        setsid.write_text("#!/usr/bin/env bash\nexec \"$@\"\n")
+        setsid.chmod(0o755)
+        launcher = self.run_dir / "launcher" / "orchestrate.py"
+        write(launcher, "import sys; print('boom on launch'); sys.exit(2)\n")
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            GENTS_EVAL_CONTAINER_HOST="local",
+            GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
+        )
+        missing = subprocess.run(
+            ["bash", str(script), "resume", "--name", self.run_dir.name],
+            env={**env, "FAKE_DOCKER_MISSING": "1"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        self.assertIn("is missing on local", missing.stderr)
+        self.assertFalse((self.run_dir / "orchestrator.log").exists())
+
+        failed = subprocess.run(
+            ["bash", str(script), "resume", "--name", self.run_dir.name],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(failed.returncode, 0, failed.stderr)
+        self.assertIn("boom on launch", failed.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

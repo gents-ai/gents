@@ -128,8 +128,23 @@ launch() {
   on_host "cd $(quoted "$RUN_DIR") || exit 1
     test -d source || { echo 'this run predates the staged suite fixtures; start a new one' >&2; exit 2; }
     setsid nohup python3 -B launcher/orchestrate.py run $(quoted "$RUN_DIR") >>orchestrator.log 2>&1 </dev/null &
+    bg=\$!
     sleep 3
-    if [ -f orchestrator.pid ]; then echo \"orchestrator process \$(cat orchestrator.pid)\"; else tail -n 20 orchestrator.log; fi"
+    if [ -f orchestrator.pid ]; then
+      echo \"orchestrator process \$(cat orchestrator.pid)\"
+    elif kill -0 \"\$bg\" 2>/dev/null; then
+      echo \"orchestrator process \$bg\"
+    else
+      status=0
+      wait \"\$bg\" || status=\$?
+      if [ \"\$status\" -ne 0 ]; then
+        tail -n 20 orchestrator.log >&2
+        exit \"\$status\"
+      elif [ ! -f summary.json ]; then
+        tail -n 20 orchestrator.log >&2
+        exit 1
+      fi
+    fi"
   cat >&2 <<EOF
 run $NAME is orchestrated on $HOST under $RUN_DIR
 follow: ssh $HOST tail -f $RUN_DIR/orchestrator.log
@@ -212,14 +227,20 @@ PY
   launch
 }
 
+resume() {
+  require_name
+  on_host "test -f $(quoted "$RUN_DIR/run.json")" || { echo "no run $NAME under $RUNS on $HOST" >&2; exit 2; }
+  local image_id
+  image_id=$(on_host "python3 -c $(quoted 'import json, sys; image_id = json.load(open(sys.argv[1])).get("image_id"); print(image_id) if image_id else sys.exit("run has no pinned image ID; start a new run")' "$RUN_DIR/run.json")")
+  on_host "docker image inspect $(quoted "$image_id") >/dev/null" ||
+    { echo "pinned image $image_id for run $NAME is missing on $HOST" >&2; exit 2; }
+  launch
+}
+
 case "$COMMAND" in
   image) image ;;
   start) start ;;
-  resume)
-    require_name
-    on_host "test -f $(quoted "$RUN_DIR/run.json")" || { echo "no run $NAME under $RUNS on $HOST" >&2; exit 2; }
-    on_host "python3 -c $(quoted 'import json, sys; sys.exit(None if json.load(open(sys.argv[1])).get("image_id") else "run has no pinned image ID; start a new run")' "$RUN_DIR/run.json")"
-    launch ;;
+  resume) resume ;;
   status)
     require_name
     on_host "python3 -B $(quoted "$RUN_DIR/launcher/orchestrate.py") status $(quoted "$RUN_DIR")" ;;
