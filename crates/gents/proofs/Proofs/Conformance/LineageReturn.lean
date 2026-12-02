@@ -6,6 +6,7 @@ namespace LineageReturn
 open Lean
 
 attribute [conformance_function] quiet
+attribute [conformance_function] useRetry
 
 deriving instance ToJson for Node
 

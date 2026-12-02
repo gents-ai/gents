@@ -5,6 +5,7 @@ use gents_store::config_client::access_classification_fixture::{
 use crate::request::hooks::owed::RedriveError;
 use crate::request::hooks::stage::HookError;
 use crate::request::lifecycle::queue::UserMessageInputError;
+use crate::request::lifecycle::BackgroundWakeRetryReadError;
 use crate::request::watcher::WatcherScanError;
 use crate::session::message::commit::CommitError;
 use crate::session::SessionControlError;
@@ -29,6 +30,9 @@ fn every_session_owner_variant_preserves_the_access_classification() {
             "hook_error_store" => classify_erased(erasure, HookError::Store(access)),
             "user_message_input_error_read" => {
                 classify_erased(erasure, UserMessageInputError::Read(access))
+            }
+            "background_wake_retry_read_error_read" => {
+                classify_erased(erasure, BackgroundWakeRetryReadError::Read(access))
             }
             "position_error_access" => classify_erased(
                 erasure,
