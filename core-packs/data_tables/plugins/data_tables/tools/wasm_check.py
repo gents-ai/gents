@@ -82,25 +82,41 @@ def plain_failure(code, err):
     return code != 0 and "failed: data_tables: " in err and not any(w in err for w in bad)
 
 
+def check_damaged_fixture(case):
+    name, round_number, data = case
+    stem = name.rsplit(".", 1)[0]
+    requests = ({"mode": "tables"}, {"sql": f"SELECT * FROM {stem} LIMIT 20"},
+                {"mode": "describe", "sample_rows": 100})
+    errors = []
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(folder, name), "wb") as fixture:
+            fixture.write(data)
+        for request in requests:
+            code, _, err, _ = run(folder, request, timeout=300)
+            if code != 0 and not plain_failure(code, err):
+                errors.append(f"damaged {name} round {round_number} {request}: exit {code}: {err.strip()[-300:]}")
+    return len(requests), errors
+
+
 def fuzz(rounds):
     files = [f for pat in ("formats/*", "hostile/*") for f in sorted(glob.glob(os.path.join(FIXTURES, pat)))
              if os.path.isfile(f) and os.path.getsize(f) < 400_000]
     rng = random.Random(20261005)
+
+    def cases():
+        for path in files:
+            name = os.path.basename(path)
+            with open(path, "rb") as fixture:
+                data = fixture.read()
+            for round_number in range(rounds):
+                yield name, round_number, damage(rng, data)
+
     runs = 0
-    for f in files:
-        name = os.path.basename(f)
-        stem = name.rsplit(".", 1)[0]
-        data = open(f, "rb").read()
-        for r in range(rounds):
-            d = tempfile.mkdtemp()
-            open(os.path.join(d, name), "wb").write(damage(rng, data))
-            for request in ({"mode": "tables"}, {"sql": f"SELECT * FROM {stem} LIMIT 20"},
-                            {"mode": "describe", "sample_rows": 100}):
-                code, out, err, _ = run(d, request, timeout=300)
-                runs += 1
-                if code != 0 and not plain_failure(code, err):
-                    fail(f"damaged {name} round {r} {request}: exit {code}: {err.strip()[-300:]}")
-            shutil.rmtree(d)
+    with ThreadPoolExecutor(4) as pool:
+        for count, errors in pool.map(check_damaged_fixture, cases()):
+            runs += count
+            for error in errors:
+                fail(error)
     print(f"damaged inputs: {runs} runs", flush=True)
 
 
