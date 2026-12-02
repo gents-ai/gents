@@ -562,10 +562,10 @@ fn compaction(threshold: Value) -> Value {
     }]})
 }
 
-fn resolved(
+fn decode_with_env(
     config: &Value,
     environment: &dyn Fn(&str) -> Option<String>,
-) -> gents_documents::PackConfig {
+) -> anyhow::Result<gents_documents::PackConfig> {
     let owner = config
         .pointer("/node/node_did")
         .and_then(Value::as_str)
@@ -578,25 +578,21 @@ fn resolved(
         environment,
         &|_, _, _| unreachable!("no sidecar in these configs"),
     )
-    .unwrap_or_else(|error| panic!("the loader decodes {config}: {error:#}"))
+}
+
+fn resolved(
+    config: &Value,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> gents_documents::PackConfig {
+    decode_with_env(config, environment)
+        .unwrap_or_else(|error| panic!("the loader decodes {config}: {error:#}"))
 }
 
 /// The loader's refusal for a substitution a field cannot hold, with the
 /// field's path and the variables it resolved.
 fn refusal(config: &Value, environment: &dyn Fn(&str) -> Option<String>) -> String {
-    let owner = config
-        .pointer("/node/node_did")
-        .and_then(Value::as_str)
-        .filter(|did| !did.contains('$'))
-        .unwrap_or(OWNER)
-        .to_owned();
-    let error = decode_pack_config(
-        config.clone(),
-        Some(&PackInstallOptions { node_did: owner }),
-        environment,
-        &|_, _, _| unreachable!("no sidecar in these configs"),
-    )
-    .expect_err("the loader refuses the substitution");
+    let error = decode_with_env(config, environment)
+        .expect_err("the loader refuses the substitution");
     let mut text = String::new();
     for cause in error.chain() {
         text.push_str(&format!("{cause}\n"));

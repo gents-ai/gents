@@ -5,8 +5,6 @@
 //! substitution stays text. The field's type, never the spelling of a value,
 //! decides.
 
-use std::sync::LazyLock;
-
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
@@ -18,22 +16,18 @@ const DEPTH_LIMIT: usize = 32;
 
 /// Where the authored schema describes nothing, so a value keeps string
 /// substitution.
-static UNKNOWN_SCHEMA: Value = Value::Null;
-
-/// The authored schema, generated once: the same one
-/// [`authored_pack_config_schema`] exports, so the field types this loader
-/// reads are the ones a reader validates against.
-static SCHEMA: LazyLock<Value> = LazyLock::new(|| authored_pack_config_schema().as_value().clone());
+const UNKNOWN_SCHEMA: Value = Value::Null;
 
 pub(super) fn interpolate_values(
     value: &mut Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    let schema = authored_pack_config_schema().as_value().clone();
     Substituter {
-        root: &SCHEMA,
+        root: &schema,
         environment,
     }
-    .apply(value, &SCHEMA, "")
+    .apply(value, &schema, "")
 }
 
 struct Substituter<'a> {
@@ -52,7 +46,7 @@ impl Substituter<'_> {
                     Some(kind) => {
                         let Some(scalar) = kind.parse(&resolved) else {
                             return Err(anyhow!(
-                                "pack config field {path} takes a {}, but {} resolved to {resolved:?}",
+                                "pack config field {path} takes a {}, which {} did not resolve to",
                                 kind.annotation(),
                                 variables(&used)
                             ));
@@ -203,4 +197,34 @@ fn variables(names: &[String]) -> String {
         .map(|name| format!("${{{name}}}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::interpolate_values;
+
+    #[test]
+    fn refusal_names_field_kind_and_variable_without_leaking_value() {
+        let mut config = json!({
+            "node": {},
+            "inference_backends": [{
+                "max_concurrent": "${SECRET_CONCURRENCY}"
+            }]
+        });
+        let secret = "super-secret-token-value";
+        let error = interpolate_values(&mut config, &|name| {
+            (name == "SECRET_CONCURRENCY").then(|| secret.to_owned())
+        })
+        .expect_err("non-integer substitution must be refused");
+        let message = error.to_string();
+        assert!(
+            message.contains("/inference_backends/0/max_concurrent"),
+            "{message}"
+        );
+        assert!(message.contains("integer"), "{message}");
+        assert!(message.contains("${SECRET_CONCURRENCY}"), "{message}");
+        assert!(!message.contains(secret), "{message}");
+    }
 }
