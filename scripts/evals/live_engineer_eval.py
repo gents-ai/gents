@@ -253,7 +253,7 @@ def trial_row(slot, trials):
         "tokens": trial_tokens(latest, live),
         "failed_tool_calls": live.get("failed_tool_calls"),
         "model_turns": live.get("model_turns"),
-        "elapsed_secs": live.get("elapsed_secs"),
+        "elapsed_secs": measured_duration(live.get("elapsed_secs")),
         "timings": trial_timings(latest),
         "failed_verdicts": [f"{v['stage_id']}/{v['check']}: {v.get('detail') or v.get('reason_code')}"
                             for v in slot.get("verdicts", []) if v["kind"] != "passed"],
@@ -263,11 +263,15 @@ def trial_row(slot, trials):
     }
 
 
+def measured_duration(value):
+    return value if type(value) is int and value >= 0 else None
+
+
 def trial_timings(latest):
     usage = (latest or {}).get("subject_usage")
     if not isinstance(usage, dict):
         usage = {}
-    return {field: usage.get(field) for field in TRIAL_TIMING_FIELDS}
+    return {field: measured_duration(usage.get(field)) for field in TRIAL_TIMING_FIELDS}
 
 
 def trial_tokens(latest, live):
@@ -384,6 +388,7 @@ def contained_row(entry, view):
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
         "timings": trial_timings(latest),
+        "elapsed_secs": measured_duration(live.get("elapsed_secs")),
         "tool_calls": live.get("tool_calls"), "model_turns": live.get("model_turns"),
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
@@ -757,12 +762,13 @@ def render_summary(result):
     for name, row in labeled_trials:
         timings = row.get("timings")
         if isinstance(timings, dict):
-            values = [timings.get(field) for field in TRIAL_TIMING_FIELDS]
+            values = [row.get("elapsed_secs"), *(timings.get(field) for field in TRIAL_TIMING_FIELDS)]
             cells = " | ".join(str(value) if value is not None else "-" for value in values)
             measured.append(f"| {name} | {row['trial_index']} | {cells} |")
     if measured:
-        lines += ["", "| Suite / case | Trial | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
-                  "|---|---|---|---|---|", *measured]
+        lines += ["", "| Suite / case | Trial | Trial elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
+                  "|---|---|---|---|---|---|", *measured, "",
+                  "The phase measurements cover the subject. Database time has no separate measurement."]
     return "\n".join(lines) + "\n"
 
 

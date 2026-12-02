@@ -3,7 +3,7 @@
   "eval_definitions": [
     {
       "definition_id": "hygiene-smoke",
-      "comparability_version": 1,
+      "comparability_version": 2,
       "title": "Engineer Hygiene & Single-Tool Smoke",
       "subject": {
         "kind": "agent",

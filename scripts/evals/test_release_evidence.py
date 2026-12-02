@@ -14,7 +14,10 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def report(self, *rows, **overrides):
         return {**self.configuration, "outcome": "pass", **overrides, "cases": {
             f"{suite}/{case}": {"suite": suite, "case_id": case, "split": split,
-                              "planned": 3, "finished": finished, "passes": passes}
+                              "planned": 3, "finished": finished, "passes": passes,
+                              "trials": [{"trial_index": index,
+                                          "class": "pass" if index < passes else "fail"}
+                                         for index in range(finished)]}
             for suite, case, split, finished, passes in rows
         }}
 
@@ -51,6 +54,32 @@ class ReleaseEvidenceTests(unittest.TestCase):
             divergences=[{"severity": "narrows", "kind": "binary_not_checkout",
                           "detail": "gents was built from old, the suites come from new"}],
         )
+        with self.assertRaisesRegex(ValueError, "binary does not match"):
+            check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+
+    def test_duplicate_trial_cannot_substitute_for_a_missing_trial(self):
+        report = self.report(("first", "case-a", "train", 3, 3))
+        report["cases"]["first/case-a"]["trials"][2]["trial_index"] = 1
+        with self.assertRaisesRegex(ValueError, "duplicate trial index 1"):
+            check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+
+    def test_contained_report_requires_matching_completed_trial_rows(self):
+        case = ("first", "case-a", "train")
+        rows = [{"suite": case[0], "case_id": case[1], "split": case[2],
+                 "state": "done", "class": "pass", "trial_index": index} for index in range(3)]
+        report = self.report((*case, 3, 3), trials_detail=rows)
+        del report["cases"]["first/case-a"]["trials"]
+        expected = {"first": {case}}
+        self.assertTrue(check(expected, [report], self.configuration, 3, Decimal("1"))["passed"])
+        for changes in ({"state": "timed out"}, {"split": "validation"}):
+            with self.subTest(changes=changes):
+                report["trials_detail"] = [*rows[:2], {**rows[2], **changes}]
+                with self.assertRaisesRegex(ValueError, "counts do not match"):
+                    check(expected, [report], self.configuration, 3, Decimal("1"))
+
+    def test_checkout_divergence_inside_smoke_run_is_refused(self):
+        report = self.report(("first", "case-a", "train", 3, 3),
+                             smoke_runs=[{"divergences": [{"kind": "binary_not_checkout"}]}])
         with self.assertRaisesRegex(ValueError, "binary does not match"):
             check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
 
