@@ -2,8 +2,8 @@
 
 use gents_documents::{read_desired_state_record_in_txn, Agent, Task, TriggerSource};
 use gents_protocol::operations::task::{
-    ScheduleRunDecision, TaskMatches, TaskOperationError, TaskPresence, TaskRunDecision,
-    TaskRunInput, TaskTitleKind,
+    CommandTaskRunRecord, ScheduleRunDecision, TaskMatches, TaskOperationError, TaskPresence,
+    TaskRunDecision, TaskRunInput, TaskTitleKind,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
@@ -17,11 +17,16 @@ pub fn run_decision(task: TaskPresence, agent: TaskPresence, command: bool) -> T
     match (task, command, agent) {
         (TaskPresence::Missing, _, _) => TaskRunDecision::TaskMissing,
         (TaskPresence::Disabled, _, _) => TaskRunDecision::TaskDisabled,
-        (TaskPresence::Enabled, true, _) => TaskRunDecision::CommandTask,
+        (TaskPresence::Enabled, true, _) => TaskRunDecision::Run,
         (TaskPresence::Enabled, false, TaskPresence::Missing) => TaskRunDecision::AgentMissing,
         (TaskPresence::Enabled, false, TaskPresence::Disabled) => TaskRunDecision::AgentDisabled,
         (TaskPresence::Enabled, false, TaskPresence::Enabled) => TaskRunDecision::Run,
     }
+}
+
+/// Lean `Triggers.ManualRun.commandOptionsAllowed`.
+pub fn command_options_allowed(has_session: bool, has_continue: bool, has_args: bool) -> bool {
+    !has_session && !has_continue && !has_args
 }
 
 /// Lean `Triggers.ManualRun.scheduleDecision`.
@@ -94,9 +99,6 @@ pub async fn runnable(
         (TaskRunDecision::TaskDisabled, Some((_, task))) => {
             Err(TaskOperationError::TaskDisabled(task.task_id))
         }
-        (TaskRunDecision::CommandTask, Some((_, task))) => {
-            Err(TaskOperationError::CommandTask(task.task_id))
-        }
         (TaskRunDecision::AgentDisabled, Some((_, task))) => {
             Err(TaskOperationError::AgentDisabled(task.agent_did))
         }
@@ -123,6 +125,24 @@ pub async fn fire(
     if !options.args.is_object() {
         return Err(TaskOperationError::ArgsNotObject(options.args.clone()));
     }
+    if runnable.task.command.is_some() {
+        let has_args = options
+            .args
+            .as_object()
+            .is_some_and(|object| !object.is_empty());
+        if !command_options_allowed(
+            options.session_id.is_some(),
+            options.continue_session.is_some(),
+            has_args,
+        ) {
+            return Err(TaskOperationError::CommandTaskOptions(
+                runnable.task.task_id,
+            ));
+        }
+        return crate::triggers::task_run::enqueue_command_task_run(access, node_did, runnable)
+            .await
+            .map_err(passthrough);
+    }
     let goal_backed = runnable.task.goal_objective_template.is_some();
     if goal_backed && options.session_id.is_none() {
         return Err(TaskOperationError::StableKeyRequired(
@@ -135,6 +155,84 @@ pub async fn fire(
     crate::triggers::task_run::enqueue_task_run(access, node_did, signer, runnable, options)
         .await
         .map_err(passthrough)
+}
+
+/// Reads a manual `CommandTaskRun` document by `(node_did, run_id)` as whoever
+/// `access` acts for.
+pub async fn load_command_run(
+    access: &ConfigAccess,
+    node_did: &str,
+    run_id: &str,
+) -> Result<Option<CommandTaskRunRecord>> {
+    use gents_protocol::document_query::{
+        fields::command_task_run as fields, rows, Filter, Query, Selection,
+    };
+    let rendered = Query::select(
+        Selection::doc_id()
+            .field(fields::RUN_ID)
+            .field(fields::NODE_DID)
+            .field(fields::TASK_ID)
+            .field(fields::TASK_DOC_ID)
+            .field(fields::REQUESTER_DID)
+            .field(fields::STATE)
+            .field(fields::EXIT_CODE)
+            .field(fields::OUTPUT_TAIL)
+            .field(fields::ERROR)
+            .field(fields::CREATED_AT)
+            .field(fields::STARTED_AT)
+            .field(fields::FINISHED_AT),
+    )
+    .filter(Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::RUN_ID, run_id)))
+    .limit(2)
+    .render();
+    let response = access.read(&rendered).await.map_err(passthrough)?;
+    let matched = rows(&response, gents_protocol::schemas::COMMAND_TASK_RUN_NAME);
+    let Some(row) = matched.first() else {
+        return Ok(None);
+    };
+    Ok(Some(CommandTaskRunRecord {
+        doc_id: row["_docID"].as_str().unwrap_or_default().to_owned(),
+        run_id: row["run_id"].as_str().unwrap_or_default().to_owned(),
+        node_did: row["node_did"].as_str().unwrap_or_default().to_owned(),
+        task_id: row["task_id"].as_str().unwrap_or_default().to_owned(),
+        task_doc_id: row["task_doc_id"].as_str().unwrap_or_default().to_owned(),
+        requester_did: row["requester_did"].as_str().unwrap_or_default().to_owned(),
+        state: row["state"].as_str().unwrap_or_default().to_owned(),
+        exit_code: row["exit_code"].as_i64(),
+        output_tail: row["output_tail"].as_str().map(ToOwned::to_owned),
+        error: row["error"].as_str().map(ToOwned::to_owned),
+        created_at: row["created_at"].as_str().unwrap_or_default().to_owned(),
+        started_at: row["started_at"].as_str().map(ToOwned::to_owned),
+        finished_at: row["finished_at"].as_str().map(ToOwned::to_owned),
+    }))
+}
+
+/// Waits for a manual `CommandTaskRun` to reach a terminal state.
+pub async fn wait_command_run(
+    access: &ConfigAccess,
+    node_did: &str,
+    run_id: &str,
+    timeout_secs: u64,
+    poll_secs: u64,
+) -> Result<CommandTaskRunRecord> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let mut poll = tokio::time::interval(std::time::Duration::from_secs(poll_secs.max(1)));
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_state = String::from("missing");
+    loop {
+        if let Some(record) = load_command_run(access, node_did, run_id).await? {
+            if record.is_terminal() {
+                return Ok(record);
+            }
+            last_state = record.state;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(passthrough(anyhow::anyhow!(
+                "timed out after {timeout_secs}s waiting for command Task run {run_id} (last state: {last_state})"
+            )));
+        }
+        poll.tick().await;
+    }
 }
 
 pub async fn run(
@@ -236,6 +334,13 @@ mod conformance {
     fn run_decision_matches_lean() {
         gents_lean_vocab::families::triggers_manual_run_run_decision::replay(|i| {
             run_decision(i.task, i.agent, i.command)
+        });
+    }
+
+    #[test]
+    fn command_options_allowed_matches_lean() {
+        gents_lean_vocab::families::triggers_manual_run_command_options_allowed::replay(|i| {
+            command_options_allowed(i.has_session, i.has_continue, i.has_args)
         });
     }
 

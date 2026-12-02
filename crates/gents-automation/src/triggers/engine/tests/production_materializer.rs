@@ -2270,6 +2270,7 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             doc_vars: None, correlation: None, group_vars: None, trigger_context: None, args_vars: None,
             durable_fire_key: durable_fire_key.into(), pre_materialized_request_id: None,
             event_source_generation: None,
+            manual_command_run: None,
             on_result: Box::new(|_| {}),
         }).await;
         let outcome = match &result {
@@ -2402,6 +2403,7 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
             durable_fire_key: "due-2030-01-01".into(),
             pre_materialized_request_id: None,
             event_source_generation: None,
+            manual_command_run: None,
             on_result: Box::new(|_| {}),
         };
         let first = engine.dispatch(intent()).await;

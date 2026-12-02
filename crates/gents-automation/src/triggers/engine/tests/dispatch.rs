@@ -31,6 +31,7 @@ async fn dispatch_renders_goal_objective_with_the_request_template_scope() {
             durable_fire_key: "dispatch-goal-fire".to_string(),
             pre_materialized_request_id: None,
             event_source_generation: None,
+            manual_command_run: None,
             on_result: Box::new(|_| {}),
         })
         .await;
@@ -91,6 +92,7 @@ async fn latest_only_goal_fire_retry_does_not_supersede_its_own_request() {
         durable_fire_key: "schedule:sched-goal-retry:2026-09-02T12:00:00Z".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -159,6 +161,7 @@ async fn goal_fire_retry_recovers_after_goal_declaration_is_removed() {
         durable_fire_key: durable_fire_key.to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -251,6 +254,7 @@ async fn per_group_dispatch_marks_each_group_once() {
                 durable_fire_key,
                 pre_materialized_request_id: None,
                 event_source_generation: None,
+                manual_command_run: None,
                 on_result: Box::new(|_| {}),
             })
             .await;
@@ -320,6 +324,7 @@ async fn dispatch_parallel_group_materializes_once_for_the_same_correlation() {
         ),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -394,6 +399,7 @@ async fn dispatch_serial_per_document_is_trigger_wide_despite_correlation() {
         durable_fire_key: "dispatch-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -465,6 +471,7 @@ async fn dispatch_serial_per_group_separates_correlation_and_membership_generati
         ),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -526,6 +533,7 @@ async fn dispatch_latest_only_lock_blocks_second_supersede_until_first_materiali
         durable_fire_key: "dispatch-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
 
@@ -628,6 +636,7 @@ async fn dispatch_errors_and_skips_materialize_on_template_render_failure() {
         durable_fire_key: "dispatch-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(move |r| {
             *capture.lock().unwrap() = Some(r);
         }),
@@ -694,6 +703,7 @@ async fn dispatch_scopes_concurrency_by_the_agents_node_did() {
         durable_fire_key: "dispatch-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
     assert!(matches!(
@@ -716,6 +726,7 @@ async fn dispatch_scopes_concurrency_by_the_agents_node_did() {
         durable_fire_key: "dispatch-test-fire".to_string(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     };
     assert!(matches!(
@@ -762,6 +773,7 @@ async fn scheduled_target_uses_stable_receipt_and_actual_session_template_scope(
                 durable_fire_key: "persisted-due-occurrence".into(),
                 pre_materialized_request_id: None,
                 event_source_generation: None,
+                manual_command_run: None,
                 on_result: Box::new(|_| {}),
             })
             .await;

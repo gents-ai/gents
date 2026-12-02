@@ -776,7 +776,7 @@ inductive TaskError where
   | taskDisabled
   | agentMissing
   | agentDisabled
-  | commandTask
+  | commandTaskOptions
   | argsNotObject
   | stableKeyRequired
   | sessionLabelAndContinue
@@ -793,9 +793,10 @@ def taskRecovery (error : TaskError) : NextCall :=
   match error with
   | .taskMissing => NextCall.list "task"
   | .taskDisabled => NextCall.inspect "task"
-  | .commandTask | .noEnabledTrigger | .manyEnabledTriggers => NextCall.list "trigger"
+  | .noEnabledTrigger | .manyEnabledTriggers => NextCall.list "trigger"
   | .agentMissing | .agentDisabled => NextCall.inspect "agent"
-  | .argsNotObject | .stableKeyRequired | .sessionLabelAndContinue | .passthrough =>
+  | .commandTaskOptions | .argsNotObject | .stableKeyRequired | .sessionLabelAndContinue
+  | .passthrough =>
       NextCall.verbHelp "task" "run"
   | .scheduleMissing | .scheduleAmbiguous => NextCall.list "schedule"
 

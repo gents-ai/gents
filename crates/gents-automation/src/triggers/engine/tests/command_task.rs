@@ -2,7 +2,8 @@ use gents_documents::{CommandRun, CommandRunState, TaskCommand};
 
 use super::*;
 use crate::test_support::doubles::SpyCommandHost;
-use crate::triggers::engine::command::admit_command;
+use crate::triggers::engine::command::{admit_command, manual_claim_decision};
+use crate::triggers::engine::manual_command_source::ManualCommandSource;
 
 fn command_task(argv: &[&str], timeout_secs: Option<i64>) -> ResolvedTask {
     ResolvedTask {
@@ -75,6 +76,7 @@ fn schedule_fire(fixture: &CommandFixture, fire_key: &str) -> FireIntent {
         durable_fire_key: fire_key.into(),
         pre_materialized_request_id: None,
         event_source_generation: None,
+        manual_command_run: None,
         on_result: Box::new(|_| {}),
     }
 }
@@ -98,6 +100,13 @@ fn record_of(runs: &[CommandRun], run_id: &str) -> CommandRun {
 async fn command_admission_matches_lean() {
     gents_lean_vocab::families::triggers_command_run_admit::replay(|input| {
         admit_command(input.concurrency, input.running)
+    });
+}
+
+#[tokio::test]
+async fn manual_claim_decision_matches_lean() {
+    gents_lean_vocab::families::triggers_command_run_manual_claim_decision::replay(|input| {
+        manual_claim_decision(input.state, input.matches_local_node, input.task)
     });
 }
 
@@ -519,6 +528,269 @@ async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
             requests["data"]["AgentRequest"],
             serde_json::json!([]),
             "a command Task's fire writes no AgentRequest"
+        );
+    }
+}
+
+/// Who may create, read, update and delete a `CommandTaskRun` document,
+/// replayed in the order the Lean access rule (`command_task_runs`) decides it.
+#[tokio::test]
+async fn command_task_run_access_matches_lean() {
+    let (db, user, client, behavior) = signed_materializer_agent("command-task-run-access").await;
+    let node = db.node.clone();
+    let owner = behavior.node_did().to_owned();
+    let agent = agent_access(&node, &behavior);
+    let runtime = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(&owner).unwrap(),
+    );
+    let config = serde_json::from_value(serde_json::json!({
+        "node":{"node_did":owner},
+        "default_agent_selection":{"node_did":owner,"default_agent_did":behavior.agent_did},
+        "tasks":[{"node_did":owner,"task_id":"manual-cmd","command":{"argv":["true"]}}]
+    }))
+    .unwrap();
+    gents_documents::apply_desired_state_manifest(&client, &config, false)
+        .await
+        .expect("apply command Task");
+
+    let run_input = gents_protocol::operations::task::TaskRunInput {
+        task_id: "manual-cmd".into(),
+        args: serde_json::json!({}),
+        session_id: None,
+        continue_session: None,
+    };
+    let mut run_id = String::new();
+    let mut run_doc_id = String::new();
+    for case in gents_lean_vocab::families::command_task_run_access_access::cases() {
+        let allowed = match (case.input.actor.as_str(), case.input.operation.as_str()) {
+            ("worker", "create") => crate::operations::task::run(
+                &agent,
+                &owner,
+                behavior.agent_identity.as_ref(),
+                &run_input,
+            )
+            .await
+            .is_ok(),
+            ("user", "create") => {
+                match crate::operations::task::run(&client, &owner, &user, &run_input).await {
+                    Ok(output) => {
+                        run_id = output.request_id;
+                        run_doc_id = output.request_doc_id;
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+            (actor, "read") => {
+                let access = match actor {
+                    "worker" => &agent,
+                    "runtime" => &runtime,
+                    "user" => &client,
+                    other => panic!("unknown actor {other}"),
+                };
+                crate::operations::task::load_command_run(access, &owner, &run_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some()
+            }
+            ("worker", "update") => {
+                use gents_protocol::document_query::{
+                    fields::command_task_run as fields, Input, Update,
+                };
+                let rendered =
+                    Update::doc(&run_doc_id, Input::new().set(fields::STATE, "failed")).render();
+                agent
+                    .transact_write("test.worker_update_command_run", |txn| {
+                        let rendered = rendered.clone();
+                        Box::pin(async move {
+                            let response = txn
+                                .execute_with_variables(&rendered.document, &rendered.variables)
+                                .await?;
+                            Ok::<_, anyhow::Error>(
+                                response["data"]["update_CommandTaskRun"]
+                                    .as_array()
+                                    .is_some_and(|rows| rows.len() == 1),
+                            )
+                        })
+                    })
+                    .await
+                    .unwrap_or(false)
+            }
+            ("runtime", "update") => gents_documents::record_manual_command_run(
+                &node,
+                &owner,
+                &run_doc_id,
+                &CommandRun {
+                    run_id: run_id.clone(),
+                    state: CommandRunState::Running,
+                    exit_code: None,
+                    output_tail: None,
+                    started_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    finished_at: None,
+                },
+            )
+            .await
+            .is_ok(),
+            (actor, "delete") => {
+                let access = match actor {
+                    "runtime" => &runtime,
+                    "user" => &client,
+                    other => panic!("unknown actor {other}"),
+                };
+                let doc_id = run_doc_id.clone();
+                access
+                    .transact_write("test.delete_command_run", |txn| {
+                        let doc_id = doc_id.clone();
+                        Box::pin(async move {
+                            let response = txn
+                                .execute_with_variables(
+                                    "mutation($id: ID!) { delete_CommandTaskRun(docID: $id) { _docID } }",
+                                    &serde_json::json!({ "id": doc_id }),
+                                )
+                                .await?;
+                            Ok::<_, anyhow::Error>(
+                                response["data"]["delete_CommandTaskRun"]
+                                    .as_array()
+                                    .is_some_and(|rows| rows.len() == 1),
+                            )
+                        })
+                    })
+                    .await
+                    .unwrap_or(false)
+            }
+            other => panic!("unexpected access case {other:?}"),
+        };
+        case.check(allowed);
+    }
+}
+
+/// A manual run of a command Task writes a governed `CommandTaskRun` document
+/// (no `AgentRequest`), and the runtime's `ManualCommandSource` claims and runs
+/// it through the shared command runner in the operator's tool root.
+#[tokio::test]
+async fn a_manual_run_starts_a_command_task_through_command_task_run_e2e() {
+    let (db, user, client, behavior) = signed_materializer_agent("manual-command-task-e2e").await;
+    let node = db.node.clone();
+    let owner = behavior.node_did().to_owned();
+    let config = serde_json::from_value(serde_json::json!({
+        "node":{"node_did":owner},
+        "default_agent_selection":{"node_did":owner,"default_agent_did":behavior.agent_did},
+        "tasks":[{"node_did":owner,"task_id":"manual-tick","command":{"argv":["sh","-c","echo manual-ran > manual-marker; echo manual-output"]}}]
+    }))
+    .unwrap();
+    gents_documents::apply_desired_state_manifest(&client, &config, false)
+        .await
+        .expect("apply command Task");
+
+    let rejected = crate::operations::task::run(
+        &client,
+        &owner,
+        &user,
+        &gents_protocol::operations::task::TaskRunInput {
+            task_id: "manual-tick".into(),
+            args: serde_json::json!({}),
+            session_id: Some("not-allowed".into()),
+            continue_session: None,
+        },
+    )
+    .await
+    .expect_err("command Task manual run rejects session options");
+    assert!(
+        matches!(
+            rejected,
+            gents_protocol::operations::task::TaskOperationError::CommandTaskOptions(_)
+        ),
+        "{rejected}"
+    );
+
+    let root = tempfile::tempdir().unwrap();
+    gents_tools::surface::set_workspace_root_with_readers(
+        &client,
+        &owner,
+        &root.path().canonicalize().unwrap().to_string_lossy(),
+        None,
+        true,
+        &[],
+    )
+    .await
+    .expect("the operator publishes the tool root");
+
+    let output = crate::operations::task::run(
+        &client,
+        &owner,
+        &user,
+        &gents_protocol::operations::task::TaskRunInput {
+            task_id: "manual-tick".into(),
+            args: serde_json::json!({}),
+            session_id: None,
+            continue_session: None,
+        },
+    )
+    .await
+    .expect("manual run enqueues CommandTaskRun");
+    assert!(output.command_run);
+    assert_eq!(output.status, "pending");
+    assert!(output.agent_did.is_empty());
+    assert!(output.session_id.is_empty());
+
+    let snapshot = snapshot_with_agent_and_schedules(behavior.clone(), RapidHashMap::new());
+    let (_tx, rx) = watch::channel(snapshot);
+    let cancel = CancellationToken::new();
+    let source: Box<dyn TriggerSource> = Box::new(ManualCommandSource::new(
+        rx.clone(),
+        node.clone(),
+        cancel.clone(),
+    ));
+    let engine = TriggerEngine::new(
+        rx.clone(),
+        Arc::new(ProductionMaterializer::new(node.clone(), rx)),
+    )
+    .with_command_host(Arc::new(
+        crate::triggers::engine::command::ProductionCommandHost::new(
+            node.clone(),
+            Some(root.path().to_path_buf()),
+        ),
+    ));
+    let engine_cancel = cancel.clone();
+    let engine_handle = tokio::spawn(async move { engine.run(vec![source], engine_cancel).await });
+
+    let run_id = output.request_id.clone();
+    let finished = gents_store::test_support::read_when_changed(
+        &node,
+        gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
+        "manual command Task run finishes",
+        async || {
+            let record = crate::operations::task::load_command_run(&client, &owner, &run_id)
+                .await
+                .unwrap();
+            match record {
+                Some(row) if row.is_terminal() => Ok(row),
+                other => Err(other),
+            }
+        },
+    )
+    .await;
+    cancel.cancel();
+    let _ = engine_handle.await;
+
+    assert_eq!(finished.state, "succeeded", "{finished:?}");
+    assert_eq!(finished.exit_code, Some(0));
+    assert_eq!(finished.output_tail.as_deref(), Some("manual-output"));
+    assert!(finished.started_at.is_some());
+    assert!(finished.finished_at.is_some());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("manual-marker")).unwrap(),
+        "manual-ran\n",
+        "the command ran in the node's tool root"
+    );
+    for access in [&client, &agent_access(&node, &behavior)] {
+        let requests = access.execute("{ AgentRequest { _docID } }").await.unwrap();
+        assert_eq!(
+            requests["data"]["AgentRequest"],
+            serde_json::json!([]),
+            "a manual command Task run writes no AgentRequest"
         );
     }
 }

@@ -19,6 +19,96 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_tools::task_run::{RunnableTask, TaskRunOptions, TaskRunOutput, TaskRunService};
 
+/// Enqueues a manual run of a command Task by creating a governed
+/// `CommandTaskRun` document parented to the target `Node` (`parent->update`
+/// create gate) and granting `runtime_writer` to the hosting Node DID in the
+/// same transaction.
+pub async fn enqueue_command_task_run(
+    access: &ConfigAccess,
+    node_did: &str,
+    runnable: RunnableTask,
+) -> Result<TaskRunOutput> {
+    let actor_did = access
+        .actor_did()
+        .context("Task invocation requires an authenticated client identity")?;
+    let RunnableTask {
+        task,
+        doc_id: task_doc_id,
+    } = runnable;
+    anyhow::ensure!(
+        task.command.is_some(),
+        "Task {} is not a command Task",
+        task.task_id
+    );
+    let task_id = task.task_id;
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let created_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let runtime_did = identity::Did::new(node_did)?;
+    let doc_id = access
+        .transact_signed_conflict_rebuild("task_run.command_enqueue", |txn| {
+            let run_id = &run_id;
+            let task_id = &task_id;
+            let task_doc_id = &task_doc_id;
+            let actor_did = &actor_did;
+            let created_at = &created_at;
+            let runtime_did = &runtime_did;
+            Box::pin(async move {
+                let Some((node_doc_id, _)) = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Node,
+                    node_did,
+                    node_did,
+                )
+                .await?
+                else {
+                    anyhow::bail!("node {node_did} was not found");
+                };
+                let input = serde_json::json!({
+                    "_nodeID": node_doc_id,
+                    "run_id": run_id,
+                    "node_did": node_did,
+                    "task_id": task_id,
+                    "task_doc_id": task_doc_id,
+                    "requester_did": actor_did,
+                    "state": "pending",
+                    "created_at": created_at,
+                });
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: CommandTaskRunMutationInputArg!) { create_CommandTaskRun(input: $input) { _docID } }",
+                        &serde_json::json!({ "input": input }),
+                        gents_protocol::schemas::COMMAND_TASK_RUN,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(
+                    &created,
+                    gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
+                )?;
+                txn.add_actor_relationship(
+                    gents_protocol::schemas::COMMAND_TASK_RUN_NAME,
+                    &doc_id,
+                    "runtime_writer",
+                    runtime_did,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(doc_id)
+            })
+        })
+        .await?;
+    Ok(TaskRunOutput {
+        task_id,
+        agent_did: String::new(),
+        node_did: node_did.to_owned(),
+        request_id: run_id,
+        session_id: String::new(),
+        request_doc_id: doc_id,
+        input: RequestInput::default(),
+        status: "pending",
+        duplicate: false,
+        command_run: true,
+    })
+}
+
 /// Fires `task` once, now: renders its prompt and goal with `options.args`,
 /// signs the request as `signer`, which must be the actor `access` acts for,
 /// and admits it through the Task delivery owner.
@@ -29,6 +119,9 @@ pub async fn enqueue_task_run(
     runnable: RunnableTask,
     options: &TaskRunOptions,
 ) -> Result<TaskRunOutput> {
+    if runnable.task.command.is_some() {
+        return enqueue_command_task_run(access, node_did, runnable).await;
+    }
     anyhow::ensure!(
         options.args.is_object(),
         "task args must be a JSON object (got: {})",
@@ -266,6 +359,7 @@ pub async fn enqueue_task_run(
             "pending"
         },
         duplicate: admitted.duplicate,
+        command_run: false,
     })
 }
 

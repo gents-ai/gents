@@ -160,6 +160,11 @@ fn resolve_tasks(
             continue;
         }
 
+        if task.command.is_some() {
+            active_tasks.insert(task_id.clone(), resolved_task_from(task));
+            continue;
+        }
+
         if task.agent_did.trim().is_empty() {
             continue;
         }

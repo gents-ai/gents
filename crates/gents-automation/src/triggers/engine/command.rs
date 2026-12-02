@@ -46,8 +46,75 @@ pub fn admit_command(concurrency: ConcurrencyMode, running: bool) -> CommandAdmi
     }
 }
 
+/// Lean `Triggers.CommandRun.ManualRunState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualRunState {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    TimedOut,
+    Interrupted,
+}
+
+impl ManualRunState {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "pending" => Some(Self::Pending),
+            "running" => Some(Self::Running),
+            "succeeded" => Some(Self::Succeeded),
+            "failed" => Some(Self::Failed),
+            "timed_out" => Some(Self::TimedOut),
+            "interrupted" => Some(Self::Interrupted),
+            _ => None,
+        }
+    }
+}
+
+/// Lean `Triggers.CommandRun.ManualTaskState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualTaskState {
+    Missing,
+    Disabled,
+    NotCommand,
+    EnabledCommand,
+}
+
+/// Lean `Triggers.CommandRun.ManualClaimDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualClaimDecision {
+    Ignore,
+    Fail,
+    ClaimAndRun,
+}
+
+/// Lean `Triggers.CommandRun.manualClaimDecision`.
+pub fn manual_claim_decision(
+    state: ManualRunState,
+    matches_local_node: bool,
+    task: ManualTaskState,
+) -> ManualClaimDecision {
+    match (state, matches_local_node, task) {
+        (ManualRunState::Pending, true, ManualTaskState::EnabledCommand) => {
+            ManualClaimDecision::ClaimAndRun
+        }
+        (ManualRunState::Pending, true, _) => ManualClaimDecision::Fail,
+        _ => ManualClaimDecision::Ignore,
+    }
+}
+
+/// Target `CommandTaskRun` document for a manual command-Task fire.
+#[derive(Debug, Clone)]
+pub struct ManualCommandRunTarget {
+    pub run_id: String,
+    pub run_doc_id: String,
+}
+
 /// What a command fire needs from the Node: the folder it runs in and the
-/// Trigger documents it records on.
+/// Trigger or `CommandTaskRun` documents it records on.
 pub trait CommandHost: Send + Sync {
     /// The folder the command runs in, checked against WorkspaceRoot policy
     /// at each launch.
@@ -60,6 +127,16 @@ pub trait CommandHost: Send + Sync {
         run: &'a CommandRun,
     ) -> BoxFuture<'a, anyhow::Result<()>>;
 
+    fn record_manual_run<'a>(
+        &'a self,
+        node_did: &'a str,
+        run_doc_id: &'a str,
+        run: &'a CommandRun,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        let _ = (node_did, run_doc_id, run);
+        Box::pin(async { Ok(()) })
+    }
+
     fn stop_for_budget<'a>(
         &'a self,
         node_did: &'a str,
@@ -69,7 +146,7 @@ pub trait CommandHost: Send + Sync {
 }
 
 /// Runs commands in the operator's tool root and records on the Node's own
-/// Trigger rows.
+/// Trigger and `CommandTaskRun` rows.
 pub(crate) struct ProductionCommandHost {
     node: Arc<defra_node::Node>,
     ceiling_root: Option<PathBuf>,
@@ -97,6 +174,17 @@ impl CommandHost for ProductionCommandHost {
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(gents_documents::record_trigger_command_run(
             &self.node, node_did, trigger_id, run,
+        ))
+    }
+
+    fn record_manual_run<'a>(
+        &'a self,
+        node_did: &'a str,
+        run_doc_id: &'a str,
+        run: &'a CommandRun,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(gents_documents::record_manual_command_run(
+            &self.node, node_did, run_doc_id, run,
         ))
     }
 
@@ -135,21 +223,40 @@ struct AdmittedFire {
     run_id: String,
 }
 
-/// Where a run records itself: its Trigger, or nowhere for a manual fire.
+/// Where a run records itself: its Trigger, its manual `CommandTaskRun`
+/// document, or nowhere.
+#[derive(Clone)]
+enum RunRecordTarget {
+    Trigger(String),
+    Manual { run_doc_id: String },
+    None,
+}
+
 #[derive(Clone)]
 struct RunRecord {
     host: Arc<dyn CommandHost>,
     node_did: String,
-    trigger_id: Option<String>,
+    target: RunRecordTarget,
 }
 
 impl RunRecord {
     async fn write(&self, run: &CommandRun) {
-        let Some(trigger_id) = &self.trigger_id else {
-            return;
-        };
-        if let Err(error) = self.host.record_run(&self.node_did, trigger_id, run).await {
-            tracing::warn!(%trigger_id, run_id = %run.run_id, %error, "failed to record command Task run");
+        match &self.target {
+            RunRecordTarget::Trigger(trigger_id) => {
+                if let Err(error) = self.host.record_run(&self.node_did, trigger_id, run).await {
+                    tracing::warn!(%trigger_id, run_id = %run.run_id, %error, "failed to record command Task run");
+                }
+            }
+            RunRecordTarget::Manual { run_doc_id } => {
+                if let Err(error) = self
+                    .host
+                    .record_manual_run(&self.node_did, run_doc_id, run)
+                    .await
+                {
+                    tracing::warn!(%run_doc_id, run_id = %run.run_id, %error, "failed to record manual command Task run");
+                }
+            }
+            RunRecordTarget::None => {}
         }
     }
 }
@@ -223,7 +330,11 @@ impl TriggerEngine {
             .trigger_id
             .clone()
             .unwrap_or_else(|| format!("manual:{}", intent.task.task_id));
-        let run_id = uuid::Uuid::new_v4().to_string();
+        let run_id = intent
+            .manual_command_run
+            .as_ref()
+            .map(|target| target.run_id.clone())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let cancellation = TaskHookCancellation::under(&self.command_shutdown);
         let (done_tx, done_rx) = watch::channel(false);
         let superseded = {
@@ -326,10 +437,17 @@ impl TriggerEngine {
             %run_id,
             "starting command Task run for trigger fire"
         );
+        let target = match (&intent.trigger_id, &intent.manual_command_run) {
+            (Some(trigger_id), _) => RunRecordTarget::Trigger(trigger_id.clone()),
+            (None, Some(manual)) => RunRecordTarget::Manual {
+                run_doc_id: manual.run_doc_id.clone(),
+            },
+            (None, None) => RunRecordTarget::None,
+        };
         let record = RunRecord {
             host,
             node_did,
-            trigger_id: intent.trigger_id.clone(),
+            target,
         };
         let runs = self.command_runs.clone();
         let task_id = intent.task.task_id.clone();

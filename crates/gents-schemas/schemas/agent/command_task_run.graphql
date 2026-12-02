@@ -1,0 +1,15 @@
+type CommandTaskRun @governed(root: "gents") @policy(id: "$household", resource: "command_task_runs") {
+    node: Node @immutable @policy(relation: "parent")
+    run_id: String @index(unique: true) @immutable
+    node_did: String @index @immutable
+    task_id: String @index @immutable
+    task_doc_id: String @immutable
+    requester_did: String @index @immutable
+    state: String @index
+    exit_code: Int
+    output_tail: String
+    error: String
+    created_at: DateTime @index(direction: DESC) @immutable
+    started_at: DateTime
+    finished_at: DateTime
+}

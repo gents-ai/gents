@@ -274,6 +274,7 @@ async fn generated_latest_delivery_admission_preserves_rejected_and_replayed_wor
                 durable_fire_key: next.identity.source_doc_id.clone(),
                 pre_materialized_request_id: None,
                 event_source_generation: None,
+                manual_command_run: None,
                 on_result: Box::new(|_| {}),
             })
             .await;

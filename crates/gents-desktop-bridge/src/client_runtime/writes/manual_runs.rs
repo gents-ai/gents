@@ -39,19 +39,24 @@ impl ClientRuntime {
         let output = fired
             .await
             .map_err(|error| self.record_mutation_error("fire task", failure(error)))?;
+        let command_run = output.command_run;
         let submitted = SubmittedRequest {
             request_id: output.request_id,
             session_id: output.session_id,
             node_did: output.node_did,
-            agent_did: Some(output.agent_did),
+            agent_did: (!output.agent_did.is_empty()).then_some(output.agent_did),
         };
         let node = submitted.node_did.clone();
-        let submitted = observe_submitted_request(
-            &self.stores.ensure(&node),
-            submitted,
-            self.refresh_node(&node),
-        )
-        .await;
+        let submitted = if command_run {
+            submitted
+        } else {
+            observe_submitted_request(
+                &self.stores.ensure(&node),
+                submitted,
+                self.refresh_node(&node),
+            )
+            .await
+        };
         self.clear_mutation_error();
         tracing::info!(
             target: "gents_desktop_core::writes",

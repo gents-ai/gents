@@ -43,7 +43,38 @@ pub enum TaskRunDecision {
     TaskDisabled,
     AgentMissing,
     AgentDisabled,
-    CommandTask,
+}
+
+/// One manual command-Task run document (`CommandTaskRun`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandTaskRunRecord {
+    pub doc_id: String,
+    pub run_id: String,
+    pub node_did: String,
+    pub task_id: String,
+    pub task_doc_id: String,
+    pub requester_did: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
+}
+
+impl CommandTaskRunRecord {
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self.state.as_str(),
+            "succeeded" | "failed" | "timed_out" | "interrupted"
+        )
+    }
 }
 
 /// Lean `Triggers.ManualRun.Matches`.
@@ -95,8 +126,8 @@ pub enum TaskOperationError {
     AgentMissing { agent_did: String, node_did: String },
     #[error("Agent {0} is disabled")]
     AgentDisabled(String),
-    #[error("Task {0} runs a command, which runs on the node from its Trigger; a manual run needs an Agent to answer it. Give the Trigger a schedule to run the command")]
-    CommandTask(String),
+    #[error("Task {0} runs a command with no Agent, session or prompt template; omit --session-id, --continue-session and --args")]
+    CommandTaskOptions(String),
     #[error("task args must be a JSON object (got: {0})")]
     ArgsNotObject(serde_json::Value),
     #[error("Task {0} declares a durable goal; pass --session-id with a stable invocation identity so retries converge")]
@@ -131,13 +162,11 @@ impl TaskOperationError {
         match self {
             Self::TaskMissing { .. } => NextCall::List { resource: "task" },
             Self::TaskDisabled(_) => NextCall::Inspect { resource: "task" },
-            Self::CommandTask(_) => NextCall::List {
-                resource: "trigger",
-            },
             Self::AgentMissing { .. } | Self::AgentDisabled(_) => {
                 NextCall::Inspect { resource: "agent" }
             }
-            Self::ArgsNotObject(_)
+            Self::CommandTaskOptions(_)
+            | Self::ArgsNotObject(_)
             | Self::StableKeyRequired(_)
             | Self::SessionLabelAndContinue
             | Self::Passthrough(_) => NextCall::VerbHelp {

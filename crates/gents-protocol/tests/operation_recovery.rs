@@ -843,7 +843,7 @@ lean_map!(LeanTaskError => TaskOperationError {
         node_did: "did:key:n".into(),
     },
     AgentDisabled => TaskOperationError::AgentDisabled("did:key:a".into()),
-    CommandTask => TaskOperationError::CommandTask("t-1".into()),
+    CommandTaskOptions => TaskOperationError::CommandTaskOptions("t-1".into()),
     ArgsNotObject => TaskOperationError::ArgsNotObject(serde_json::json!(42)),
     StableKeyRequired => TaskOperationError::StableKeyRequired("t-1".into()),
     SessionLabelAndContinue => TaskOperationError::SessionLabelAndContinue,
