@@ -19,6 +19,12 @@ source consistency checks, not a separate runtime compatibility version.
   with an error naming them; remove them from the file. A runtime recorded
   in `runtime.json` as running `iroh` is refused by runtime preparation, which
   names the value and asks to stop that runtime and run `gents runtime reset`.
+- Enrollment requests may name a one-time sealing key and the address the
+  requesting device listens on, and an approval may carry an answer sealed to
+  that key. The enrollment record types change with them, so nodes that
+  enroll each other must upgrade together: an invitation from a node on an
+  earlier version is refused as an incompatible enrollment schema, in both
+  directions.
 - The native service manager runs every host program it starts (`systemctl`
   included) with the application package's search lists removed. A desktop
   launched from an AppImage no longer loads the package's `libsystemd` and
